@@ -3,6 +3,7 @@ import ChapterView from './ChapterView.jsx';
 import ReadingView from './reader/ReadingView.jsx';
 import Landing from './landing/Landing.jsx';
 import SiteFooter from './SiteFooter.jsx';
+import SiteHeader from './SiteHeader.jsx';
 import { hasTextChapter } from './content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID, PARTS } from './course/curriculum.js';
 import { chapter as ch01 } from './chapters/ch01.jsx';
@@ -149,42 +150,15 @@ export default function App() {
   };
 
   return (
-    <div className="app">
+    <div className={`app${route.type === 'chapter' ? ' app--sub' : ''}`}>
       <a className="skip" href="#lesson">Skip to the lesson</a>
-      <header className="topbar">
-        <a className="brand" href="#/" aria-label="Dopant home">
-          <svg className="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="5" y="5" width="14" height="14" rx="2" />
-            <path d="M9 2v3M12 2v3M15 2v3M9 19v3M12 19v3M15 19v3M2 9h3M2 12h3M2 15h3M19 9h3M19 12h3M19 15h3" />
-          </svg>
-          <span>Dopant</span>
-        </a>
-        <div className="topbar__chapter">
-          {route.type === 'home' ? (
-            <span className="topbar__part">From your first circuit to AI chips</span>
-          ) : route.type === 'trial' ? (
-            <>
-              <span className="topbar__part">3D preview</span>
-              <h1 className="topbar__title">Inside a chip package</h1>
-            </>
-          ) : route.type === 'figure' || route.type === 'figures' ? (
-            <>
-              <span className="topbar__part">Figures</span>
-              <h1 className="topbar__title">{route.type === 'figure' ? route.id : 'All live figures'}</h1>
-            </>
-          ) : (
-            <>
-              <span className="topbar__part">{entry.part.title}</span>
-              <h1 className="topbar__title">
-                <span className="topbar__num">{entry.number}</span> {entry.title}
-              </h1>
-            </>
-          )}
-        </div>
-        <button type="button" className="btn btn--small" onClick={() => setMapOpen(true)} aria-haspopup="dialog">
-          Course map
-        </button>
-      </header>
+      <SiteHeader
+        route={route}
+        entry={entry}
+        completion={completion}
+        isAvailable={isAvailable}
+        onOpenMap={() => setMapOpen(true)}
+      />
 
       <main>
         {route.type === 'home' ? (
