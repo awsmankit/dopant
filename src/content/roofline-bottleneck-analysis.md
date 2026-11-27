@@ -165,12 +165,12 @@ Take the 32-layer, d<sub>model</sub> = 4096 model from the previous chapter: 6.4
 
 | Batch B | Memory time (ms) | Compute time (ms) | Tokens/s | Tokens/s if the cache were free |
 |---|---|---|---|---|
-| 1 | 8.98 | 0.05 | 111 | 121 |
+| 1 | 8.98 | 0.045 | 111 | 121 |
 | 8 | 13.81 | 0.36 | 579 | 965 |
 | 64 | 52.48 | 2.86 | 1220 | 7724 |
 | 256 | 185.06 | 11.45 | 1383 | 24214 |
 
-At batch 1 the chip spends 8.98 ms per token reading 12.9 GB of weights plus a cache of 1.07 GB, and only 0.05 ms computing. If only the weights counted, the decode speed would keep climbing with batch until the compute roof near B ≈ 200. With a multi-head cache, throughput flattens: as B grows, each sequence adds 1.07 GB of traffic, and the speed approaches 1555 GB/s / 1.07 GB = 1448 tokens per second whatever the batch. The roofline says that for this model and context, the lever is the cache (fewer key-value heads, smaller cache formats, shorter context), not the multipliers.
+At batch 1 the chip spends 8.98 ms per token reading 12.9 GB of weights plus a cache of 1.07 GB, and only 0.045 ms computing. If only the weights counted, the decode speed would keep climbing with batch until the compute roof near B ≈ 200. With a multi-head cache, throughput flattens: as B grows, each sequence adds 1.07 GB of traffic, and the speed approaches 1555 GB/s / 1.07 GB = 1448 tokens per second whatever the batch. The roofline says that for this model and context, the lever is the cache (fewer key-value heads, smaller cache formats, shorter context), not the multipliers.
 
 Capacity is the second wall. On a 40 GB device the weights leave room for (40 − 12.9) / 1.07 = 25 sequences at this context, so the batch-64 row would not fit, and 80 GB would allow 62. The memory chapter treats capacity and bandwidth together.
 
