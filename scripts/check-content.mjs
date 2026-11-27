@@ -28,7 +28,7 @@ for (const id of ids) {
   const r = validateChapter(id, readFileSync(file, 'utf8'), { order });
   const s = r.stats;
   const head = r.errors.length ? 'FAIL' : 'ok  ';
-  console.log(`${head} ${id}  ${s.words ?? '?'} words, ${s.questions ?? '?'} questions, ${s.figures ?? '?'} figures, ${s.sources ?? '?'} sources`);
+  console.log(`${head} ${id}  ${s.words ?? '?'} words${s.visible !== undefined ? ` (${s.visible} visible)` : ''}, ${s.questions ?? '?'} questions, ${s.figures ?? '?'} figures, ${s.sources ?? '?'} sources`);
   for (const e of r.errors) console.log(`       error: ${e}`);
   for (const w of r.warnings) console.log(`       warn:  ${w}`);
   if (r.errors.length) failed++;

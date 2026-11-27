@@ -1,4 +1,5 @@
 import { Marked } from 'marked';
+import { substituteNumbers } from '../data/numbers.js';
 
 // Renders chapter Markdown to HTML. Content is our own and reviewed, but every value still goes
 // through escaping where we generate markup ourselves.
@@ -124,7 +125,7 @@ export function renderMarkdown(body) {
     },
   });
 
-  const raw = marked.parse(body);
+  const raw = marked.parse(substituteNumbers(body));
   const parts = raw.split(new RegExp(`${SENTINEL}(\\d+)${SENTINEL}`));
   const segments = [];
   parts.forEach((part, i) => {

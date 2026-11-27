@@ -151,5 +151,44 @@ test('markdown: segments split the body at each figure and keep the order', () =
   assert.deepEqual(segments.map((s) => s.type), ['html', 'figure', 'html', 'figure']);
   assert.deepEqual(segments.filter((s) => s.type === 'figure').map((s) => s.figure.id), ['a', 'b']);
   assert.match(html, /data-figure="a"[\s\S]*Middle[\s\S]*data-figure="b"/);
-  assert.doesNotMatch(html, /\u0000/);
+  assert.ok(!html.includes(String.fromCharCode(0)));
+});
+
+// ---- lessons format ----
+import { lessonProblems, analyzeLessons } from './lessons.js';
+
+const fig = (id) => `\`\`\`figure\nid: ${id}\nkind: interactive\nwhat: A drawing that shows the idea clearly enough.\nteaches: The idea of this lesson.\n\`\`\`\n`;
+const lessonBody = (extra = {}) => [
+  '## Why this matters', '', extra.why ?? 'Short reason.', '',
+  '## What you will be able to do', '', '- One thing.', '',
+  '## Lesson one', '', extra.l1 ?? 'A few words.', '', extra.fig1 ?? fig('f-one'), '',
+  '<details class="more"><summary>More detail: the maths</summary>', '', 'Long hidden explanation words here.', '', '</details>', '',
+  '## Lesson two', '', 'Words.', '', fig('f-two'), '',
+  '## Lesson three', '', 'Words.', '', fig('f-three'), '',
+  '## Common mistakes', '', '- One.', '',
+  '## Check yourself', '',
+  '<details><summary>Q1?</summary>', '', 'A1', '</details>', '',
+  '<details><summary>Q2?</summary>', '', 'A2', '</details>', '',
+  '<details><summary>Q3?</summary>', '', 'A3', '</details>', '',
+  '## Go deeper', '', 'Read more.', '',
+].join('\n');
+
+test('lessons: a well-formed body has no problems, and fold text is not visible', () => {
+  const body = lessonBody();
+  const errs = lessonProblems(body).filter((e) => !e.includes('words in total'));
+  assert.deepEqual(errs, []);
+  const lesson = analyzeLessons(body).sections.find((s) => s.title === 'Lesson one');
+  assert.ok(lesson.total > lesson.visible);
+  assert.equal(lesson.folds, 1);
+});
+
+test('lessons: catches a lesson with no drawing, a long run, a figure in a fold, a bad fold label', () => {
+  const long = Array.from({ length: 200 }, (_, i) => `w${i}`).join(' ');
+  const has = (body, text) => assert.ok(lessonProblems(body).some((e) => e.includes(text)), `expected "${text}" in ${JSON.stringify(lessonProblems(body))}`);
+  has(lessonBody({ fig1: '' }), 'has no figure');
+  has(lessonBody({ l1: long }), 'words in a row without a drawing');
+  has(lessonBody({ why: long }), '"Why this matters" shows');
+  has(lessonBody().replace('More detail: the maths', 'The maths'), 'does not start with "More detail"');
+  has(lessonBody().replace('Long hidden explanation words here.', fig('f-hidden')), 'puts a figure inside a fold');
+  has(lessonBody().replace('## Check yourself', '## Quiz'), 'missing section "## Check yourself"');
 });

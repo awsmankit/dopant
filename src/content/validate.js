@@ -3,6 +3,8 @@
 
 import { LEVELS, parseFrontmatter, parseSource } from './frontmatter.js';
 import { FIGURE_KINDS, countWords, renderMarkdown } from './markdown.js';
+import { lessonProblems, lessonStats } from './lessons.js';
+import { unknownNumberKeys } from '../data/numbers.js';
 
 export const REQUIRED_HEADINGS = [
   'Why this matters',
@@ -77,21 +79,29 @@ export function validateChapter(id, raw, ctx) {
 
   // ---- structure ----
   const { headings, figures, html } = renderMarkdown(body);
-  let cursor = -1;
-  for (const required of REQUIRED_HEADINGS) {
-    const at = headings.findIndex((h, i) => i > cursor && h.text.toLowerCase().startsWith(required.toLowerCase()));
-    if (at === -1) errors.push(`missing section "## ${required}" (or it is out of order)`);
-    else cursor = at;
-  }
-
+  const lessons = meta.format === 'lessons';
+  if (meta.format !== undefined && !lessons) errors.push('format, when present, must be "lessons"');
   const words = countWords(body);
-  if (words < LIMITS.minWords) errors.push(`only ${words} words, needs at least ${LIMITS.minWords}`);
-  if (words > LIMITS.maxWords) errors.push(`${words} words is over ${LIMITS.maxWords}; split the chapter or tighten it`);
-
-  const questions = (body.match(/<details>/g) ?? []).length;
+  let questions;
+  if (lessons) {
+    errors.push(...lessonProblems(body));
+    if (words > 9000) errors.push(`${words} words in total is over 9000; split the chapter`);
+    questions = (body.match(/<details>/g) ?? []).length;
+  } else {
+    let cursor = -1;
+    for (const required of REQUIRED_HEADINGS) {
+      const at = headings.findIndex((h, i) => i > cursor && h.text.toLowerCase().startsWith(required.toLowerCase()));
+      if (at === -1) errors.push(`missing section "## ${required}" (or it is out of order)`);
+      else cursor = at;
+    }
+    if (words < LIMITS.minWords) errors.push(`only ${words} words, needs at least ${LIMITS.minWords}`);
+    if (words > LIMITS.maxWords) errors.push(`${words} words is over ${LIMITS.maxWords}; split the chapter or tighten it`);
+    questions = (body.match(/<details>/g) ?? []).length;
+    if (questions < LIMITS.minQuestions) errors.push(`needs at least ${LIMITS.minQuestions} check questions (<details><summary>)`);
+  }
   const summaries = (body.match(/<summary>/g) ?? []).length;
-  if (questions < LIMITS.minQuestions) errors.push(`needs at least ${LIMITS.minQuestions} check questions (<details><summary>)`);
-  if (summaries !== questions) errors.push('every <details> needs exactly one <summary>');
+  const allDetails = (body.match(/<details\b/g) ?? []).length;
+  if (summaries !== allDetails) errors.push('every <details> needs exactly one <summary>');
 
   // ---- figures (the drawing worklist) ----
   if (figures.length === 0) errors.push('needs at least one ```figure block describing a drawing to make later');
@@ -105,6 +115,8 @@ export function validateChapter(id, raw, ctx) {
     if (!f.teaches || f.teaches.length < 20) errors.push(`figure "${f.id}": "teaches" must say what the learner gets from it`);
   }
 
+  for (const k of unknownNumberKeys(body)) errors.push(`{{num:${k}}} is not in src/data/numbers.js`);
+
   // ---- hygiene ----
   const prose = stripCode(body);
   for (const [pattern, name] of FORBIDDEN) if (pattern.test(prose)) errors.push(`contains ${name}`);
@@ -116,10 +128,11 @@ export function validateChapter(id, raw, ctx) {
   if (/^# /m.test(prose)) errors.push('do not use a "# " title heading; the page shows the front-matter title');
 
   // ---- soft checks ----
-  if (!/\bworked example\b/i.test(headings.map((h) => h.text).join(' | ')) && !/\bhow to read\b|\breading\b/i.test(headings.map((h) => h.text).join(' | '))) {
+  if (!lessons && !/\bworked example\b/i.test(headings.map((h) => h.text).join(' | ')) && !/\bhow to read\b|\breading\b/i.test(headings.map((h) => h.text).join(' | '))) {
     warnings.push('no "Worked example" or "How to read ..." section');
   }
   if (!/\d/.test(prose)) warnings.push('contains no numbers at all; concrete examples help');
 
-  return { id, errors, warnings, stats: { words, questions, figures: figures.length, sources: sources.length, htmlLength: html.length } };
+  const visible = lessons ? lessonStats(body).visible : undefined;
+  return { id, errors, warnings, stats: { words, visible, questions, figures: figures.length, sources: sources.length, htmlLength: html.length } };
 }
