@@ -7,13 +7,20 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test 'src/**/*.test.js'",
+    "check:content": "node scripts/check-content.mjs",
+    "figures": "node scripts/figure-worklist.mjs"
   },
   "dependencies": {
+    "@react-three/drei": "^10.7.9",
+    "@react-three/fiber": "^9.8.2",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.79.0",
+    "marked": "^18.3.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@types/react": "^19.3.0",
@@ -21,6 +28,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "autoprefixer": "^10.7.0",
     "oxlint": "^1.90.0",
+    "playwright": "^1.65.1",
     "postcss": "^8.5.33",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.6"

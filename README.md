@@ -1,16 +1,46 @@
-# React + Vite
+# Dopant
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Learn hardware by experimenting, from a single LED to CPUs, GPUs and AI accelerators.
 
-Currently, two official plugins are available:
+Each chapter is a set of short steps. Each step follows the same pattern: predict, try it on a
+simulated bench, see why, then solve a challenge that the simulation checks.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Run it
 
-## React Compiler
+```sh
+npm install
+npm run dev      # local dev server
+npm test         # physics and bench tests (node:test, no extra dependencies)
+npm run build
+npm run check:content        # quality gate for text chapters (add slugs to check only those)
+npm run figures              # rebuild docs/figure-worklist.md from the drawing placeholders
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Layout
 
-## Expanding the Oxlint configuration
+| Path | What it is |
+|---|---|
+| `src/sim/` | Simulation engines, pure functions with tests: `ledCircuit.js` (chapter 1), `dc.js` (general DC circuits: resistors, diodes, transistors) and `logic.js` (gate-level digital logic with timing). Every number the UI shows comes from here. |
+| `src/bench/` | The workbench: breadboard SVG, multimeter, controls, bench state reducer. |
+| `src/pad/` | The lesson pad: steps, predictions, tasks, lab notebook. |
+| `src/chapters/` | Interactive (simulator) chapters. |
+| `src/content/` | Text chapters, one Markdown file per chapter, plus the parser, renderer and quality gate (`validate.js`). |
+| `docs/` | `content-guide.md` (how to write a chapter), `chapter-briefs.md` (topics every chapter must cover), `facts-research.md` (verified part data), `figure-worklist.md` (generated drawing to-do list). |
+| `src/three/` | 3D scenes (React Three Fiber). Loaded lazily; layer text lives in plain data files so it also drives the keyboard-accessible list. |
+| `src/trial/` | Preview pages, reachable by URL hash (e.g. `#/3d-package`). |
+| `src/course/curriculum.js` | The full course plan (61 chapters in seven parts). |
+| `src/course/facts.js` | Every hard number with its source, marked as datasheet, physics or modelling assumption. |
+| `src/legacy/` | The first version of the site, kept as source material. Not rendered, and has known errors. |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Accuracy rules
+
+- Every physical number has to trace back to `src/course/facts.js` and a primary source.
+- Every modelling simplification is stated to the learner in the chapter.
+- New simulation behaviour needs a test in `src/sim/` or `src/bench/` before it reaches a lesson.
+
+## 3D rules
+
+- Use 3D where the subject is physically 3D (packages, boards, die, metal layers). Keep the bench and logic lab 2D.
+- Every 3D scene needs a keyboard and screen-reader equivalent, a no-WebGL fallback, and reduced-motion support.
+- Models are drawn in code or come from open-licence sources. Never invent geometry and present it as a specific real chip.
+- Project skills for three.js live in `.claude/skills/` (CloudAI-X/threejs-skills, MIT).

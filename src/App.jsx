@@ -1,384 +1,230 @@
-import React, { useState, useEffect } from 'react';
-import Navbar from './components/Navbar';
-import StudioDock from './components/StudioDock';
-import Hero from './components/Hero';
-import CommandPalette from './components/CommandPalette';
-import Level1_Electricity from './components/Level1_Electricity';
-import Level2_Circuits from './components/Level2_Circuits';
-import Level3_LogicGates from './components/Level3_LogicGates';
-import Level4_Devices from './components/Level4_Devices';
-import Level5_ChipAnatomy from './components/Level5_ChipAnatomy';
-import Level6_Transistors from './components/Level6_Transistors';
-import Level7_FPGA from './components/Level7_FPGA';
-import Level8_MetalStack from './components/Level8_MetalStack';
-import Level9_AiChips from './components/Level9_AiChips';
-import Level10_Tapeout from './components/Level10_Tapeout';
-import Roadmap from './components/Roadmap';
-import Quiz from './components/Quiz';
-import { Cpu, Layers, Compass, Award, ArrowUp, Zap } from 'lucide-react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import ChapterView from './ChapterView.jsx';
+import ReadingView from './reader/ReadingView.jsx';
+import Landing from './landing/Landing.jsx';
+import SiteFooter from './SiteFooter.jsx';
+import { hasTextChapter } from './content/index.js';
+import { ALL_CHAPTERS, CHAPTER_BY_ID, PARTS } from './course/curriculum.js';
+import { chapter as ch01 } from './chapters/ch01.jsx';
+
+// Chapters with a hands-on simulator page. Every other chapter is text in src/content/.
+const INTERACTIVE = { 'voltage-current-resistance': ch01 };
+
+const PackageTrial = lazy(() => import('./trial/PackageTrial.jsx'));
+const FigurePage = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigurePage })));
+const FigureGallery = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigureGallery })));
+const TRIAL_HASH = '#/3d-package';
+
+const isAvailable = (id) => id in INTERACTIVE || hasTextChapter(id);
+const statusOf = (id) => (id in INTERACTIVE ? 'Interactive' : hasTextChapter(id) ? 'Text' : 'Being written');
+
+// The landing chapter is the first one that exists.
+const DEFAULT_ID = (ALL_CHAPTERS.find((c) => isAvailable(c.id)) ?? ALL_CHAPTERS[0]).id;
+
+function parseRoute(hash) {
+  if (hash === '' || hash === '#' || hash === '#/') return { type: 'home' };
+  if (hash === TRIAL_HASH) return { type: 'trial' };
+  if (hash === '#/figures') return { type: 'figures' };
+  const fig = hash.match(/^#\/figure\/([a-z0-9-]+)$/);
+  if (fig) return { type: 'figure', id: fig[1] };
+  const m = hash.match(/^#\/chapter\/([a-z0-9-]+)$/);
+  if (m && CHAPTER_BY_ID[m[1]]) return { type: 'chapter', id: m[1] };
+  return { type: 'chapter', id: DEFAULT_ID };
+}
+
+function useHash() {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const onChange = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', onChange);
+    return () => window.removeEventListener('hashchange', onChange);
+  }, []);
+  return hash;
+}
+
+function readCompletion() {
+  const out = {};
+  for (const { id } of ALL_CHAPTERS) {
+    try {
+      out[id] = !!JSON.parse(localStorage.getItem(`chipcraft:v2:${id}`))?.complete;
+    } catch {
+      out[id] = false;
+    }
+  }
+  return out;
+}
+
+function CourseMap({ open, onClose, currentId, completion }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  return (
+    <dialog ref={ref} className="map" aria-labelledby="map-title" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+      <div className="map__inner">
+        <div className="map__head">
+          <h2 id="map-title">Course map</h2>
+          <button type="button" className="btn btn--small" onClick={onClose}>Close</button>
+        </div>
+        <p className="map__lede">
+          From a single LED to designing an AI accelerator: {ALL_CHAPTERS.length} chapters in {PARTS.length} parts.
+          {' '}Every chapter is a series of short lessons, each built around a drawing you can work with.
+        </p>
+        <ol className="map__parts">
+          {PARTS.map((part) => {
+            const done = part.chapters.filter((c) => completion[c.id]).length;
+            return (
+              <li key={part.id} className="map__part">
+                <h3>
+                  {part.title}
+                  <span className="map__room">{done}/{part.chapters.length} done · {part.room}</span>
+                </h3>
+                <p className="map__goal">{part.goal}</p>
+                <ol className="map__chapters">
+                  {part.chapters.map((ch) => {
+                    const number = CHAPTER_BY_ID[ch.id].number;
+                    const available = isAvailable(ch.id);
+                    const isCurrent = ch.id === currentId;
+                    const state = completion[ch.id] ? 'Complete' : isCurrent ? 'Open now' : statusOf(ch.id);
+                    return (
+                      <li key={ch.id}>
+                        {available ? (
+                          <a
+                            className="map__chapter is-ready"
+                            href={`#/chapter/${ch.id}`}
+                            aria-current={isCurrent ? 'page' : undefined}
+                            onClick={onClose}
+                          >
+                            <span className="map__num">{number}</span>
+                            <span className="map__title">{ch.title}</span>
+                            <span className="map__state">{state}</span>
+                          </a>
+                        ) : (
+                          <div className="map__chapter">
+                            <span className="map__num">{number}</span>
+                            <span className="map__title">{ch.title}</span>
+                            <span className="map__state">{state}</span>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </dialog>
+  );
+}
 
 export default function App() {
-  // Theme state
-  const [theme, setTheme] = useState(() => {
+  const hash = useHash();
+  const route = parseRoute(hash);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [completion, setCompletion] = useState(readCompletion);
+
+  const currentId = route.type === 'chapter' ? route.id : null;
+  const entry = currentId ? CHAPTER_BY_ID[currentId] : null;
+
+  const setComplete = useCallback((id, complete) => {
+    setCompletion((c) => (c[id] === complete ? c : { ...c, [id]: complete }));
+  }, []);
+
+  const onProgressChange = useCallback((id, progress) => setComplete(id, !!progress.complete), [setComplete]);
+
+  const toggleTextComplete = () => {
+    const next = !completion[currentId];
     try {
-      const saved = localStorage.getItem('chipcraft_theme');
-      return saved || 'dark';
+      localStorage.setItem(`chipcraft:v2:${currentId}`, JSON.stringify({ complete: next }));
     } catch {
-      return 'dark';
+      /* storage blocked: completion just will not persist */
     }
-  });
-
-  // View Mode: 'studio' (workbench one chapter at a time) or 'stream' (continuous scroll)
-  const [viewMode, setViewMode] = useState(() => {
-    try {
-      const saved = localStorage.getItem('chipcraft_view_mode');
-      return saved || 'studio';
-    } catch {
-      return 'studio';
-    }
-  });
-
-  // Active level in Studio mode (1 to 10)
-  const [activeLevel, setActiveLevel] = useState(1);
-
-  // Active section in Studio mode ('level', 'roadmap', 'quiz')
-  const [activeSection, setActiveSection] = useState('level');
-
-  // Command palette search state
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
-
-  // Level Completion Tracking
-  const [completedLevels, setCompletedLevels] = useState(() => {
-    try {
-      const saved = localStorage.getItem('chipcraft_completed_levels');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const totalLevels = 10;
-  const completedCount = Object.values(completedLevels).filter(Boolean).length;
-
-  // Apply theme to HTML root
-  useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'light') {
-      root.classList.remove('dark');
-      root.classList.add('light');
-    } else {
-      root.classList.remove('light');
-      root.classList.add('dark');
-    }
-    try {
-      localStorage.setItem('chipcraft_theme', theme);
-    } catch {}
-  }, [theme]);
-
-  // Persist view mode
-  useEffect(() => {
-    try {
-      localStorage.setItem('chipcraft_view_mode', viewMode);
-    } catch {}
-  }, [viewMode]);
-
-  // Persist completed levels
-  useEffect(() => {
-    try {
-      localStorage.setItem('chipcraft_completed_levels', JSON.stringify(completedLevels));
-    } catch {}
-  }, [completedLevels]);
-
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
-
-  const handleToggleComplete = (levelNum) => {
-    setCompletedLevels((prev) => ({
-      ...prev,
-      [levelNum]: !prev[levelNum],
-    }));
-  };
-
-  const handleStartStudio = (levelNum = 1) => {
-    setViewMode('studio');
-    setActiveSection('level');
-    setActiveLevel(levelNum);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
-  const handleSelectLevelFromSearch = (num) => {
-    setActiveSection('level');
-    setActiveLevel(num);
-    if (viewMode === 'stream') {
-      const el = document.getElementById(`level-${num}`);
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const handleSelectSectionFromSearch = (section) => {
-    setActiveSection(section);
-    if (viewMode === 'stream') {
-      const el = document.getElementById(section);
-      if (el) el.scrollIntoView({ behavior: 'smooth' });
-    } else {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+    setComplete(currentId, next);
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-0)] text-[var(--fg)] flex flex-col selection:bg-cyan-500/20 selection:text-cyan-400">
-      {/* Quick Command Palette Modal (Cmd+K) */}
-      <CommandPalette
-        isOpen={isSearchOpen}
-        onClose={() => setIsSearchOpen(false)}
-        onSelectLevel={handleSelectLevelFromSearch}
-        onSelectSection={handleSelectSectionFromSearch}
-      />
+    <div className="app">
+      <a className="skip" href="#lesson">Skip to the lesson</a>
+      <header className="topbar">
+        <a className="brand" href="#/" aria-label="Dopant home">
+          <svg className="brand__mark" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5" y="5" width="14" height="14" rx="2" />
+            <path d="M9 2v3M12 2v3M15 2v3M9 19v3M12 19v3M15 19v3M2 9h3M2 12h3M2 15h3M19 9h3M19 12h3M19 15h3" />
+          </svg>
+          <span>Dopant</span>
+        </a>
+        <div className="topbar__chapter">
+          {route.type === 'home' ? (
+            <span className="topbar__part">From your first circuit to AI chips</span>
+          ) : route.type === 'trial' ? (
+            <>
+              <span className="topbar__part">3D preview</span>
+              <h1 className="topbar__title">Inside a chip package</h1>
+            </>
+          ) : route.type === 'figure' || route.type === 'figures' ? (
+            <>
+              <span className="topbar__part">Figures</span>
+              <h1 className="topbar__title">{route.type === 'figure' ? route.id : 'All live figures'}</h1>
+            </>
+          ) : (
+            <>
+              <span className="topbar__part">{entry.part.title}</span>
+              <h1 className="topbar__title">
+                <span className="topbar__num">{entry.number}</span> {entry.title}
+              </h1>
+            </>
+          )}
+        </div>
+        <button type="button" className="btn btn--small" onClick={() => setMapOpen(true)} aria-haspopup="dialog">
+          Course map
+        </button>
+      </header>
 
-      {/* Modern Minimalist Navigation Bar */}
-      <Navbar
-        theme={theme}
-        toggleTheme={toggleTheme}
-        completedCount={completedCount}
-        totalLevels={totalLevels}
-        activeLevel={activeLevel}
-        setActiveLevel={setActiveLevel}
-        viewMode={viewMode}
-        setViewMode={setViewMode}
-        onOpenSearch={() => setIsSearchOpen(true)}
-      />
-
-      {/* In Studio Mode: Render the Chapter Dock */}
-      {viewMode === 'studio' && (
-        <StudioDock
-          activeLevel={activeLevel}
-          setActiveLevel={setActiveLevel}
-          totalLevels={totalLevels}
-          isCompleted={!!completedLevels[activeLevel]}
-          onToggleComplete={handleToggleComplete}
-          activeSection={activeSection}
-          setActiveSection={setActiveSection}
-        />
-      )}
-
-      {/* Hero Header (Visible in Stream Mode or when on Level 1 in Studio) */}
-      {viewMode === 'stream' && (
-        <Hero
-          totalLevels={totalLevels}
-          completedCount={completedCount}
-          onStartStudio={handleStartStudio}
-        />
-      )}
-
-      {/* Main Content Area */}
-      <main className="flex-1">
-        {viewMode === 'studio' ? (
-          /* ================= STUDIO MODE: ONE CHAPTER AT A TIME ================= */
-          <div className="py-6 animate-in fade-in duration-200">
-            {activeSection === 'level' && (
-              <>
-                {activeLevel === 1 && (
-                  <Level1_Electricity
-                    isCompleted={!!completedLevels[1]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 2 && (
-                  <Level2_Circuits
-                    isCompleted={!!completedLevels[2]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 3 && (
-                  <Level3_LogicGates
-                    isCompleted={!!completedLevels[3]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 4 && (
-                  <Level4_Devices
-                    isCompleted={!!completedLevels[4]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 5 && (
-                  <Level5_ChipAnatomy
-                    isCompleted={!!completedLevels[5]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 6 && (
-                  <Level6_Transistors
-                    isCompleted={!!completedLevels[6]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 7 && (
-                  <Level7_FPGA
-                    isCompleted={!!completedLevels[7]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 8 && (
-                  <Level8_MetalStack
-                    isCompleted={!!completedLevels[8]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 9 && (
-                  <Level9_AiChips
-                    isCompleted={!!completedLevels[9]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-                {activeLevel === 10 && (
-                  <Level10_Tapeout
-                    isCompleted={!!completedLevels[10]}
-                    onToggleComplete={handleToggleComplete}
-                  />
-                )}
-
-                {/* Bottom Navigation Helper in Studio */}
-                <div className="max-w-5xl mx-auto px-4 pt-10 pb-6 flex items-center justify-between border-t border-[var(--border)] mt-8 text-xs font-mono">
-                  <button
-                    onClick={() => {
-                      if (activeLevel > 1) {
-                        setActiveLevel(activeLevel - 1);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }
-                    }}
-                    disabled={activeLevel === 1}
-                    className="px-3.5 py-2 rounded-xl bg-[var(--bg-1)] hover:bg-[var(--bg-2)] border border-[var(--border)] text-[var(--fg)] disabled:opacity-30 disabled:cursor-not-allowed transition-all"
-                  >
-                    ← Previous Chapter
-                  </button>
-
-                  <div className="text-[var(--fg-3)] hidden sm:block">
-                    Press <kbd className="px-1 rounded bg-[var(--bg-2)] border border-[var(--border)]">[</kbd> or <kbd className="px-1 rounded bg-[var(--bg-2)] border border-[var(--border)]">]</kbd> to step chapters
-                  </div>
-
-                  <button
-                    onClick={() => {
-                      if (activeLevel < totalLevels) {
-                        setActiveLevel(activeLevel + 1);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      } else {
-                        setActiveSection('roadmap');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }
-                    }}
-                    className="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-bold transition-all shadow-md"
-                  >
-                    {activeLevel < totalLevels ? 'Next Chapter →' : 'View Career Roadmap →'}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {activeSection === 'roadmap' && <Roadmap />}
-            {activeSection === 'quiz' && <Quiz />}
-          </div>
+      <main>
+        {route.type === 'home' ? (
+          <Landing completion={completion} isAvailable={isAvailable} />
+        ) : route.type === 'trial' ? (
+          <Suspense fallback={<p className="stage__msg">Loading…</p>}>
+            <PackageTrial />
+          </Suspense>
+        ) : route.type === 'figure' ? (
+          <Suspense fallback={<p className="stage__msg">Loading…</p>}>
+            <FigurePage key={route.id} id={route.id} />
+          </Suspense>
+        ) : route.type === 'figures' ? (
+          <Suspense fallback={<p className="stage__msg">Loading…</p>}>
+            <FigureGallery />
+          </Suspense>
+        ) : INTERACTIVE[currentId] ? (
+          <ChapterView key={currentId} chapter={INTERACTIVE[currentId]} onProgressChange={onProgressChange} />
+        ) : hasTextChapter(currentId) ? (
+          <ReadingView
+            key={currentId}
+            id={currentId}
+            completed={!!completion[currentId]}
+            onToggleComplete={toggleTextComplete}
+            isAvailable={isAvailable}
+          />
         ) : (
-          /* ================= STREAM MODE: CONTINUOUS SCROLL ================= */
-          <div className="space-y-4">
-            <Level1_Electricity
-              isCompleted={!!completedLevels[1]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level2_Circuits
-              isCompleted={!!completedLevels[2]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level3_LogicGates
-              isCompleted={!!completedLevels[3]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level4_Devices
-              isCompleted={!!completedLevels[4]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level5_ChipAnatomy
-              isCompleted={!!completedLevels[5]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level6_Transistors
-              isCompleted={!!completedLevels[6]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level7_FPGA
-              isCompleted={!!completedLevels[7]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level8_MetalStack
-              isCompleted={!!completedLevels[8]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level9_AiChips
-              isCompleted={!!completedLevels[9]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Level10_Tapeout
-              isCompleted={!!completedLevels[10]}
-              onToggleComplete={handleToggleComplete}
-            />
-            <Roadmap />
-            <Quiz />
+          <div className="reader">
+            <article className="reader__article" id="lesson">
+              <p className="reader__kicker">{entry.part.title} · Chapter {entry.number}</p>
+              <h2 className="reader__title">{entry.title}</h2>
+              <p>This chapter is still being written. Open the course map to see which chapters are ready.</p>
+            </article>
           </div>
         )}
       </main>
 
-      {/* Minimalist Studio Footer */}
-      <footer className="py-8 border-t border-[var(--border)] bg-[var(--bg-0)] text-xs text-[var(--fg-3)]">
-        <div className="max-w-5xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-cyan-400" />
-            <span className="font-mono text-[var(--fg)] font-bold">CHIPCRAFT.IO</span>
-            <span>·</span>
-            <span>Minimalist Silicon Design Studio for AI Engineers</span>
-          </div>
+      {route.type === 'chapter' && INTERACTIVE[currentId] ? null : <SiteFooter />}
 
-          <div className="flex items-center gap-3 font-mono text-[11px]">
-            <button
-              onClick={() => {
-                setActiveSection('level');
-                setActiveLevel(1);
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-cyan-400 transition-colors"
-            >
-              Lvl 01-10
-            </button>
-            <button
-              onClick={() => {
-                setActiveSection('roadmap');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-cyan-400 transition-colors"
-            >
-              Roadmap
-            </button>
-            <button
-              onClick={() => {
-                setActiveSection('quiz');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className="hover:text-cyan-400 transition-colors"
-            >
-              Assessment
-            </button>
-            <button
-              onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-              className="p-1 rounded bg-[var(--bg-2)] hover:bg-[var(--bg-3)] border border-[var(--border)] text-[var(--fg)]"
-              title="Back to Top"
-            >
-              <ArrowUp className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-      </footer>
+      <CourseMap open={mapOpen} onClose={() => setMapOpen(false)} currentId={currentId} completion={completion} />
     </div>
   );
 }

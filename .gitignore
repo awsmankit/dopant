@@ -22,3 +22,9 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Browser test artifacts
+.playwright-mcp
+
+# Held back until reviewed: figures produced after their agent was stopped by a safety check.
+src/figures/architecture/
