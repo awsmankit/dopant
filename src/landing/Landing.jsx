@@ -37,7 +37,7 @@ export default function Landing({ completion, isAvailable }) {
           )}
           <ul className="landing__how">
             <li><strong>Touch the drawings.</strong> Every lesson is built around a diagram you drag, click or pull apart.</li>
-            <li><strong>Short lessons.</strong> A few plain sentences, then you try it. Detail folds away until you want it.</li>
+            <li><strong>Basics to advanced.</strong> Each chapter builds only on the ones before it and says what it assumes.</li>
             <li><strong>Checked facts.</strong> Numbers come from datasheets, standards and papers, and each chapter lists its sources.</li>
           </ul>
         </div>
