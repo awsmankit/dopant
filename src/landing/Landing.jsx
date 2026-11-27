@@ -19,8 +19,9 @@ export default function Landing({ completion, isAvailable }) {
         <div className="landing__pitch">
           <h2 className="landing__title">Learn hardware by moving it.</h2>
           <p className="landing__lede">
-            Drag the parts of real circuits, chips and boards, and watch what changes. {ALL_CHAPTERS.length} short
-            chapters take you from voltage and current to designing an AI accelerator.
+            Drag the parts of real circuits, chips and boards, and watch what changes.{' '}
+            {ALL_CHAPTERS.filter((c) => !c.planned).length} chapters take you from voltage and current to designing an AI
+            accelerator, with more on building robots, connected devices and drones on the way.
           </p>
           <div className="landing__actions">
             <a className="btn btn--primary btn--big" href={`#/chapter/${done ? next.id : first.id}`}>

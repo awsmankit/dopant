@@ -127,10 +127,19 @@ export function renderMarkdown(body) {
 
   const raw = marked.parse(substituteNumbers(body));
   const parts = raw.split(new RegExp(`${SENTINEL}(\\d+)${SENTINEL}`));
+  // Split further at each top-level <h2> so every segment knows which section (lesson) it is in.
   const segments = [];
+  let section = null;
   parts.forEach((part, i) => {
-    if (i % 2 === 1) segments.push({ type: 'figure', figure: figures[Number(part)] });
-    else if (part.trim()) segments.push({ type: 'html', html: part });
+    if (i % 2 === 1) {
+      segments.push({ type: 'figure', figure: figures[Number(part)], section });
+      return;
+    }
+    for (const chunk of part.split(/(?=<h2 id=")/)) {
+      const m = chunk.match(/^<h2 id="([^"]+)"/);
+      if (m) section = m[1];
+      if (chunk.trim()) segments.push({ type: 'html', html: chunk, section });
+    }
   });
   const html = segments.map((s) => (s.type === 'html' ? s.html : figurePlaceholderHtml(s.figure))).join('');
   return { html, headings, figures, segments };

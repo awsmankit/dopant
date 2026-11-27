@@ -72,6 +72,9 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
         Home
       </a>
       <PartsMenu currentPartId={inChapter ? entry.part.id : null} isAvailable={isAvailable} onNavigate={() => setMenuOpen(false)} />
+      <a className="hdr-link" href="#/progress" aria-current={route.type === 'progress' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
+        My progress
+      </a>
       <button
         type="button"
         className="hdr-link"
@@ -102,15 +105,15 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
         </nav>
 
         <div className="hdr-right">
-          <span className="hdr-progress" title={`${done} of ${ALL_CHAPTERS.length} chapters complete`}>
+          <a className="hdr-progress" href="#/progress" title={`My progress: ${done} of ${ALL_CHAPTERS.length} chapters complete`}>
             <span className="hdr-progress__bar" aria-hidden="true">
               <span style={{ width: `${(done / ALL_CHAPTERS.length) * 100}%` }} />
             </span>
             <span className="hdr-progress__text">
               {done}/{ALL_CHAPTERS.length}
-              <span className="sr-only"> chapters complete</span>
+              <span className="sr-only"> chapters complete. Open my progress</span>
             </span>
-          </span>
+          </a>
           <a className="hdr-cta" href={`#/chapter/${next.id}`} onClick={() => setMenuOpen(false)}>
             {done ? 'Continue' : 'Start learning'}
           </a>

@@ -3,7 +3,7 @@ title: The chip design flow, from RTL to GDSII
 summary: The digital ASIC flow stage by stage, what each stage reads and writes, what a PDK holds, the file formats that connect the stages, and how to read a flow diagram and a flow's log output.
 level: intermediate
 minutes: 40
-prerequisites: [fpga-architecture-and-flow, clocks-and-timing, designing-an-ai-accelerator]
+prerequisites: [fpga-architecture-and-flow, clocks-and-timing]
 reviewed: 2026-11-27
 sources:
   - LibreLane documentation (successor to OpenLane 2; the Classic flow and the newcomer tutorial with its run-directory layout) | https://librelane.readthedocs.io/en/latest/getting_started/newcomers/index.html

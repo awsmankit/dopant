@@ -11,7 +11,8 @@
 // - Each part ends with something the learner can build or run outside the browser.
 //
 // `interactive: true` marks chapters that have a hands-on simulator page; every other chapter is a
-// text chapter in src/content/<id>.md until its drawings and experiments are built.
+// text chapter in src/content/<id>.md. `planned: true` chapters are in the course plan but not written
+// yet: they show as "Coming soon" and the content checks skip them.
 
 export const PARTS = [
   {
@@ -57,6 +58,24 @@ export const PARTS = [
       { id: 'pcb-design-and-reading', title: 'Printed circuit boards: reading and designing them' },
       { id: 'high-speed-signal-integrity', title: 'High-speed boards: signal integrity, impedance and power integrity' },
       { id: 'debugging-and-bring-up', title: 'Debugging hardware and bringing up a new board' },
+    ],
+  },
+  {
+    id: 'build',
+    level: 'Foundation to intermediate',
+    title: 'Build real things',
+    room: 'Bench',
+    goal: 'Put boards, motors, sensors and code together into things that move, connect to the internet and run AI.',
+    chapters: [
+      { id: 'choosing-a-board', title: 'Choosing a board: Arduino, ESP32, Raspberry Pi Pico, Raspberry Pi', planned: true },
+      { id: 'power-for-projects', title: 'Power for projects: batteries, LiPo safety and a power budget', planned: true },
+      { id: 'motors-and-drivers', title: 'Motors and motor drivers: DC, servo, stepper and brushless', planned: true },
+      { id: 'project-line-follower', title: 'Project: a line-following robot car', planned: true },
+      { id: 'pid-control-loops', title: 'Control loops: how PID keeps things steady', planned: true },
+      { id: 'esp32-connected-devices', title: 'Connected devices: Wi-Fi and Bluetooth with the ESP32', planned: true },
+      { id: 'raspberry-pi-linux', title: 'Raspberry Pi: a Linux computer you can wire up', planned: true },
+      { id: 'how-drones-fly', title: 'How a drone flies: sensors, PID and motor control', planned: true },
+      { id: 'ai-on-small-devices', title: 'AI on small devices: running a model on a Pi or a microcontroller', planned: true },
     ],
   },
   {

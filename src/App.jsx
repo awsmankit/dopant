@@ -1,9 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import ChapterView from './ChapterView.jsx';
 import ReadingView from './reader/ReadingView.jsx';
 import Landing from './landing/Landing.jsx';
 import SiteFooter from './SiteFooter.jsx';
 import SiteHeader from './SiteHeader.jsx';
+import ProgressPage from './ProgressPage.jsx';
+import { useAllProgress } from './progress.js';
 import { hasTextChapter } from './content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID, PARTS } from './course/curriculum.js';
 import { chapter as ch01 } from './chapters/ch01.jsx';
@@ -17,7 +19,7 @@ const FigureGallery = lazy(() => import('./figures/FigurePages.jsx').then((m) =>
 const TRIAL_HASH = '#/3d-package';
 
 const isAvailable = (id) => id in INTERACTIVE || hasTextChapter(id);
-const statusOf = (id) => (id in INTERACTIVE ? 'Interactive' : hasTextChapter(id) ? 'Text' : 'Being written');
+const statusOf = (id) => (id in INTERACTIVE ? 'Interactive' : hasTextChapter(id) ? 'Text' : CHAPTER_BY_ID[id]?.planned ? 'Coming soon' : 'Being written');
 
 // The landing chapter is the first one that exists.
 const DEFAULT_ID = (ALL_CHAPTERS.find((c) => isAvailable(c.id)) ?? ALL_CHAPTERS[0]).id;
@@ -26,6 +28,7 @@ function parseRoute(hash) {
   if (hash === '' || hash === '#' || hash === '#/') return { type: 'home' };
   if (hash === TRIAL_HASH) return { type: 'trial' };
   if (hash === '#/figures') return { type: 'figures' };
+  if (hash === '#/progress') return { type: 'progress' };
   const fig = hash.match(/^#\/figure\/([a-z0-9-]+)$/);
   if (fig) return { type: 'figure', id: fig[1] };
   const m = hash.match(/^#\/chapter\/([a-z0-9-]+)$/);
@@ -41,18 +44,6 @@ function useHash() {
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
   return hash;
-}
-
-function readCompletion() {
-  const out = {};
-  for (const { id } of ALL_CHAPTERS) {
-    try {
-      out[id] = !!JSON.parse(localStorage.getItem(`chipcraft:v2:${id}`))?.complete;
-    } catch {
-      out[id] = false;
-    }
-  }
-  return out;
 }
 
 function CourseMap({ open, onClose, currentId, completion }) {
@@ -128,26 +119,11 @@ export default function App() {
   const hash = useHash();
   const route = parseRoute(hash);
   const [mapOpen, setMapOpen] = useState(false);
-  const [completion, setCompletion] = useState(readCompletion);
+  const progress = useAllProgress();
+  const completion = Object.fromEntries(Object.entries(progress).map(([id, p]) => [id, !!p.complete]));
 
   const currentId = route.type === 'chapter' ? route.id : null;
   const entry = currentId ? CHAPTER_BY_ID[currentId] : null;
-
-  const setComplete = useCallback((id, complete) => {
-    setCompletion((c) => (c[id] === complete ? c : { ...c, [id]: complete }));
-  }, []);
-
-  const onProgressChange = useCallback((id, progress) => setComplete(id, !!progress.complete), [setComplete]);
-
-  const toggleTextComplete = () => {
-    const next = !completion[currentId];
-    try {
-      localStorage.setItem(`chipcraft:v2:${currentId}`, JSON.stringify({ complete: next }));
-    } catch {
-      /* storage blocked: completion just will not persist */
-    }
-    setComplete(currentId, next);
-  };
 
   return (
     <div className={`app${route.type === 'chapter' ? ' app--sub' : ''}`}>
@@ -163,6 +139,8 @@ export default function App() {
       <main>
         {route.type === 'home' ? (
           <Landing completion={completion} isAvailable={isAvailable} />
+        ) : route.type === 'progress' ? (
+          <ProgressPage progress={progress} isAvailable={isAvailable} />
         ) : route.type === 'trial' ? (
           <Suspense fallback={<p className="stage__msg">Loading…</p>}>
             <PackageTrial />
@@ -176,15 +154,9 @@ export default function App() {
             <FigureGallery />
           </Suspense>
         ) : INTERACTIVE[currentId] ? (
-          <ChapterView key={currentId} chapter={INTERACTIVE[currentId]} onProgressChange={onProgressChange} />
+          <ChapterView key={currentId} chapter={INTERACTIVE[currentId]} />
         ) : hasTextChapter(currentId) ? (
-          <ReadingView
-            key={currentId}
-            id={currentId}
-            completed={!!completion[currentId]}
-            onToggleComplete={toggleTextComplete}
-            isAvailable={isAvailable}
-          />
+          <ReadingView key={currentId} id={currentId} isAvailable={isAvailable} />
         ) : (
           <div className="reader">
             <article className="reader__article" id="lesson">

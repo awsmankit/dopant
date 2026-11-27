@@ -140,7 +140,7 @@ test('every content file belongs to a chapter in the curriculum', () => {
 if (process.env.STRICT_CONTENT) {
   test('every chapter in the curriculum has a text file', () => {
     const have = new Set(files.map((f) => f.replace(/\.md$/, '')));
-    const missing = order.filter((id) => id !== 'voltage-current-resistance' && !have.has(id));
+    const missing = ALL_CHAPTERS.filter((c) => !c.planned).map((c) => c.id).filter((id) => id !== 'voltage-current-resistance' && !have.has(id));
     assert.deepEqual(missing, []);
   });
 }
@@ -191,4 +191,10 @@ test('lessons: catches a lesson with no drawing, a long run, a figure in a fold,
   has(lessonBody().replace('More detail: the maths', 'The maths'), 'does not start with "More detail"');
   has(lessonBody().replace('Long hidden explanation words here.', fig('f-hidden')), 'puts a figure inside a fold');
   has(lessonBody().replace('## Check yourself', '## Quiz'), 'missing section "## Check yourself"');
+});
+
+test('markdown: segments carry the section (lesson) they belong to', () => {
+  const src = '## First\n\nText.\n\n```figure\nid: a\nkind: plot\nwhat: A figure description long enough to pass.\nteaches: Something.\n```\n\nAfter.\n\n## Second\n\nMore.\n';
+  const { segments } = renderMarkdown(src);
+  assert.deepEqual(segments.map((s) => [s.type, s.section]), [['html', 'first'], ['figure', 'first'], ['html', 'first'], ['html', 'second']]);
 });

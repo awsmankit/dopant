@@ -2,31 +2,31 @@ import { useEffect, useMemo, useReducer, useState } from 'react';
 import Pad from './pad/Pad.jsx';
 import Bench from './bench/Bench.jsx';
 import { benchReducer, createBench, solveBench, meterReading } from './bench/benchState.js';
+import { readProgress, writeProgress } from './progress.js';
 
 const EMPTY_PROGRESS = { stepIndex: 0, done: {}, predictions: {}, log: [], complete: false };
 
 function loadProgress(chapterId) {
   try {
-    const saved = JSON.parse(localStorage.getItem(`chipcraft:v2:${chapterId}`));
+    const saved = readProgress(chapterId);
     return saved ? { ...EMPTY_PROGRESS, ...saved } : EMPTY_PROGRESS;
   } catch {
     return EMPTY_PROGRESS;
   }
 }
 
-export default function ChapterView({ chapter, onProgressChange }) {
+export default function ChapterView({ chapter }) {
   const [progress, setProgress] = useState(() => loadProgress(chapter.id));
   const stepIndex = Math.min(progress.stepIndex, chapter.steps.length - 1);
   const step = chapter.steps[stepIndex];
 
   useEffect(() => {
     try {
-      localStorage.setItem(`chipcraft:v2:${chapter.id}`, JSON.stringify(progress));
+      writeProgress(chapter.id, { ...progress, visited: true }, { replace: true });
     } catch {
       /* storage full or blocked: progress just won't persist */
     }
-    onProgressChange?.(chapter.id, progress);
-  }, [chapter.id, progress, onProgressChange]);
+  }, [chapter.id, progress]);
 
   // Keyed by step, so every step starts from its own fresh bench.
   return (
