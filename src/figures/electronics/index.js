@@ -1,4 +1,19 @@
 export const figures = {
+  'series-chain-builder': {
+    chapter: 'series-parallel-dividers',
+    title: 'Series: one path, one current',
+    load: () => import('./SeriesChainBuilder.jsx'),
+  },
+  'parallel-branches-split': {
+    chapter: 'series-parallel-dividers',
+    title: 'Parallel: same voltage, the current splits',
+    load: () => import('./ParallelBranchesSplit.jsx'),
+  },
+  'series-or-parallel-spot': {
+    chapter: 'series-parallel-dividers',
+    title: 'Series or parallel? Read the nodes',
+    load: () => import('./SeriesOrParallelSpot.jsx'),
+  },
   'divider-schematic': {
     chapter: 'series-parallel-dividers',
     title: 'A voltage divider: the output is the junction',
