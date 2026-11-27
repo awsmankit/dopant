@@ -779,3 +779,59 @@ a.brand { color: inherit; text-decoration: none; }
   .subbar__btn { padding: 0 9px; }
   .hdr-cta { padding: 0 12px; }
 }
+
+/* ---------- Lesson checks and tracker ---------- */
+
+.lesson-check {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin: 0.4em 0 2.2em; padding: 10px 14px; border-radius: 10px;
+  background: #fff3df; border: 1.5px dashed var(--accent);
+}
+.lesson-check.is-done { border-style: solid; border-color: var(--ok); background: #e5f2e8; }
+.lesson-check__count { font-size: 0.85rem; font-weight: 700; color: var(--ink-2); }
+.lesson-check__btn {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+  border: 1.5px solid var(--ink); background: #fffaf0; color: var(--ink); font: 700 0.95rem var(--sans); text-align: left;
+}
+.lesson-check__btn:hover { border-color: var(--accent); }
+.lesson-check.is-done .lesson-check__btn { background: var(--ok); border-color: var(--ok); color: #fff; }
+.lesson-check__box { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 4px; border: 2px solid currentColor; font-size: 0.85rem; }
+.reader__toc li.is-lesson a { display: flex; gap: 8px; align-items: baseline; }
+.toc-tick { flex: none; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 3px; border: 1.5px solid #c9a97a; font-size: 0.7rem; color: #fff; }
+.reader__toc li.is-done .toc-tick { background: var(--ok); border-color: var(--ok); }
+.reader__toc-progress { margin: 10px 0 0 14px; font-size: 0.8rem; font-weight: 700; color: var(--ok); }
+a.hdr-progress { text-decoration: none; padding: 6px 8px; border-radius: 8px; }
+a.hdr-progress:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+
+.tracker__overall { display: grid; gap: 6px; margin: 6px 0 18px; }
+.tracker__overall p { margin: 0; }
+.tracker__bar { height: 12px; border-radius: 6px; background: #ecd3a8; overflow: hidden; }
+.tracker__bar span { display: block; height: 100%; background: var(--accent); }
+.tracker__next {
+  display: grid; gap: 2px; margin: 0 0 28px; padding: 14px 18px; border-radius: 12px; text-decoration: none;
+  background: var(--bar); color: #fff !important; border-left: 6px solid var(--bar-accent);
+}
+.tracker__next:hover { filter: brightness(1.12); }
+.tracker__next-label { font-size: 0.8rem; font-weight: 700; color: var(--bar-accent); }
+.tracker__next-title { font-size: 1.2rem; font-weight: 800; }
+.tracker__next-meta { font-size: 0.88rem; color: #e6c9a3; }
+.tracker__part { margin-bottom: 22px; }
+.tracker__part-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; border-bottom: 1.5px solid var(--ink); padding-bottom: 4px; margin-bottom: 4px; }
+.tracker__part-head h3 { margin: 0; font-size: 1.1rem; font-weight: 800; }
+.tracker__list { list-style: none; margin: 0; padding: 0; }
+.tracker__row {
+  display: grid; grid-template-columns: 22px 2.2em 1fr auto; gap: 10px; align-items: center;
+  padding: 8px 6px; border-bottom: 1px solid #dfc59a; color: var(--ink) !important; text-decoration: none;
+}
+a.tracker__row:hover { background: rgba(255, 255, 255, 0.6); }
+.tracker__row.is-soon { color: var(--ink-2) !important; }
+.tracker__list li.is-next .tracker__row { background: #fff3df; box-shadow: inset 4px 0 0 var(--accent); }
+.tracker__dot { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; border: 2px solid #c9a97a; font-size: 0.75rem; color: #fff; }
+.tracker__dot--done { background: var(--ok); border-color: var(--ok); }
+.tracker__dot--progress { border-color: var(--accent); background: conic-gradient(var(--accent) 0 50%, transparent 50% 100%); }
+.tracker__dot--soon { border-style: dashed; }
+.tracker__num { font-family: var(--mono); font-size: 0.85rem; color: var(--ink-2); }
+.tracker__title { font-weight: 700; font-size: 0.95rem; }
+.tracker__row.is-soon .tracker__title { font-weight: 400; }
+.tracker__state { font-size: 0.8rem; color: var(--ink-2); white-space: nowrap; }
+@media (max-width: 560px) { .tracker__row { grid-template-columns: 22px 2em 1fr; } .tracker__state { grid-column: 3; } }

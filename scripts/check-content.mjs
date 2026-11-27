@@ -37,7 +37,7 @@ for (const id of ids) {
 for (const id of files) if (!order.includes(id)) { console.log(`ORPHAN ${id}.md is not in the curriculum`); failed++; }
 
 if (process.env.STRICT_CONTENT) {
-  const missing = order.filter((id) => !files.includes(id) && id !== 'voltage-current-resistance');
+  const missing = ALL_CHAPTERS.filter((c) => !c.planned).map((c) => c.id).filter((id) => !files.includes(id) && id !== 'voltage-current-resistance');
   for (const id of missing) { console.log(`MISSING ${id}`); failed++; }
 }
 console.log(`\n${ids.length} checked, ${failed} with problems`);

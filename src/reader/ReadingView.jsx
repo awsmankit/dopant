@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { loadTextChapter } from '../content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID } from '../course/curriculum.js';
 import FigureMount from '../figures/FigureMount.jsx';
+import { readProgress, writeProgress } from '../progress.js';
 
 const LEVEL_LABEL = {
   foundation: 'Foundation',
@@ -12,8 +13,32 @@ const LEVEL_LABEL = {
 
 const chapterHref = (id) => `#/chapter/${id}`;
 
-export default function ReadingView({ id, completed, onToggleComplete, isAvailable }) {
+/** Lessons are the sections between "What you will be able to do" and "Common mistakes". */
+function lessonIds(data) {
+  if (data.meta.format !== 'lessons') return [];
+  const ids = data.headings.map((h) => h.id);
+  const from = ids.indexOf('what-you-will-be-able-to-do');
+  const to = ids.indexOf('common-mistakes');
+  return from === -1 || to === -1 ? [] : ids.slice(from + 1, to);
+}
+
+function LessonCheck({ title, done, onToggle, number, total }) {
+  return (
+    <div className={`lesson-check${done ? ' is-done' : ''}`}>
+      <span className="lesson-check__count">
+        Lesson {number} of {total}
+      </span>
+      <button type="button" className="lesson-check__btn" aria-pressed={done} onClick={onToggle}>
+        <span className="lesson-check__box" aria-hidden="true">{done ? '✓' : ''}</span>
+        {done ? 'Got it' : `I've got "${title}"`}
+      </button>
+    </div>
+  );
+}
+
+export default function ReadingView({ id, isAvailable }) {
   const [state, setState] = useState({ id: null, data: null, error: null });
+  const [progress, setProgress] = useState(() => readProgress(id));
   const entry = CHAPTER_BY_ID[id];
   const index = ALL_CHAPTERS.findIndex((c) => c.id === id);
   const prev = ALL_CHAPTERS[index - 1];
@@ -22,7 +47,12 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
   useEffect(() => {
     let cancelled = false;
     loadTextChapter(id)
-      .then((data) => !cancelled && setState({ id, data, error: null }))
+      .then((data) => {
+        if (cancelled) return;
+        setState({ id, data, error: null });
+        const lessons = lessonIds(data);
+        setProgress(writeProgress(id, { visited: true, ...(lessons.length ? { lessonsTotal: lessons.length } : {}) }));
+      })
       .catch((error) => !cancelled && setState({ id, data: null, error }));
     return () => {
       cancelled = true;
@@ -35,6 +65,20 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
 
   const loading = state.id !== id;
   const { data, error } = state;
+  const lessons = data ? lessonIds(data) : [];
+  const ticked = progress.lessons ?? {};
+  const completed = !!progress.complete;
+
+  const toggleLesson = (lessonId) => {
+    const nextLessons = { ...ticked, [lessonId]: !ticked[lessonId] };
+    const allDone = lessons.every((l) => nextLessons[l]);
+    setProgress(writeProgress(id, { lessons: nextLessons, ...(allDone ? { complete: true } : {}) }));
+  };
+  const toggleComplete = () => setProgress(writeProgress(id, { complete: !completed }));
+
+  // Render the chapter, adding a lesson check after the last piece of each lesson.
+  const segs = data?.segments ?? [];
+  const titleOf = (sid) => data?.headings.find((h) => h.id === sid)?.text ?? '';
 
   return (
     <div className="reader">
@@ -43,13 +87,20 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
           <p className="reader__toc-title">On this page</p>
           <ol>
             {data.headings.map((h) => (
-              <li key={h.id}>
+              <li key={h.id} className={lessons.includes(h.id) ? `is-lesson${ticked[h.id] ? ' is-done' : ''}` : undefined}>
                 <a href={`#/chapter/${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+                  {lessons.includes(h.id) && <span className="toc-tick" aria-hidden="true">{ticked[h.id] ? '✓' : ''}</span>}
                   {h.text}
+                  {lessons.includes(h.id) && ticked[h.id] && <span className="sr-only"> (done)</span>}
                 </a>
               </li>
             ))}
           </ol>
+          {lessons.length > 0 && (
+            <p className="reader__toc-progress">
+              {lessons.filter((l) => ticked[l]).length} of {lessons.length} lessons done
+            </p>
+          )}
         </nav>
       )}
 
@@ -67,7 +118,8 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
             <p className="reader__summary">{data.meta.summary}</p>
             <ul className="reader__meta">
               <li><span className={`badge badge--${data.meta.level}`}>{LEVEL_LABEL[data.meta.level]}</span></li>
-              <li>{data.meta.minutes} min read</li>
+              <li>{data.meta.minutes} min</li>
+              {lessons.length > 0 && <li>{lessons.length} lessons</li>}
               {data.meta.prerequisites.length > 0 && (
                 <li>
                   Builds on:{' '}
@@ -82,13 +134,27 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
             </ul>
 
             <div className="prose">
-              {data.segments.map((seg, i) =>
-                seg.type === 'html' ? (
-                  <div key={i} className="prose__chunk" dangerouslySetInnerHTML={{ __html: seg.html }} />
-                ) : (
-                  <FigureMount key={seg.figure.id ?? i} figure={seg.figure} />
-                ),
-              )}
+              {segs.map((seg, i) => {
+                const endsLesson = lessons.includes(seg.section) && segs[i + 1]?.section !== seg.section;
+                return (
+                  <Fragment key={i}>
+                    {seg.type === 'html' ? (
+                      <div className="prose__chunk" dangerouslySetInnerHTML={{ __html: seg.html }} />
+                    ) : (
+                      <FigureMount figure={seg.figure} />
+                    )}
+                    {endsLesson && (
+                      <LessonCheck
+                        title={titleOf(seg.section)}
+                        done={!!ticked[seg.section]}
+                        onToggle={() => toggleLesson(seg.section)}
+                        number={lessons.indexOf(seg.section) + 1}
+                        total={lessons.length}
+                      />
+                    )}
+                  </Fragment>
+                );
+              })}
             </div>
 
             <section className="reader__sources" aria-labelledby="sources-title">
@@ -105,8 +171,8 @@ export default function ReadingView({ id, completed, onToggleComplete, isAvailab
 
             <footer className="reader__nav">
               {prev && isAvailable(prev.id) ? <a className="btn" href={chapterHref(prev.id)}>Previous: {prev.title}</a> : <span />}
-              <button type="button" className={`btn${completed ? '' : ' btn--primary'}`} onClick={onToggleComplete} aria-pressed={completed}>
-                {completed ? 'Completed' : 'Mark chapter complete'}
+              <button type="button" className={`btn${completed ? '' : ' btn--primary'}`} onClick={toggleComplete} aria-pressed={completed}>
+                {completed ? 'Chapter complete ✓' : 'Mark chapter complete'}
               </button>
               {next && isAvailable(next.id) ? <a className="btn" href={chapterHref(next.id)}>Next: {next.title}</a> : <span />}
             </footer>
