@@ -1,0 +1,52 @@
+# Review backlog
+
+Things the chapter writers or the independent checks flagged for an expert or a follow-up pass.
+Nothing here is known to be wrong; each item is either unverified, sourced second-hand, or inconsistent
+between chapters.
+
+## Consistency across chapters
+- H100 figures: `real-ai-chips-case-studies` uses the preliminary V1.02 whitepaper (about 1,000 TFLOPS
+  FP16 dense, 3,000 GB/s), while `roofline-bottleneck-analysis` uses the datasheet (989.5 TFLOPS,
+  3.35 TB/s). Pick the datasheet values everywhere, or explain the difference once.
+- Chapters are 3,200 to 6,400 words, well over the 1,800 to 3,500 target. The diagram-first rewrite will
+  move most detail into fold-out sections.
+
+## Figure specs that disagree with their figures (figures follow the correct version)
+- `high-speed-signal-integrity` eye-diagram spec: a 60 ps eye width with 20 ps jitter at a 100 ps UI is
+  inconsistent; the figure's model gives 80 ps clean.
+- `sensors-adc-dac`: the error range is 0 to −1 LSB under the chapter's rounding-down rule, or ±0.5 LSB if
+  each code stands for the middle of its step; say which.
+- `serial-buses-uart-i2c-spi`: the I²C 1000 ns rise-time limit is measured from the 30 % crossing.
+
+## Sources read through mirrors or summaries (primary link blocked)
+- JEDEC pages (HBM3, HBM4, LPDDR5X, JESD47): Wikipedia or press-release copies.
+- PCI-SIG PCIe 6.0/7.0 rates: Wikipedia.
+- NXP I²C specification UM10204: mirror (nxp.com returned 404).
+- NVIDIA H100 whitepaper and datasheet: mirror and reseller copies.
+- Analog Devices MT-001 / MT-087 / MT-101, Kester tutorials: mirrors or unreachable.
+- TSMC CoWoS pages: not reachable; the chapter stays generic.
+
+## Items writers asked an expert to double-check
+- `cmos-logic-gates`, `latches-flip-flops`: unit-delay hazard and SR-latch oscillation descriptions.
+- `capacitors-inductors-rc`: debounce thresholds (assumed 3.0 V / 1.5 V Schmitt levels).
+- `power-supplies-regulators`: buck efficiency assumed 90 % in the linear-versus-buck comparison.
+- `signals-and-oscilloscope`: assumed 10 pF probe capacitance in the ground-lead example.
+- `high-speed-signal-integrity`: the "one half to one sixth of rise time" transmission-line rule of
+  thumb; IPC-2221 constants quoted via a TI note.
+- `instruction-sets-riscv` through `caches-memory-hierarchy`: Verilog verified by the writer with
+  pyslang and Yosys CXXRTL in a throwaway environment, not Icarus; not run on an FPGA.
+- `multicore-coherence-consistency`: RVWMO permitting the message-passing outcome (r1=1, r2=0).
+- `systolic-arrays-dataflow`, `roofline-bottleneck-analysis`, `designing-an-ai-accelerator`: the
+  reading that the TPU v1 ridge of about 1,350 counts multiply-accumulates (independently recomputed:
+  65,536 × 700 MHz / 34 GB/s = 1,349).
+- `transistor-scaling-devices`: SRAM bit-cell areas taken from paper titles in the IRDS references.
+- `dft-test-yield`, `advanced-packaging-chiplets`: illustrative defect densities, harvesting split,
+  UCIe shoreline direction (one way or both).
+- `tapeout-economics-open-silicon`: prices and program details are a 2026-11-27 snapshot; recheck
+  before release.
+- `designing-an-ai-accelerator`: assumed thermal resistances and sizing assumptions.
+
+## Code never run in a real toolchain
+Verilog and SystemVerilog in the logic, CPU, verification and RTL chapters; Arduino C in the board
+chapters; CUDA in the GPU chapter. Installing `icarus-verilog`, `verilator` and `yosys` would let all
+of it be compiled and simulated.
