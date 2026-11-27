@@ -109,6 +109,8 @@ export function useDamped(target, lambda = 6) {
   const value = useRef(target);
   const invalidate = useThree((s) => s.invalidate);
   const reduced = useReducedMotion();
+  // Priority -1 runs this before ordinary useFrame callbacks, so children that read the ref in their
+  // own useFrame see this frame's value (not last frame's) and never miss the final step.
   useFrame((_, delta) => {
     if (reduced) {
       value.current = target;
@@ -117,7 +119,7 @@ export function useDamped(target, lambda = 6) {
     const next = THREE.MathUtils.damp(value.current, target, lambda, delta);
     value.current = Math.abs(next - target) < 1e-4 ? target : next;
     if (value.current !== target) invalidate();
-  });
+  }, -1);
   useEffect(() => invalidate(), [target, invalidate]);
   return value;
 }
