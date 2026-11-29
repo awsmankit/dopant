@@ -186,7 +186,7 @@ function LayerShapes({ id, state, textures }) {
   }
 }
 
-function Stack({ explode, selected, hovered, onSelect, onHover, reducedMotion }) {
+export function Stack({ explode, selected, hovered, onSelect, onHover, reducedMotion }) {
   const invalidate = useThree((s) => s.invalidate);
   const groups = useRef({});
   const t = useRef(explode);

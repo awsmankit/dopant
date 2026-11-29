@@ -57,9 +57,12 @@ function PartsMenu({ currentPartId, isAvailable, onNavigate }) {
   );
 }
 
+// Chapters that exist or are being written; planned ones are not counted in progress.
+const COUNTED = ALL_CHAPTERS.filter((c) => !c.planned);
+
 export default function SiteHeader({ route, entry, completion, isAvailable, onOpenMap }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const done = ALL_CHAPTERS.filter((c) => completion[c.id]).length;
+  const done = COUNTED.filter((c) => completion[c.id]).length;
   const next = ALL_CHAPTERS.find((c) => isAvailable(c.id) && !completion[c.id]) ?? ALL_CHAPTERS[0];
   const inChapter = route.type === 'chapter' && entry;
   const index = inChapter ? ALL_CHAPTERS.findIndex((c) => c.id === entry.id) : -1;
@@ -70,6 +73,9 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
     <>
       <a className="hdr-link" href="#/" aria-current={route.type === 'home' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
         Home
+      </a>
+      <a className="hdr-link" href="#/roadmap" aria-current={route.type === 'roadmap' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
+        Roadmap
       </a>
       <PartsMenu currentPartId={inChapter ? entry.part.id : null} isAvailable={isAvailable} onNavigate={() => setMenuOpen(false)} />
       <a className="hdr-link" href="#/progress" aria-current={route.type === 'progress' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
@@ -105,12 +111,12 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
         </nav>
 
         <div className="hdr-right">
-          <a className="hdr-progress" href="#/progress" title={`My progress: ${done} of ${ALL_CHAPTERS.length} chapters complete`}>
+          <a className="hdr-progress" href="#/progress" title={`My progress: ${done} of ${COUNTED.length} chapters complete`}>
             <span className="hdr-progress__bar" aria-hidden="true">
-              <span style={{ width: `${(done / ALL_CHAPTERS.length) * 100}%` }} />
+              <span style={{ width: `${(done / COUNTED.length) * 100}%` }} />
             </span>
             <span className="hdr-progress__text">
-              {done}/{ALL_CHAPTERS.length}
+              {done}/{COUNTED.length}
               <span className="sr-only"> chapters complete. Open my progress</span>
             </span>
           </a>

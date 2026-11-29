@@ -14,6 +14,7 @@ import { chapter as ch01 } from './chapters/ch01.jsx';
 const INTERACTIVE = { 'voltage-current-resistance': ch01 };
 
 const PackageTrial = lazy(() => import('./trial/PackageTrial.jsx'));
+const RoadmapPage = lazy(() => import('./roadmap/RoadmapPage.jsx'));
 const FigurePage = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigurePage })));
 const FigureGallery = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigureGallery })));
 const TRIAL_HASH = '#/3d-package';
@@ -29,6 +30,7 @@ function parseRoute(hash) {
   if (hash === TRIAL_HASH) return { type: 'trial' };
   if (hash === '#/figures') return { type: 'figures' };
   if (hash === '#/progress') return { type: 'progress' };
+  if (hash === '#/roadmap') return { type: 'roadmap' };
   const fig = hash.match(/^#\/figure\/([a-z0-9-]+)$/);
   if (fig) return { type: 'figure', id: fig[1] };
   const m = hash.match(/^#\/chapter\/([a-z0-9-]+)$/);
@@ -141,6 +143,10 @@ export default function App() {
           <Landing completion={completion} isAvailable={isAvailable} />
         ) : route.type === 'progress' ? (
           <ProgressPage progress={progress} isAvailable={isAvailable} />
+        ) : route.type === 'roadmap' ? (
+          <Suspense fallback={<p className="stage__msg">Loading the roadmap…</p>}>
+            <RoadmapPage progress={progress} isAvailable={isAvailable} />
+          </Suspense>
         ) : route.type === 'trial' ? (
           <Suspense fallback={<p className="stage__msg">Loading…</p>}>
             <PackageTrial />
