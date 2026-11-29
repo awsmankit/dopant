@@ -2,9 +2,10 @@
 title: "How chips talk: UART, I²C and SPI"
 summary: How UART, I²C and SPI move bytes between chips, how to size pull-ups and baud rates from the specifications, and how to decode each protocol from a logic-analyzer capture.
 level: intermediate
-minutes: 55
+minutes: 20
+format: lessons
 prerequisites: [microcontrollers-arduino, signals-and-oscilloscope]
-reviewed: 2026-11-27
+reviewed: 2026-11-29
 sources:
   - I²C-bus specification and user manual, UM10204 Rev. 7.0 (NXP, 2021; read from a mirror copy because the nxp.com link returns 404) | https://www.pololu.com/file/0J435/UM10204.pdf
   - ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B (Microchip, 2020), sections 19, 20, 21 | https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/DataSheets/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf
@@ -17,148 +18,30 @@ sources:
 
 ## Why this matters
 
-A chip has a few hundred to a few thousand pins, and every wire between two chips costs board area, package pins and routing effort. When two chips need to exchange data, the cheapest way is to send it one bit at a time over a few wires. Almost every chip-to-chip link you will meet is serial: a debug console, a sensor, a flash memory, and also the multi-gigabit links that connect GPUs to hosts and to each other. At the high end the physics is very different, but the vocabulary (frames, clocks, handshakes, controllers and targets) starts here.
-
-The three protocols in this chapter are the ones you meet on every development board. They appear on AI hardware too, in the unglamorous role of management: reading temperature and voltage sensors, configuring regulators and clock chips, talking to a boot flash, and giving a console to the engineer who is bringing up a board. A chip designer who cannot read a UART or I²C capture will be slow at bring-up, and the later chapter on interconnect picks up the high-speed side of the story.
+Every board you bring up has a console, sensors and a boot flash, talking over UART, I²C and SPI. On AI boards these buses read temperatures, configure regulators and clocks, and give you a console. Reading their wires is a bring-up skill.
 
 ## What you will be able to do
 
-- Draw the UART frame for any byte, compute the bit time and the throughput, and check a baud rate against the datasheet's error limits.
-- Explain why I²C is open-drain, size its pull-up resistors from the NXP limits, and decode a transaction byte by byte.
-- Describe the four SPI modes and match them to a device datasheet.
-- Choose a protocol for a given job from the trade-offs.
-- Read a logic-analyzer capture and recover the bytes.
+- Draw the UART frame for a byte and spot a baud-rate mismatch.
+- Read an I²C transaction: START, address, ACK, data, STOP.
+- Pick a bus for a job, and match an SPI mode to a datasheet.
 
-## Core ideas
+## Three buses, three trade-offs
 
-### Why serial links dominate
-
-A **parallel bus** sends several bits at once on separate wires, with a clock wire beside them. As the clock rate rises, tiny differences in wire length and delay make the bits arrive at slightly different times (skew), and the neighbouring wires couple into each other. A **serial link** sends one bit at a time over one wire (or one differential pair), so there is nothing to skew against, and the wire count and connector size shrink. The cost is that the single wire must run faster to move the same amount of data. In the simple links of this chapter that is easy. In the fastest links it needs the signal-integrity techniques in a later chapter.
-
-Two terms recur. A link is **synchronous** if a separate clock wire tells the receiver when to sample each bit (I²C and SPI), and **asynchronous** if there is no clock wire and the two ends agree on a rate in advance and re-synchronise on each frame (UART). A link is **point-to-point** if there are two ends and a **bus** if several devices share the wires. Newer I²C documents use the words **controller** and **target** for what older ones call master and slave, and this chapter follows the 2021 NXP specification.
-
-### UART: asynchronous bytes on one wire per direction
-
-A **UART** (universal asynchronous receiver-transmitter) sends bytes with no clock wire. A basic link uses two wires, TX and RX, crossed over so that one chip's TX meets the other's RX, plus a shared ground. Each direction works independently, so the link is full duplex.
-
-**The frame.** The line idles HIGH. A frame is:
-
-1. one **start bit**, always LOW, whose falling edge tells the receiver that a frame is starting;
-2. 5 to 9 **data bits**, least significant bit first;
-3. an optional **parity bit**;
-4. 1 or 2 **stop bits**, always HIGH, which return the line to idle.
-
-The ATmega328P datasheet lists exactly this set: 1 start bit, 5, 6, 7, 8 or 9 data bits, no, even or odd parity, and 1 or 2 stop bits. The most common choice is **8N1**: 8 data bits, no parity, 1 stop bit, which is 1 + 8 + 1 = 10 bit times per byte. Only 8 of the 10 bits carry data, so the maximum efficiency is 80 %.
-
-**Baud rate.** The **baud rate** is the number of symbols (here, bits) per second on the line. Both ends must be set to the same value. At 9600 baud one bit lasts 1 / 9600 = 104.2 µs, a byte takes 10 × 104.2 µs = 1.04 ms, and the peak throughput is 9600 / 10 = 960 bytes per second. Standard rates such as 9600 and 115 200 are a convention, not a requirement.
-
-**Parity** is a crude error check: the transmitter sets the parity bit so that the total number of 1s in the data plus parity is even (even parity) or odd (odd parity). It detects any single flipped bit and misses two. For the byte 0x4B = 0100 1011 (four 1s), even parity sets the bit to 0, and odd parity sets it to 1.
-
-**How the receiver finds the bits.** With no clock, the receiver runs its own faster clock, 16 times the baud rate in the AVR's normal mode. When it sees the line fall from idle, it counts 16-sample bit periods from that edge and decides each bit by a majority vote of three samples near the middle of the bit (samples 8, 9 and 10). If the stop bit is not HIGH when sampled, the receiver sets a **framing error** flag. Notice what this implies: the receiver realigns on every start bit, so a small rate mismatch does not accumulate over a stream, but it does accumulate over the ten bits of one frame.
-
-**How much mismatch is tolerable.** A simplified estimate: the last bit, the stop bit, is sampled about 9.5 bit times after the start edge. If the clocks differ by a fraction ε, the sample point drifts by 9.5 × ε bit times, and it must stay inside the half-bit on either side of the centre, so ε must be below 0.5 / 9.5 = 5.3 %. The datasheet does the full calculation including the 16-sample granularity and gives Table 20-2: for 8 data bits and no parity the maximum total error is about +4.6 % / −4.5 %, and it recommends that the receiver's error not exceed ±2 %, on the assumption that the transmitter and receiver share the budget equally. The error you meet most often comes from the baud-rate generator itself, which divides the system clock by an integer.
-
-On the ATmega328P at 16 MHz the datasheet formula is baud = f<sub>osc</sub> / (16 × (UBRR + 1)) in normal mode (and f<sub>osc</sub> / (8 × (UBRR + 1)) with the double-speed bit set). Computing the closest settings:
-
-| Target | Mode | UBRR | Actual rate | Error |
-|---|---|---|---|---|
-| 9600 | normal | 103 | 9615.4 | +0.16 % |
-| 115 200 | normal | 8 | 111 111 | −3.55 % |
-| 115 200 | double speed | 16 | 117 647 | +2.12 % |
-| 250 000 | normal | 3 | 250 000 | 0 % |
-
-These match the datasheet's Table 20-7 (9600: UBRR = 103, 0.2 %; 115.2 k: UBRR = 8 with −3.5 %, or UBRR = 16 with +2.1 % at double speed). The lesson: at 16 MHz, 115 200 baud is wrong by 3.5 % in normal mode, which consumes most of the total error budget even against a perfect partner, and why a 16 MHz AVR at 115 200 baud sometimes produces garbage. A crystal frequency that is an integer multiple of the baud rate (such as 1.8432 MHz or 3.6864 MHz, which appear in the datasheet's tables with 0.0 % errors) removes the problem.
-
-**Voltage levels.** On a microcontroller the UART signals are logic levels: 0 V and 5 V on an Uno, called **TTL levels** (or CMOS levels at 3.3 V). The older **RS-232** standard uses a different electrical convention: the receiver accepts inputs up to ±30 V, the drivers swing to a negative voltage for the idle and logic 1 state and a positive voltage for logic 0, so the polarity is inverted relative to TTL. The Texas Instruments MAX232 datasheet shows both facts: the driver's function table has TIN high giving TOUT low, its output voltage is at least ±5 V into a 3 kΩ load (typically ±7 V), it runs from a single 5 V supply by using an internal charge pump, and its receivers tolerate ±30 V inputs. Connecting a real RS-232 port straight to an Uno pin would overdrive the pin and give inverted data. You need a level converter such as the MAX232. Modern boards usually avoid the problem with a USB-to-serial chip, which is what the Uno's second microcontroller does, and presents the UART as a USB serial port on your computer.
+All three send one bit at a time. They differ in what one more device costs: a UART has no room, I²C gives it an address on the same two wires, SPI gives it its own chip-select wire.
 
 ```figure
-id: uart-frame-timing
-kind: timing
-what: Timing diagram of one UART 8N1 frame for the byte 0x4B ('K') at 9600 baud, time axis in microseconds with bit boundaries every 104.2 µs. The line is HIGH (idle), falls for the start bit (bit time 0), then shows the data bits LSB first as 1,1,0,1,0,0,1,0 (labelled D0 to D7), then the stop bit HIGH, then idle. Edges are labelled at 0, 104.2, 312.5, 416.7, 520.8, 729.2, 833.3 and 937.5 µs. Above the trace, a bracket shows the 10 bit times = 1.04 ms. Sampling points at the middle of each bit are marked with ticks.
-teaches: How a UART frame looks on the wire, that data goes least significant bit first, and how edge times map to bits.
+id: serial-bus-board-map
+kind: interactive
+what: A microcontroller on the left drives three buses, each in its own lane. UART: TX and RX crossed over to a USB-serial chip. I²C: SDA and SCL with pull-up resistors to the supply, shared by up to three devices (sensors at 0x48 and 0x49, a memory at 0x50). SPI: SCLK, MOSI and MISO shared by up to three devices (flash, display, ADC) plus one chip-select line CS1 to CS3 per device. Each lane has "+ device" and "− device" buttons and counts the controller pins it uses; clicking a lane shows its wires, clock, direction, acknowledge and typical uses.
+teaches: UART is point to point, I²C adds devices for free by address, and SPI costs one more pin per device.
 ```
 
-### I²C: two wires, many devices, addresses
+<details class="more"><summary>More detail: why serial, and the full comparison</summary>
 
-**I²C** (inter-integrated circuit, written I²C or I2C) was introduced by Philips; the specification is now maintained by NXP as UM10204 (Rev. 7.0, 2021, the revision used here; older documents number their tables differently). It uses two wires shared by every device: **SDA** (serial data) and **SCL** (serial clock). One or more controllers generate the clock and start transfers, and up to 112 targets each respond to their own 7-bit address (128 addresses minus 16 reserved), although the 400 pF capacitance limit usually caps the count first.
+A **parallel bus** sends several bits at once on separate wires beside a clock. As the clock rate rises, small differences in wire delay make the bits arrive at different times (skew), and neighbouring wires couple into each other. A **serial link** sends one bit at a time over one wire (or one differential pair), so there is nothing to skew against and the connector shrinks. The cost is that the one wire must run faster.
 
-**Open-drain and pull-ups.** Both lines are **open-drain**: a device can only pull a line to ground, or let go of it. It never drives it high. The specification says the lines are "connected to a positive supply voltage via a current-source or pull-up resistor" and that the output stages "must have an open-drain or open-collector to perform the wired-AND function". When nobody pulls, the pull-up resistor R<sub>p</sub> takes the line high. If two devices try to talk at once, nothing is damaged, because no one is fighting a high driver, and the result is the logical AND of what they send (LOW wins). That property is what makes multiple controllers, clock stretching and acknowledgement possible. The price is speed: a rising edge is the line capacitance charging through R<sub>p</sub>, an RC curve, much slower than a driven edge.
-
-```figure
-id: i2c-open-drain-schematic
-kind: schematic
-what: One controller and two targets on a shared bus. Two horizontal lines, SDA and SCL, each connected through a pull-up resistor Rp (4.7 kΩ) to a +5 V rail at the left. Each device's SDA and SCL pins connect to a transistor symbol drawn as an open-drain NMOS pulling the line to ground, with a small capacitor symbol Cb (100 pF total) from each line to ground. Labels show the controller, a target at address 0x48 and a target at address 0x50 (example addresses).
-teaches: That I²C devices can only pull a line low, the pull-up resistor makes it high, and the bus capacitance forms an RC with the pull-up.
-```
-
-**Logic levels and speeds.** Inputs switch at 30 % and 70 % of V<sub>DD</sub> (V<sub>IL</sub> = 0.3 V<sub>DD</sub>, V<sub>IH</sub> = 0.7 V<sub>DD</sub>), and an output must pull below V<sub>OL</sub> = 0.4 V when sinking 3 mA in Standard and Fast modes. The speed modes, from Table 11 of UM10204 and its text:
-
-| Mode | Max SCL | Max rise time | Max bus capacitance |
-|---|---|---|---|
-| Standard-mode | 100 kHz | 1000 ns | 400 pF |
-| Fast-mode | 400 kHz | 300 ns | 400 pF |
-| Fast-mode Plus | 1 MHz | 120 ns | 550 pF |
-| High-speed mode | 3.4 Mbit/s | (separate specification) | (separate) |
-| Ultra Fast-mode | 5 Mbit/s, one direction only, push-pull | n/a | n/a |
-
-The Arduino Wire library defaults to 100 kHz (`TWI_FREQ` is 100000 in its source) and the ATmega328P supports up to 400 kHz.
-
-**Sizing the pull-up.** The specification gives two limits, with the derivation shown in its section 7.1. The rise time from 30 % to 70 % of V<sub>DD</sub> in an RC charging curve is 0.8473 × R<sub>p</sub> × C<sub>b</sub>, which must not exceed the mode's maximum rise time t<sub>r</sub>. That bounds the pull-up from above (Equation 1): R<sub>p(max)</sub> = t<sub>r</sub> / (0.8473 × C<sub>b</sub>). The pull-up must also be small enough that a device can still pull the line to V<sub>OL</sub> with its guaranteed sink current I<sub>OL</sub> (Equation 2): R<sub>p(min)</sub> = (V<sub>DD</sub> − V<sub>OL(max)</sub>) / I<sub>OL</sub>. The numbers:
-
-- Standard-mode, C<sub>b</sub> = 100 pF: R<sub>p(max)</sub> = 1000 ns / (0.8473 × 100 pF) = 11.8 kΩ.
-- Fast-mode, C<sub>b</sub> = 100 pF: 300 ns / (0.8473 × 100 pF) = 3.54 kΩ.
-- Fast-mode, the full 400 pF: 300 ns / (0.8473 × 400 pF) = 885 Ω.
-- At 5 V: R<sub>p(min)</sub> = (5 − 0.4) V / 3 mA = 1.53 kΩ. At 3.3 V it is 0.97 kΩ.
-
-Two conclusions follow. First, the commonly used 4.7 kΩ works at 100 kHz and 100 pF: its rise time is 0.8473 × 4.7 kΩ × 100 pF = 398 ns, inside the 1000 ns limit, and its sink current at 5 V is 4.6 V / 4.7 kΩ = 0.98 mA, well under 3 mA. Second, a Fast-mode bus at the full 400 pF has no valid pull-up at 5 V with a 3 mA driver, because the 885 Ω maximum is below the 1.53 kΩ minimum, so the capacitance must be reduced or a stronger driver used. The Uno's built-in pull-ups are not enough: the Wire library turns on the chip's internal pull-ups (20 kΩ to 50 kΩ per the datasheet), and with 20 kΩ and 100 pF the rise time is 1.7 µs, longer than the 1 µs limit. Add external pull-ups, and keep only one set of them on the bus: parallel pull-up resistors from several breakout boards add in parallel and can fall below the minimum.
-
-```figure
-id: i2c-pullup-rise-plot
-kind: plot
-what: Plot of SDA voltage against time (0 to 2 µs) for a rising edge on a 5 V bus with Cb = 100 pF, for three pull-ups: 2.2 kΩ, 4.7 kΩ and 20 kΩ, each an exponential V = 5 (1 - exp(-t/RC)). Horizontal lines mark 0.3 VDD (1.5 V) and 0.7 VDD (3.5 V); vertical markers show where each curve crosses them and the time between, labelled 186 ns, 398 ns and 1695 ns. A dashed vertical line at 1000 ns marks the Standard-mode rise-time limit.
-teaches: How the pull-up value and bus capacitance set the rise time, and why a weak pull-up fails the specification.
-```
-
-**The transaction.** Every I²C transfer follows the same pattern, defined by four rules in UM10204:
-
-1. **START and STOP.** The bus is idle with both lines high. The controller starts a transfer by pulling SDA LOW while SCL is HIGH (a START), and ends it by releasing SDA to HIGH while SCL is HIGH (a STOP). These are the only times SDA is allowed to change while SCL is HIGH.
-2. **Data validity.** For every data bit, SDA must be stable while SCL is HIGH, and may change only while SCL is LOW. One clock pulse carries one bit, most significant bit first.
-3. **Byte and ACK.** Every byte is 8 bits followed by a ninth clock pulse used for acknowledgement. The receiver pulls SDA LOW during that ninth pulse to signal ACK. If SDA stays HIGH (nobody pulled it down), that is a NACK. The standard lists five causes of a NACK, among them that no device has the address, or the receiver cannot take more data. A controller reading from a target also ends the transfer by sending a NACK after the last byte it wants.
-4. **Address byte.** After the START, the first byte is the 7-bit target address followed by one direction bit R/W: 0 means the controller writes, 1 means it reads. So the address byte is (address << 1) | R/W. Two groups of eight addresses (0000 XXX and 1111 XXX) are reserved, for example for the general call and for 10-bit addressing. After the data, the controller can end with a STOP, or issue a **repeated START** (Sr) instead, which keeps the bus busy and lets it switch direction without releasing the bus.
-
-**Clock stretching.** A target that needs more time can hold SCL LOW after a byte, and the controller must wait until the line is released. The specification says clock stretching is optional and "most target devices do not include an SCL driver so they are unable to stretch the clock". A controller that ignores stretching will corrupt transfers with targets that use it.
-
-**Multiple controllers.** If two controllers start at once, they arbitrate bit by bit: each watches SDA while it sends, and a controller that sends a 1 but sees a 0 has lost and backs off, with no data lost. This works because of the wired-AND, and it is why a single bit stuck low can hang a whole bus.
-
-### SPI: four wires, fast, no addresses
-
-**SPI** (Serial Peripheral Interface) is a synchronous link with one controller and one or more peripherals. It has four signals: **SCLK** (clock), **MOSI** (controller out, peripheral in), **MISO** (controller in, peripheral out) and **CS** or **SS** (chip select, active low, one per peripheral). Some documents now rename MOSI and MISO as COPI and CIPO, and many datasheets call the pins SDI and SDO from the device's own point of view, so check each pin's direction before wiring.
-
-SPI has no formal standard; Wikipedia describes it as a de facto standard with many variants, which is why the datasheet of each device is the authority. The ATmega328P datasheet (section 19) describes the hardware the way most chips do: two shift registers, one in the controller and one in the peripheral, connected in a ring. The controller pulls CS low to select a peripheral and then generates eight clock pulses; on each pulse one bit shifts out of the controller's register on MOSI and, at the same time, one bit shifts out of the peripheral's register on MISO. After eight pulses the registers have swapped contents. SPI is therefore **full duplex**: every byte sent also receives a byte, and a "read" is a transfer in which the controller sends a dummy byte to generate the clock.
-
-A peripheral drives MISO only while its CS is low; otherwise MISO is high impedance, so several peripherals can share the MISO wire. When CS is driven high, the datasheet notes, the peripheral resets its send and receive logic and discards any partly received data, so CS also frames the transfer. There is no acknowledgement: with no device connected, the controller just reads whatever level MISO floats or is pulled to.
-
-**Clock polarity and phase.** Two settings, **CPOL** (clock polarity: whether SCLK idles LOW or HIGH) and **CPHA** (clock phase: which clock edge samples the data) give four modes. The ATmega328P datasheet's Table 19-2 is a clear statement of them:
-
-| Mode | CPOL | CPHA | Leading edge | Trailing edge |
-|---|---|---|---|---|
-| 0 | 0 | 0 | sample (rising) | setup (falling) |
-| 1 | 0 | 1 | setup (rising) | sample (falling) |
-| 2 | 1 | 0 | sample (falling) | setup (rising) |
-| 3 | 1 | 1 | setup (falling) | sample (rising) |
-
-"Setup" is the edge on which the transmitter changes its output; "sample" is the edge on which the receiver reads it. Data changes at one edge and is read at the opposite edge, so it has half a clock period to settle. The mode must match the peripheral's datasheet, which usually says which one (or two) it supports. A mismatch gives data that is shifted by a bit or inverted, a common symptom of a wrong SPI mode.
-
-**Speed.** The SPI hardware on the ATmega328P, as a controller, divides the system clock by 2, 4, 8, 16, 32, 64 or 128 (Table 19-5). At 16 MHz the fastest is 16 MHz / 2 = 8 MHz, so a byte takes 8 / 8 MHz = 1 µs. The limit usually comes from the peripheral and the wiring. SPI uses push-pull drivers, which is why it is faster than I²C, and each additional peripheral costs one more chip-select pin.
-
-```figure
-id: spi-mode0-timing
-kind: timing
-what: Timing diagram of an 8-bit SPI transfer in mode 0 (CPOL = 0, CPHA = 0), MSB first. Four traces: CS (goes low, stays low for the byte, then high), SCLK (idles low, eight pulses), MOSI carrying 0xA5 = 1,0,1,0,0,1,0,1, and MISO carrying 0x3C = 0,0,1,1,1,1,0,0. Rising edges of SCLK are marked as sample points, falling edges as the points where data changes. Bit numbers 7 to 0 labelled. A second small panel shows mode 3 for comparison with SCLK idling high.
-teaches: In mode 0, data is set up on the falling edge and sampled on the rising edge, both lines carry data at once, and CS frames the byte.
-```
-
-### Choosing between them
+A link is **synchronous** if a clock wire tells the receiver when to sample (I²C, SPI), and **asynchronous** if the two ends agree on a rate in advance and re-synchronise on each frame (UART). It is **point to point** with two ends and a **bus** if several devices share the wires. Newer I²C documents say **controller** and **target** for what older ones call master and slave; this chapter follows the 2021 NXP specification.
 
 | | UART | I²C | SPI |
 |---|---|---|---|
@@ -171,67 +54,39 @@ teaches: In mode 0, data is set up on the falling edge and sampled on the rising
 | Output stage | Push-pull | Open-drain with pull-up | Push-pull |
 | Good for | Consoles, GPS and radio modules | Sensors, configuration, EEPROMs, power management | Flash, displays, fast ADCs and DACs |
 
-The speed row is a typical range, not a limit of the protocol: each device's datasheet sets the real maximum. A practical rule of thumb: use I²C when you have several slow devices and few pins, SPI when you need speed or have a device that streams data, and UART for point-to-point text and debugging.
+The speed row is a typical range, not a limit of the protocol; each device's datasheet sets the real maximum. A rule of thumb: I²C for several slow devices and few pins, SPI for speed or streaming data, UART for point-to-point text and debugging.
 
-**A map of larger protocols**, one sentence each. **CAN** is a two-wire differential multi-node bus with message arbitration, designed for vehicles and industrial systems. **USB** is a host-controlled differential serial bus that also supplies power. **Ethernet** is a packet network over twisted-pair or fibre. **PCIe** is a point-to-point link built from differential lanes, each lane having one differential pair per direction, that connects a host to accelerators and other devices. The last is the one that matters most for AI hardware: the links between a GPU and its host, and between accelerators, are serial lanes with embedded clocks, and the interconnect chapter treats them. A caution for later: these bigger links add what the small ones lack, such as error detection and retry, flow control and equalisation.
+**Larger protocols, one sentence each.** **CAN** is a two-wire differential multi-node bus with message arbitration, for vehicles and industrial systems. **USB** is a host-controlled differential serial bus that also supplies power. **Ethernet** is a packet network over twisted pair or fibre. **PCIe** is a point-to-point link built from differential lanes, one pair per direction per lane, connecting a host to accelerators. The links between a GPU and its host, and between accelerators, are serial lanes with embedded clocks; the chapter on chip-to-chip links picks them up. They add what the small buses lack: error detection and retry, flow control and equalisation.
 
-## How to read a protocol timing diagram and a logic-analyzer capture
+</details>
 
-A **logic analyzer** samples several digital signals at a fixed rate and shows them as waveforms, and most can decode protocols into bytes. It does not show voltage detail, which is the oscilloscope's job; you use it to see logical sequence. For all three protocols, read a diagram or capture in this order:
+## A UART frame
 
-1. **Identify the lines** and their idle states (UART TX idle HIGH; I²C both HIGH; SPI CS HIGH and SCLK at the CPOL level).
-2. **Find the framing event.** UART: the falling edge of the start bit. I²C: SDA falling while SCL is HIGH. SPI: CS falling.
-3. **Find the sampling instant** for each bit. UART: the middle of each bit time. I²C: the SCL HIGH period. SPI: the sample edge for the mode.
-4. **Read the bits in the right order and assemble the byte.** A UART sends the least significant bit first. I²C sends the most significant bit first, and so do most SPI devices by default (the ATmega328P can do either).
-5. **Check the handshake or end.** UART: the stop bit is HIGH. I²C: the ninth clock, ACK or NACK. SPI: CS rising.
-6. **Check timing** against the specification, such as rise times, the baud rate and the clock frequency.
-
-### Worked example 1: decode a UART capture
-
-A logic analyzer sampling at 1 MHz shows the following falling and rising edges on the TX line, in µs from the first falling edge, with the line idle HIGH before and after: fall at 0, rise at 104, fall at 312, rise at 417, fall at 521, rise at 729, fall at 833, rise at 937. Find the baud rate and the byte.
-
-1. The first falling edge is the start bit. The shortest interval between edges is about 104 µs, so the bit time is 104 µs and the baud rate is 1 / 104 µs ≈ 9600. (Real measurements round, since the exact bit time is 104.17 µs.)
-2. Divide the timeline into bit slots of 104.17 µs. Slot 0, 0 to 104: LOW (start bit). Slot 1, 104 to 208: HIGH (rise at 104). Slot 2, 208 to 312: HIGH (no edge). Slot 3, 312 to 417: LOW (fall at 312). Slot 4, 417 to 521: HIGH. Slot 5, 521 to 625: LOW. Slot 6, 625 to 729: LOW. Slot 7, 729 to 833: HIGH. Slot 8, 833 to 937: LOW. Slot 9, 937 on: HIGH, the stop bit, and the line stays idle.
-3. The data bits are slots 1 to 8, and they come least significant bit first: 1, 1, 0, 1, 0, 0, 1, 0 for D0 to D7.
-4. Reverse the order to write the byte with D7 first: 0, 1, 0, 0, 1, 0, 1, 1 = 0100 1011 = 0x4B = 75, which is ASCII 'K'.
-5. The stop bit is HIGH, so there is no framing error. The frame took 10 × 104.17 = 1042 µs.
-
-### Worked example 2: decode an I²C capture from a TMP117
-
-The TMP117 digital temperature sensor in the previous chapter answers at address 1001000 (0x48) when its ADD0 pin is grounded, and holds its latest temperature in register 00h, which is a 16-bit two's-complement number in units of 7.8125 m°C, most significant byte first. To read it, the datasheet's procedure is to write the pointer register and then read with a repeated START. A logic-analyzer's protocol decoder would show:
-
-| Event | Bits on SDA (sampled while SCL HIGH) | Meaning |
-|---|---|---|
-| START | SDA falls while SCL high | Controller takes the bus |
-| Address + W | 1001000 0 = 0x90 | Address 0x48, write |
-| ACK | SDA low on 9th clock | TMP117 present |
-| Data | 0000 0000 = 0x00 | Pointer register = 00h, the temperature result |
-| ACK | low | Pointer accepted |
-| Sr | SDA falls while SCL high (no STOP before) | Repeated START |
-| Address + R | 1001000 1 = 0x91 | Address 0x48, read |
-| ACK | low | |
-| Data 1 | 0000 1100 = 0x0C | MSB, sent by the TMP117 |
-| ACK | low (from controller) | More wanted |
-| Data 2 | 1000 0000 = 0x80 | LSB |
-| NACK | high (from controller) | No more wanted |
-| STOP | SDA rises while SCL high | Done |
-
-Assemble the result: 0x0C80 = 3200, and 3200 × 0.0078125 °C = 25.0 °C. Count the clocks: three address-or-pointer bytes and two data bytes make 9 × 5 = 45 SCL periods, about 450 µs at 100 kHz or 112.5 µs at 400 kHz, plus the START, repeated START and STOP conditions. If the first byte had been NACKed, you would know that nothing answered at 0x48: check the wiring, the address and the pull-ups before suspecting software.
+No clock wire: the line idles high, and a frame is a low start bit, eight data bits least significant first, and a high stop bit. At 9600 baud a bit lasts 1 / 9600 = 104.2 µs.
 
 ```figure
-id: i2c-write-read-timing
+id: uart-frame-timing
 kind: timing
-what: Timing diagram for the TMP117 read: SCL and SDA traces over about 45 clock periods with the START, address byte 0x90 and ACK, pointer byte 0x00 and ACK, repeated START, address byte 0x91 and ACK, data byte 0x0C and ACK (controller pulls low), data byte 0x80 and NACK (SDA left high), then STOP. Each byte is bracketed and labelled in hex, bits 7 to 0 numbered over the first byte, and the 9th clock of each byte highlighted. SDA changes only while SCL is low is marked at several points, with the START, Sr and STOP exceptions circled.
-teaches: The structure of an I2C register read, which edges are START, STOP and ACK, and how bytes map to waveform positions.
+what: One UART 8N1 frame at 9600 baud, starting with the byte 0x4B ('K'). A row of eight bit boxes (D7 to D0) can be clicked, or a character typed, and curved links show each bit landing in its slot on the wire, least significant first. The trace idles high, falls for the start bit, carries D0 to D7 and returns high for the stop bit; edge times are labelled in µs, with a 104.2 µs bit and a 10 bit times = 1.04 ms bracket. Blue dots mark the receiver's sample in the middle of each bit; dragging the last sample mistunes the receiver's clock and shows what it reads.
+teaches: How a byte becomes a UART frame, that data goes least significant bit first, and how edge times map to bits.
 ```
 
-### Worked example 3: an SPI byte exchange
+<details class="more"><summary>More detail: parity, voltage levels, a decode by hand</summary>
 
-A peripheral (hypothetical, for illustration) needs mode 0, MSB first. The controller sends 0xA5 while the peripheral returns 0x3C. In mode 0, SCLK idles LOW and data is sampled on rising edges. Pull CS LOW, then for each of the eight clock cycles the controller's MOSI carries one bit of 1010 0101 in order from bit 7 and the peripheral's MISO carries one bit of 0011 1100 from bit 7. At each rising edge the receiver samples: the peripheral sees 1,0,1,0,0,1,0,1 on MOSI and rebuilds 0xA5, and the controller sees 0,0,1,1,1,1,0,0 on MISO and rebuilds 0x3C. After the eighth pulse the controller drives CS HIGH. If the peripheral actually needed mode 1, it would sample on the falling edge, which is exactly where a mode 0 controller changes its data, so it would read each bit at the moment it is changing. The result is unreliable or off by one bit, which is the usual symptom of a mode error.
+The ATmega328P datasheet lists the frame options: 1 start bit, 5 to 9 data bits, no, even or odd parity, and 1 or 2 stop bits. The common choice is **8N1**: 1 + 8 + 1 = 10 bit times per byte, so at most 80 % of the bits carry data, and 9600 baud moves at most 9600 / 10 = 960 bytes per second. The **baud rate** is the number of symbols (here bits) per second; 9600 and 115 200 are conventions, not requirements.
 
-## Code on the Uno
+**Parity** makes the number of 1s in data plus parity even (even parity) or odd (odd parity). It catches one flipped bit and misses two. For 0x4B = 0100 1011 (four 1s), even parity adds a 0 and odd parity a 1.
 
-These snippets use the standard Arduino libraries and are not compiled in this environment.
+**How the receiver finds the bits.** The AVR receiver runs a clock 16 times the baud rate in normal mode. On the falling start edge it counts 16-sample bit periods and decides each bit by a majority vote of samples 8, 9 and 10. If the stop bit is not high, it flags a **framing error**.
+
+**Voltage levels.** A microcontroller UART uses logic levels (0 V and 5 V on an Uno). **RS-232** is different: idle and logic 1 are a negative voltage, logic 0 positive, and receivers accept up to ±30 V. The TI MAX232 shows both: its driver inverts (TIN high gives TOUT low), swings at least ±5 V into 3 kΩ (typically ±7 V) from a single 5 V supply using a charge pump, and its receivers tolerate ±30 V. An RS-232 port wired straight to an Uno pin would overdrive it and give inverted data. Modern boards use a USB-to-serial chip instead, which is what the Uno's second microcontroller does.
+
+**Decode a capture.** A logic analyzer shows, in µs from the first falling edge: fall 0, rise 104, fall 312, rise 417, fall 521, rise 729, fall 833, rise 937, idle high after.
+
+1. The shortest interval is about 104 µs, so the bit time is 104 µs: 9600 baud (exactly 104.17 µs).
+2. Slots of 104.17 µs: 0 low (start), 1 high, 2 high, 3 low, 4 high, 5 low, 6 low, 7 high, 8 low, 9 high (stop).
+3. Slots 1 to 8 are D0 to D7: 1, 1, 0, 1, 0, 0, 1, 0.
+4. Written D7 first: 0100 1011 = 0x4B = 75, ASCII 'K'. The stop bit is high, so no framing error; the frame took 10 × 104.17 = 1042 µs.
 
 ```cpp
 // UART: send 'K' (0x4B) at 9600 baud, 8N1 by default
@@ -241,6 +96,129 @@ void setup() {
 }
 void loop() {}
 ```
+
+</details>
+
+## Both ends must agree on the baud rate
+
+The receiver times each bit with its own clock from the start edge. A few percent off still works; twice the rate prints garbage.
+
+```figure
+id: uart-baud-mismatch
+kind: interactive
+what: The text "Hi" sent at 9600 baud as two 8N1 frames with one idle bit between, drawn as a TX trace on a bit grid with a time axis in ms. Below it, the receiver's frames as blue bands of ten of its own bit times starting at each falling edge it detects, with its sample points as dots on the trace (red where a stop bit reads low). Under each band, the character the terminal prints. Chips set the receiver to 4800, 9600 or 19 200 baud, and an orange handle at the end of its first frame drags the rate between 4800 and 21 000 baud. At 19 200 the receiver prints four wrong bytes for two sent.
+teaches: Bit time is 1 / baud and the receiver keeps time on its own, so a small mismatch is tolerated but a wrong baud rate garbles every character.
+```
+
+<details class="more"><summary>More detail: the error budget, and 115 200 baud on an Uno</summary>
+
+The receiver realigns on every start bit, so a small error does not build up over a stream, but it does build up over the ten bits of one frame. A simplified estimate: the stop bit is sampled about 9.5 bit times after the start edge. If the clocks differ by a fraction ε, that sample drifts by 9.5 × ε bit times and must stay within half a bit, so ε < 0.5 / 9.5 = 5.3 %. The ATmega328P datasheet does the full calculation (Table 20-2): for 8 data bits and no parity the maximum total error is about +4.6 % / −4.5 %, and it recommends keeping the receiver's error within ±2 %, sharing the budget between the two ends.
+
+The error you meet most often comes from the baud-rate generator, which divides the system clock by an integer: baud = f<sub>osc</sub> / (16 × (UBRR + 1)) in normal mode, f<sub>osc</sub> / (8 × (UBRR + 1)) with double speed. At 16 MHz:
+
+| Target | Mode | UBRR | Actual rate | Error |
+|---|---|---|---|---|
+| 9600 | normal | 103 | 9615.4 | +0.16 % |
+| 115 200 | normal | 8 | 111 111 | −3.55 % |
+| 115 200 | double speed | 16 | 117 647 | +2.12 % |
+| 250 000 | normal | 3 | 250 000 | 0 % |
+
+These match the datasheet's Table 20-7. At 16 MHz, 115 200 baud in normal mode is off by 3.5 %, most of the total budget, which is why a 16 MHz AVR at 115 200 baud sometimes produces garbage. A crystal that is an integer multiple of the baud rate, such as 1.8432 MHz or 3.6864 MHz (0.0 % in the datasheet's tables), removes the problem.
+
+</details>
+
+## I²C: two shared wires and an address
+
+Devices can only pull SDA and SCL low; pull-up resistors make them high. The controller sends a 7-bit address and a read/write bit; only the matching device answers, by pulling SDA low (ACK).
+
+```figure
+id: i2c-bus-who-answers
+kind: interactive
+what: An I²C bus with SDA and SCL, each with a 4.7 kΩ pull-up to +5 V, a controller and three targets: TMP117 sensors at 0x48 (ADD0 to ground) and 0x49 (ADD0 to V+) and a memory at an example address 0x50. Each device's SDA output is drawn as a switch to ground. Below, nine cells on an SDA trace show the address bits A6 to A0, the R/W bit and the 9th clock. Clicking a device calls its address; clicking a bit changes it. The matching device closes its switch and SDA turns low (ACK); with no match SDA stays high (NACK). The address byte is shown as address << 1 | R/W, and reserved addresses are flagged.
+teaches: Every device hears the same address, only the matching one answers, and it answers by pulling the shared line low, because nobody drives it high.
+```
+
+<details class="more"><summary>More detail: open drain, addresses, clock stretching, arbitration</summary>
+
+I²C was introduced by Philips; NXP maintains the specification as UM10204 (Rev. 7.0, 2021, used here). The lines are "connected to a positive supply voltage via a current-source or pull-up resistor", and output stages "must have an open-drain or open-collector to perform the wired-AND function". If two devices talk at once nothing is damaged, and the line is the logical AND of what they send: low wins. That is what makes acknowledgement, clock stretching and several controllers possible.
+
+**Addresses.** The first byte after START is (address << 1) | R/W, where R/W = 0 means the controller writes and 1 means it reads: 0x48 becomes 0x90 to write and 0x91 to read. Two groups of eight addresses, 0000 XXX and 1111 XXX, are reserved (for example for the general call and 10-bit addressing), leaving 128 − 16 = 112 for targets, although the 400 pF capacitance limit usually caps the count first. The TMP117 answers at 0x48 with ADD0 grounded and 0x49 with ADD0 tied to V+.
+
+**Levels.** Inputs switch at V<sub>IL</sub> = 0.3 V<sub>DD</sub> and V<sub>IH</sub> = 0.7 V<sub>DD</sub>. An output must pull below V<sub>OL</sub> = 0.4 V while sinking 3 mA in Standard and Fast modes.
+
+**Clock stretching.** A target that needs time can hold SCL low after a byte, and the controller must wait. It is optional, and the specification notes that "most target devices do not include an SCL driver so they are unable to stretch the clock".
+
+**Several controllers.** If two start at once, they arbitrate bit by bit: a controller that sends a 1 but sees a 0 has lost and backs off, with no data lost. The same wired-AND is why one line stuck low hangs the whole bus.
+
+</details>
+
+## Pull-ups set the speed
+
+Nothing drives an I²C line high: each rising edge is the bus capacitance charging through the pull-up. Too weak is too slow; too strong and chips cannot pull the line low.
+
+```figure
+id: i2c-pullup-rise-plot
+kind: plot
+what: SDA voltage against time for a rising edge on a 5 V bus, as V = 5 (1 − exp(−t / RC)), with reference curves for 2.2 kΩ, 4.7 kΩ and 20 kΩ at 100 pF. Lines mark 30 % and 70 % of VDD (1.5 V and 3.5 V), and the rise time between them is labelled. A draggable orange dot picks the pull-up value; the rise-time limit of the chosen speed mode (1000 ns at 100 kHz, 300 ns at 400 kHz) is a dashed line, and a strip shows the allowed pull-up range between Rp(min) and Rp(max). Buttons choose the bus capacitance (50 to 400 pF) and the speed mode.
+teaches: How the pull-up and bus capacitance set the rise time, and why a weak pull-up fails the specification.
+```
+
+<details class="more"><summary>More detail: speed modes and sizing the pull-up</summary>
+
+| Mode | Max SCL | Max rise time | Max bus capacitance |
+|---|---|---|---|
+| Standard-mode | 100 kHz | 1000 ns | 400 pF |
+| Fast-mode | 400 kHz | 300 ns | 400 pF |
+| Fast-mode Plus | 1 MHz | 120 ns | 550 pF |
+| High-speed mode | 3.4 Mbit/s | (separate specification) | (separate) |
+| Ultra Fast-mode | 5 Mbit/s, one direction only, push-pull | n/a | n/a |
+
+(UM10204 Table 11 and text.) The Arduino Wire library defaults to 100 kHz (`TWI_FREQ` is 100000) and the ATmega328P supports up to 400 kHz.
+
+The rise time from 30 % to 70 % of an RC curve is 0.8473 × R<sub>p</sub> × C<sub>b</sub>, so R<sub>p(max)</sub> = t<sub>r</sub> / (0.8473 × C<sub>b</sub>). A device must still pull the line to V<sub>OL</sub> with its 3 mA, so R<sub>p(min)</sub> = (V<sub>DD</sub> − V<sub>OL(max)</sub>) / I<sub>OL</sub> (UM10204 section 7.1).
+
+- Standard-mode, 100 pF: R<sub>p(max)</sub> = 1000 ns / (0.8473 × 100 pF) = 11.8 kΩ.
+- Fast-mode, 100 pF: 300 ns / (0.8473 × 100 pF) = 3.54 kΩ. At the full 400 pF: 885 Ω.
+- R<sub>p(min)</sub> at 5 V: (5 − 0.4) V / 3 mA = 1.53 kΩ. At 3.3 V: 0.97 kΩ.
+
+So 4.7 kΩ works at 100 kHz and 100 pF: rise time 0.8473 × 4.7 kΩ × 100 pF = 398 ns, and sink current 4.6 V / 4.7 kΩ = 0.98 mA. A Fast-mode bus at 400 pF has no valid pull-up at 5 V with a 3 mA driver, because 885 Ω is below 1.53 kΩ. The Uno's internal pull-ups (20 kΩ to 50 kΩ, which the Wire library turns on) are too weak: 20 kΩ at 100 pF gives 1.7 µs. Add external pull-ups, and only one set per bus, since pull-ups on several breakout boards add in parallel.
+
+</details>
+
+## An I²C read, edge by edge
+
+SDA changes only while SCL is low, except at START (SDA falls while SCL is high) and STOP (SDA rises while SCL is high). Each byte, most significant bit first, gets a 9th clock for the ACK.
+
+```figure
+id: i2c-write-read-timing
+kind: timing
+what: SCL and SDA for reading a TMP117 temperature: START, address byte 0x90 and ACK, pointer 0x00 and ACK, repeated START, 0x91 and ACK, data 0x0C and ACK from the controller, 0x80 and NACK, then STOP. Bytes are labelled in hex and can be picked to zoom in; SDA driven by the sensor is drawn in blue. Clicking the first ACK unplugs the sensor, and clicking data bits changes the temperature.
+teaches: The structure of an I²C register read, which edges are START, STOP and ACK, and how bytes map to waveform positions.
+```
+
+<details class="more"><summary>More detail: reading any capture, and the TMP117 decode</summary>
+
+**Read any capture in this order:** (1) the lines and their idle states (UART TX high; I²C both high; SPI CS high, SCLK at its CPOL level); (2) the framing event (UART start edge; I²C SDA falling while SCL high; SPI CS falling); (3) the sampling instant (UART mid-bit; I²C SCL high; SPI the mode's sample edge); (4) bit order (UART LSB first; I²C MSB first; most SPI devices MSB first); (5) the end or handshake (stop bit; ACK or NACK; CS rising); (6) timing against the specification.
+
+**The TMP117 read.** Register 00h holds the temperature as a 16-bit two's-complement number in units of 7.8125 m°C, most significant byte first. The datasheet's procedure writes the pointer, then reads after a **repeated START** (Sr), which switches direction without releasing the bus.
+
+| Event | Bits on SDA | Meaning |
+|---|---|---|
+| START | SDA falls while SCL high | Controller takes the bus |
+| Address + W | 1001000 0 = 0x90 | Address 0x48, write |
+| ACK | low on 9th clock | TMP117 present |
+| Data | 0000 0000 = 0x00 | Pointer = 00h, temperature |
+| ACK | low | Pointer accepted |
+| Sr | SDA falls while SCL high | Repeated START |
+| Address + R | 1001000 1 = 0x91 | Address 0x48, read |
+| ACK | low | |
+| Data 1 | 0000 1100 = 0x0C | MSB, from the TMP117 |
+| ACK | low (from controller) | More wanted |
+| Data 2 | 1000 0000 = 0x80 | LSB |
+| NACK | high (from controller) | No more wanted |
+| STOP | SDA rises while SCL high | Done |
+
+0x0C80 = 3200, and 3200 × 0.0078125 °C = 25.0 °C. Five bytes of 9 clocks are 45 SCL periods: about 450 µs at 100 kHz or 112.5 µs at 400 kHz, plus START, Sr and STOP. A NACK after the first byte means nothing answered at 0x48: check wiring, address and pull-ups before software. The standard lists five causes of a NACK, including no device at the address and a receiver that cannot take more data.
 
 ```cpp
 // I2C: read the TMP117 temperature (address 0x48, pointer register 0x00)
@@ -267,6 +245,38 @@ void loop() {
 }
 ```
 
+</details>
+
+## SPI: a select line and a clock mode
+
+No addresses: the controller pulls one device's chip select (CS) low and clocks a byte out on MOSI while one comes back on MISO. The clock mode sets which edge samples; it must match the device.
+
+```figure
+id: spi-mode0-timing
+kind: timing
+what: An 8-bit SPI transfer, MSB first, on four traces: CS (low for the byte), SCLK (eight pulses), MOSI carrying 0xA5 and MISO carrying 0x3C, with bit numbers 7 to 0, sample edges and change edges marked. The bits on MOSI and MISO can be clicked to change the bytes. Buttons pick mode 0 to 3, which moves the idle level of SCLK and the sample edge; a toggle gives the peripheral mode 1 while the controller uses mode 0, and the bytes it reads become unreliable.
+teaches: In mode 0, data changes on the falling edge and is sampled on the rising edge, both lines carry data at once, and CS frames the byte.
+```
+
+<details class="more"><summary>More detail: the shift-register ring and the four modes</summary>
+
+The four signals are **SCLK** (clock), **MOSI** (controller out, peripheral in), **MISO** (controller in, peripheral out) and **CS** or **SS** (chip select, active low, one per peripheral). Some documents say COPI and CIPO, and many datasheets say SDI and SDO from the device's own point of view, so check each pin's direction. SPI has no formal standard; it is a de facto standard with variants, so each device's datasheet is the authority.
+
+The ATmega328P datasheet (section 19) describes two shift registers, one in each chip, connected in a ring. Eight clock pulses swap their contents, so every byte sent also receives a byte, and a "read" sends a dummy byte. A peripheral drives MISO only while its CS is low (otherwise it is high impedance), so peripherals can share MISO. CS going high resets its send and receive logic. There is no acknowledgement: with nothing connected, the controller reads whatever MISO floats to.
+
+**CPOL** sets whether SCLK idles low or high, **CPHA** which edge samples (ATmega328P Table 19-2):
+
+| Mode | CPOL | CPHA | Leading edge | Trailing edge |
+|---|---|---|---|---|
+| 0 | 0 | 0 | sample (rising) | setup (falling) |
+| 1 | 0 | 1 | setup (rising) | sample (falling) |
+| 2 | 1 | 0 | sample (falling) | setup (rising) |
+| 3 | 1 | 1 | setup (falling) | sample (rising) |
+
+Data changes on one edge and is read on the other, half a clock later. If a mode 0 controller talks to a mode 1 peripheral, the peripheral samples on the falling edge, exactly when the controller changes the data, so it reads bits mid-change: unreliable or shifted by one bit.
+
+**Speed.** As a controller, the ATmega328P divides its clock by 2 to 128 (Table 19-5), so at 16 MHz the fastest is 8 MHz and a byte takes 1 µs. SPI drivers are push-pull, which is why it is faster than I²C; the peripheral and wiring usually set the limit.
+
 ```cpp
 // SPI: exchange one byte with a mode 0, MSB-first peripheral, CS on pin 10
 #include <SPI.h>
@@ -290,17 +300,16 @@ uint8_t exchange(uint8_t out) {
 void loop() {}
 ```
 
+</details>
+
 ## Common mistakes
 
-- **Wiring TX to TX.** Two UARTs wired TX to TX and RX to RX see nothing. TX goes to RX, and the grounds must be joined.
-- **Mismatched baud, frame format or voltage levels.** A wrong baud rate gives garbage; a wrong frame format gives framing errors; RS-232 levels on a 5 V pin can destroy it. Check the baud error against the datasheet for your clock.
-- **No pull-ups on I²C, or too many.** With none, nothing works. With internal ones only, the rise time is too slow. With several breakout boards each carrying 10 kΩ pull-ups, the parallel resistance may fall below R<sub>p(min)</sub>.
-- **Mixing 3.3 V and 5 V parts without a plan.** An open-drain bus can be shared across voltages only with a proper level-shifting arrangement; a 5 V pull-up on a 3.3 V-only chip can damage it.
-- **Writing the address as 8 bits.** I²C addresses are 7 bits. Some datasheets quote the 8-bit write address (0x90), and others the 7-bit one (0x48), and a library wants the 7-bit form.
-- **Forgetting the repeated START** when a device requires pointer-then-read in one transaction.
-- **SPI mode wrong, or CS not toggled.** Check CPOL and CPHA in the datasheet, and give the CS pin a defined HIGH level before the first transfer so that the peripheral is not accidentally selected.
-- **Sharing MISO with a peripheral that does not release it** when CS is high.
-- **Trusting the code instead of the wire.** When a link fails, capture the lines first and decode them; it takes five minutes and ends the guessing.
+- **TX wired to TX.** TX goes to RX, and the grounds are joined.
+- **Mismatched baud rate.** The terminal prints garbage.
+- **No I²C pull-ups, or too many.** Internal ones are too weak; every breakout's set in parallel is too strong.
+- **The 8-bit address.** 0x90 is the write byte; libraries want 0x48.
+- **Wrong SPI mode, or CS floating.** Check CPOL and CPHA; drive CS high first.
+- **Guessing.** Capture the wires and decode them first.
 
 ## Check yourself
 
@@ -336,8 +345,8 @@ Every device only pulls the line low or releases it, and the pull-up resistor ma
 
 ## Go deeper
 
-**Build it.** Connect two Arduinos, or one Arduino and a USB-serial adapter, and send a byte at 9600 baud. Look at the TX wire with an oscilloscope or a cheap logic analyzer (a USB logic analyzer with free software such as PulseView or Saleae's software is enough) and verify the 104 µs bit time and the bit pattern of 'K'. Then connect a TMP117 breakout (or any I²C sensor) to an Uno with external 4.7 kΩ pull-ups, capture the transaction and decode it by hand before you let the decoder do it. Finally measure the SDA rising edge and compare its rise time with 0.8473 × R<sub>p</sub> × C<sub>b</sub>.
+**Build it.** Send 'K' at 9600 baud from an Arduino and capture TX with a USB logic analyzer (PulseView is free): check the 104 µs bit. Then read a TMP117 with 4.7 kΩ pull-ups and decode it by hand.
 
-**Read the real documents.** Read sections 3.1 (data transfer on the I²C bus) and 7.1 (pull-up sizing) of NXP UM10204, section 20 (USART) and section 19 (SPI) of the ATmega328P datasheet, and the "Digital interface" part of the TMP117 datasheet to see how a device describes its bus protocol. Compare the register-read procedure there with the capture you made.
+**Read:** NXP UM10204 sections 3.1 and 7.1, and ATmega328P sections 19 and 20.
 
-**Where this goes next.** The next chapter on printed circuit boards covers how these wires are routed on a real board and why pull-ups and decoupling placement matter. Later, the chapter on virtual memory, interrupts, I/O and on-chip buses shows how a CPU controls a UART or SPI peripheral through memory-mapped registers, and the chapter on chip-to-chip links and scaling out describes PCIe-class serial links.
+**Next:** printed circuit boards, where these wires get routed.
