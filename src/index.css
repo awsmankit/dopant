@@ -114,7 +114,7 @@ button, input, select { font: inherit; }
 }
 
 @media (max-width: 1023px) {
-  .workspace { grid-template-columns: 1fr; }
+  .workspace { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* ---------- Pad ---------- */
