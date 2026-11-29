@@ -26,7 +26,7 @@ sources:
 
 ## Why this matters
 
-A new board often does not work the first time. What finishes hardware projects is method: measure, halve the problem, change one thing, write it down. An AI accelerator board, or a first chip back from the factory, is brought up the same way: rails, clocks, reset, debug port, first program.
+A new board often does not work the first time. What finishes hardware projects is method: measure, halve the problem, change one thing, write it down. An AI accelerator board, or a first chip back from the factory, is brought up the same way: rails, clocks, reset, debug port (the pins a programmer or debugger plugs into), first program.
 
 ## What you will be able to do
 
@@ -121,7 +121,7 @@ What changes is what you can do about a fault. A board can be reworked with a so
 
 ## Look before you power
 
-Most faults on a new board are physical: a bridge, a part the wrong way round, pads that do not fit the part. A magnifier finds them before power makes them worse. A meter from each rail to ground finds the shorts you cannot see.
+Most faults on a new board are physical: a bridge, a part the wrong way round, a small part standing up on one pad (tombstoned), pads that do not fit the part. A magnifier finds them before power makes them worse. A meter from each rail to ground finds the shorts you cannot see.
 
 ```figure
 id: assembly-faults-gallery
@@ -154,7 +154,7 @@ A good joint looks smooth, bright and shiny, with a concave fillet; a cold joint
 
 ## First power through a current limit
 
-Set the bench supply to the rail voltage and its current limit just above what the board should draw. A short then gets only the limited current, and the display diagnoses it: volts divided by amps is the resistance of the fault.
+Set the bench supply to the rail voltage and its current limit just above what the board should draw. A short then gets only the limited current (the CC, constant-current, lamp lights), and the display diagnoses it: volts divided by amps is the resistance of the fault.
 
 ```figure
 id: current-limit-short
@@ -196,7 +196,7 @@ teaches: How to read a power-up in order, that reset must wait for valid rails a
 
 ## Then talk to the chip
 
-Before any real firmware, read the chip's identity through its programming or debug port. One good read proves power, ground, clock, reset and wiring. Only then load the smallest program that blinks a pin.
+Before any real firmware, read the chip's identity (a few signature bytes) through its programming or debug port. On this chip that is ISP (in-system programming) over its SPI pins, and stored setting bits called fuses choose its clock. One good read proves power, ground, clock, reset and wiring. Only then load the smallest program that blinks a pin.
 
 ```figure
 id: debug-port-connections
@@ -253,41 +253,41 @@ Measure the LED pin period with a scope: it should be 1.000 s per cycle if the c
 - **Measuring rails at the regulator** and not at the chip pins.
 - **Changing several things at once,** so the fix cannot be attributed.
 - **Starting with the whole firmware** before a minimal blink works.
-- **Probing a crystal with a heavy probe,** which stops it and makes a working clock look dead.
+- **Probing a crystal with an ordinary probe,** whose capacitance can stop a working clock.
 - **Believing the schematic, not the board:** check footprint, marking and orientation.
-- **Calling an intermittent fault fixed** because it went away.
-- **Blaming software for an all-ones debug read.** It is almost always power, reset, clock or wiring.
+- **Calling a fault that comes and goes fixed** because it went away.
+- **Blaming software when the identity reads as all ones** (usually no answer at all). It is almost always power, reset, clock or wiring.
 
 ## Check yourself
 
 <details><summary>1. A bench supply set to 3.3 V with a 100 mA limit shows 0.40 V and 100 mA when a board is connected. What is the effective resistance of the fault, and what is your next step?</summary>
 
-The supply is in current limit and the rail is pulled down to 0.40 V at 100 mA, so the effective resistance is 0.40 V / 0.100 A = 4 Ω. A healthy 3.3 V rail should not look like 4 Ω, so something is shorting or heavily loading it: a failed bypass capacitor, a solder bridge, a reversed part. Turn the supply off and measure rail to ground resistance with the meter, inspect the parts on that rail, and use the current-injection or thermal-camera method to find the location. Do not raise the current limit to get the board to start.
+The supply is in current limit and the rail is pulled down to 0.40 V at 100 mA, so the effective resistance is 0.40 V / 0.100 A = 4 Ω. A healthy 3.3 V rail should not look like 4 Ω, so something is shorting or heavily loading it: a failed bypass capacitor (another name for a decoupling capacitor), a solder bridge, a reversed part. Turn the supply off and measure rail to ground resistance with the meter, and inspect the parts on that rail. To find the exact spot, More detail describes injecting a current and a thermal camera. Do not raise the current limit to get the board to start.
 </details>
 
-<details><summary>2. An ISP programmer works on one new ATmega328P board and fails on another that is built the same way. The first runs from the internal oscillator; the second has the CKSEL fuses set for an external crystal that is not populated. Explain the failure using the datasheet.</summary>
+<details><summary>Challenge (uses More detail): 2. An ISP programmer works on one new ATmega328P board and fails on another that is built the same way. The first runs from the internal oscillator; the second has the CKSEL fuses set for an external crystal that is not populated. Explain the failure using the datasheet.</summary>
 
 Serial programming requires a valid CPU clock, which depends on the CKSEL fuses. On the second board the chip is waiting for an oscillation that never starts, so it never responds to the Programming Enable instruction (no 0x53 echo). The fix is to make a valid clock available (fit the crystal and its load capacitors, or drive XTAL1 from an external oscillator as a recovery method) and then program the fuses back to the internal oscillator.
 </details>
 
 <details><summary>3. You send a signal through six stages and it is wrong at the output. You have a scope and may measure at any stage boundary. How many measurements does the binary search need at most, and where do you measure first?</summary>
 
-Measure at the boundary after stage 3 (halfway). If it is right there, the fault is in stages 4 to 6; if wrong, in stages 1 to 3. Then halve again. With six stages, at most three measurements (⌈log<sub>2</sub> 6⌉ = 3) identify the stage. This assumes only one fault and that you know what the correct signal looks like at each boundary.
+Measure at the boundary after stage 3 (halfway). If it is right there, the fault is in stages 4 to 6; if wrong, in stages 1 to 3. Then halve again. With six stages, at most three measurements identify the stage: 6 → 3 → 2 → 1 suspects. In general, count how many times you must halve the number of stages to reach 1, rounding up (written ⌈log<sub>2</sub> 6⌉ = 3). This assumes only one fault and that you know what the correct signal looks like at each boundary.
 </details>
 
-<details><summary>4. A new ATmega328P is at its factory-default fuses. Your programmer's SCK is 500 kHz. Will serial programming work? What is the highest SCK frequency allowed and why?</summary>
+<details><summary>Challenge (uses More detail): 4. A new ATmega328P is at its factory-default fuses. Your programmer's SCK is 500 kHz. Will serial programming work? What is the highest SCK frequency allowed and why?</summary>
 
 At the factory default the CPU clock is 1 MHz (8 MHz internal RC with CKDIV8 programmed). Serial programming requires both the low and high SCK periods to be longer than 2 CPU clock cycles (for f<sub>CK</sub> below 12 MHz), so the SCK period must exceed 4 CPU cycles: f<sub>SCK</sub> < 1 MHz / 4 = 250 kHz. At 500 kHz the SCK period is 2 µs, only 2 CPU cycles, with 1 µs (1 cycle) per phase, which violates the requirement, so programming will not work reliably. Slow the programmer to below 250 kHz; exactly 250 kHz gives exactly 2 cycles per phase, which is not "longer than 2", so pick a lower setting with margin.
 </details>
 
-<details><summary>5. A technician touches a board with a 4 kV static charge. Using the human body model, what is the peak current and energy delivered?</summary>
+<details><summary>5. A standard model of a charged person (the human body model) is a 100 pF capacitor discharging through 1500 Ω. A technician charged to 4 kV touches a board. What are the peak current and the energy delivered (energy = ½ × C × V²)?</summary>
 
-The model is 100 pF through 1500 Ω. Peak current = 4000 V / 1500 Ω = 2.67 A. Energy = ½ × 100 × 10<sup>−12</sup> × 4000<sup>2</sup> = 800 µJ. The discharge lasts about 150 ns (R × C). The energy is small in absolute terms but the current and the speed are enough to damage the oxide in a chip, which is why you ground yourself, use shielding bags and follow ESD practice.
+Peak current = 4000 V / 1500 Ω = 2.67 A. Energy = ½ × 100 × 10<sup>−12</sup> × 4000<sup>2</sup> = 800 µJ. The discharge lasts about 150 ns (R × C). The energy is small in absolute terms but the current and the speed are enough to damage the oxide in a chip, which is why you ground yourself, use shielding bags and follow ESD practice.
 </details>
 
-<details><summary>6. A debug tool reports "all ones" when you try to read the IDCODE of a chip on a new board. Give three hardware causes in the order you would check, and say what you would measure.</summary>
+<details><summary>6. A debug tool reads "all ones" when you ask a chip on a new board for its identity. Give three hardware causes in the order you would check, and say what you would measure.</summary>
 
-(1) Power: measure the chip's supply pins and the probe's VTref pin; a chip with no power cannot drive TDO. (2) Wiring: check continuity for TCK, TMS, TDI, TDO and ground between the probe connector and the chip pins, and the pin numbering of the connector (a swapped or mirrored header is common); look at TCK on the scope to see that the probe is clocking. (3) Reset and clock: measure the reset line (it may be held low by a supervisor or a stuck button) and the chip's clock; some chips need a clock for the debug logic. Then try a slower adapter speed.
+All ones usually means nothing answered. (1) Power: measure the chip's supply pins and the probe's target-voltage pin; a chip with no power cannot answer. (2) Wiring: check continuity for every debug wire and ground between the probe connector and the chip pins (for JTAG, TCK, TMS, TDI and TDO), and the pin numbering of the connector (a swapped or mirrored header is common); look at the debug clock on the scope to see that the probe is clocking. (3) Reset and clock: measure the reset line (it may be held low by a supervisor or a stuck button) and the chip's clock; some chips need a clock for the debug logic. Then try a slower adapter speed.
 </details>
 
 ## Go deeper

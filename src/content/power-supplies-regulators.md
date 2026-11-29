@@ -64,7 +64,7 @@ According to Battery University, the common lithium-ion chemistries have a nomin
 
 ## A linear regulator burns the difference
 
-A linear regulator is a resistor that adjusts itself to hold the output steady. The voltage it drops, times the current, becomes heat.
+A linear regulator is a resistor that adjusts itself to hold the output steady. The voltage it drops, times the current, becomes heat. It needs a minimum gap between input and output, its **dropout voltage**; an **LDO** (low-dropout regulator) is built for a small gap. It also uses a little current for itself, its **quiescent current**.
 
 ```figure
 id: linear-regulator-heat
@@ -130,7 +130,7 @@ The TPS62130 runs from 3 V to 17 V, up to 3 A, at typically 2.5 MHz. Its example
 
 ## Linear or switching: let the heat decide
 
-A linear regulator's waste grows with every volt it drops; a switcher's hardly changes. Below the output voltage, only a boost or buck-boost converter can work.
+A linear regulator's waste grows with every volt it drops; a switcher's hardly changes. Below the output voltage, only a converter that steps up, a boost or buck-boost, can work.
 
 ```figure
 id: regulator-choice
@@ -186,7 +186,7 @@ AN5603 also says to place them one inch or closer, connected through vias and ve
 
 ## A power tree starts in order
 
-A power tree shows which regulator feeds which. Wiring each regulator's power-good output to the next one's enable pin makes the rails start in a safe order.
+A power tree shows which regulator feeds which. Each supply line, or rail, has its own regulator. Wiring each regulator's power-good output ("my output is ready") to the next one's enable pin (its on switch) makes the rails start in a safe order.
 
 ```figure
 id: power-tree-example
@@ -233,10 +233,10 @@ Two strategies follow. **Vertical power delivery** puts the last conversion besi
 - **A linear regulator for a big drop.** Work out (V<sub>in</sub> − V<sub>out</sub>) × I first.
 - **Forgetting dropout.** Check the lowest input, a flat battery included, against V<sub>out</sub> plus the maximum dropout.
 - **Typical values as guarantees.** Design with the maximum dropout and quiescent current.
-- **Any capacitor on a regulator's output.** It is part of the control loop; check the required ESR.
+- **Any output capacitor.** The regulator needs the right one to stay steady; check the required ESR.
 - **One decoupling capacitor, far away.** Put a small one at each power pin.
-- **Ignoring DC bias.** A 10 µF 6.3 V ceramic on a 5 V rail may give much less than 10 µF.
-- **Probing a switching rail with a long ground clip.** The spikes may be the probe's own loop.
+- **Ceramics shrink under voltage.** A 10 µF 6.3 V ceramic on a 5 V rail may give much less than 10 µF.
+- **Measuring a switching rail with a long ground lead.** The spikes may come from the lead's own loop.
 - **Building mains supplies.** Use certified adapters.
 
 ## Check yourself
@@ -246,12 +246,12 @@ Two strategies follow. **Vertical power delivery** puts the last conversion besi
 The headroom is 5 − 3.3 = 1.7 V, which exceeds the 1.3 V dropout, so it regulates (with 0.4 V of margin). The power is (5 − 3.3) × 0.6 + 5 × 0.005 = 1.02 + 0.025 = 1.045 W. With θ<sub>JA</sub> = 61.6 °C/W, the junction rises 1.045 × 61.6 = 64 °C.
 </details>
 
-<details><summary>2. A buck converter turns 12 V into 5 V at 2 A using a 4.7 µH inductor at 1 MHz. What are the ideal duty cycle, the ripple current and the peak inductor current?</summary>
+<details><summary>2. A buck converter turns 12 V into 5 V at 2 A using a 4.7 µH inductor at 1 MHz. What are the ideal duty cycle, the ripple current ΔI<sub>L</sub> = V<sub>out</sub> × (1 − V<sub>out</sub>/V<sub>in</sub>) / (L × f), and the peak inductor current, which is the load current plus half the ripple?</summary>
 
 D = 5 / 12 = 0.417. ΔI<sub>L</sub> = 5 × (1 − 5/12) / (4.7 µH × 1 MHz) = 5 × 0.5833 / 4.7 = 0.620 A. The peak is 2 + 0.620 / 2 = 2.31 A, so the inductor must be rated well above that (the TPS62130 datasheet suggests about 20 % margin, about 2.8 A).
 </details>
 
-<details><summary>3. A boost converter must produce 12 V from a 5 V input. What duty cycle does the ideal formula give, and what happens to the input current compared with the output current?</summary>
+<details><summary>3. A boost converter must produce 12 V from a 5 V input. Its ideal formula is V<sub>out</sub> / V<sub>in</sub> = 1 / (1 − D), where D is the duty cycle. What duty cycle does it give, and what happens to the input current compared with the output current?</summary>
 
 From V<sub>out</sub> / V<sub>in</sub> = 1 / (1 − D): 12 / 5 = 2.4 = 1 / (1 − D), so 1 − D = 0.4167 and D = 0.583. Neglecting losses, the input power equals the output power, so the input current is 2.4 times the output current. A boost converter that delivers 1 A at 12 V draws at least 2.4 A from a 5 V source, and more once losses are included.
 </details>

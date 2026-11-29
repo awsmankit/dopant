@@ -1,6 +1,7 @@
 // Data and maths for the "Reading datasheets" lessons. Pure, so it is unit-tested.
 // Every number restates the chapter (src/content/reading-datasheets.md) and its sources:
-// Microchip DS40002061B (ATmega328P) and onsemi 2N3903/2N3904 Rev 9.
+// Microchip DS40002061B (ATmega328P, the rulers) and Vishay TLHR540x document 83012 Rev 2.7
+// (the TLHR5400 red LED, the conditions table, the derating graph and the heat estimate).
 
 // ---------------------------------------------------------------------------------------------------
 // Four kinds of number: three rulers, each split into zones by the datasheet's own limits.
@@ -26,7 +27,8 @@ export const GRADE_ROWS = [
   },
   {
     id: 'pin',
-    name: 'Current from one I/O pin',
+    name: 'Current from one pin, for example into an LED',
+    shortName: 'Current from one pin',
     unit: 'mA',
     min: 0,
     max: 50,
@@ -77,61 +79,82 @@ export function snap(row, value) {
 }
 
 // ---------------------------------------------------------------------------------------------------
-// A number comes with its conditions: the 2N3904's DC current gain, one table row per collector
-// current (onsemi Rev 9, all at VCE = 1.0 V and TA = 25 °C, pulse test per note 2).
+// The Vishay TLHR5400 red LED (document 83012, Rev 2.7, 2024). Absolute maximum ratings: DC forward
+// current 30 mA and power 100 mW, both at Tamb <= 65 °C; junction 100 °C; RthJA 350 K/W. Optical and
+// electrical characteristics at Tamb = 25 °C: VF 2 V typ, 3 V max at IF = 20 mA; luminous intensity
+// 1.6 mcd min, 10 mcd typ at IF = 10 mA. Fig. 1 draws the current limit flat at 30 mA to 65 °C, then
+// a straight line to 0 mA at 100 °C.
 
-export const HFE_ROWS = [
-  { ic: 0.1, min: 40, max: null },
-  { ic: 1, min: 70, max: null },
-  { ic: 10, min: 100, max: 300 },
-  { ic: 50, min: 60, max: null },
-  { ic: 100, min: 30, max: null },
-];
+export const LED = {
+  ifMax: 30, // mA, DC forward current, Tamb <= 65 °C
+  tFlat: 65, // °C, the 30 mA (and 100 mW) limits hold up to here
+  tjMax: 100, // °C, junction temperature
+  pMax: 100, // mW, power dissipation, Tamb <= 65 °C
+  rthJA: 350, // °C/W (K/W), junction to ambient
+  vfTyp: 2, // V at 20 mA
+  vfMax: 3, // V at 20 mA
+};
 
-/** Is a gain of `need` guaranteed at this table row? Only the minimum is a promise. */
-export const hfeGuaranteed = (row, need) => row.min >= need;
-
-/** The rows at which a circuit that needs `need` is guaranteed to work. */
-export const rowsThatMeet = (need) => HFE_ROWS.filter((r) => hfeGuaranteed(r, need));
-
-// ---------------------------------------------------------------------------------------------------
-// Read a limit off a graph: the ATmega328P speed grade (DS40002061B Figure 29-1), linear between
-// 1.8 V and 2.7 V and between 2.7 V and 4.5 V, flat at 20 MHz to 5.5 V.
-
-export const SPEED_POINTS = [
-  { v: 1.8, f: 4 },
-  { v: 2.7, f: 10 },
-  { v: 4.5, f: 20 },
-  { v: 5.5, f: 20 },
-];
-export const VCC_MIN = 1.8;
-export const VCC_MAX = 5.5;
-
-/** Highest guaranteed clock in MHz at supply `v` volts, or 0 outside the 1.8 V to 5.5 V range. */
-export function maxFreq(v) {
-  if (v < VCC_MIN - 1e-9 || v > VCC_MAX + 1e-9) return 0;
-  for (let i = 1; i < SPEED_POINTS.length; i++) {
-    const a = SPEED_POINTS[i - 1];
-    const b = SPEED_POINTS[i];
-    if (v <= b.v + 1e-9) return a.f + ((v - a.v) / (b.v - a.v)) * (b.f - a.f);
-  }
-  return SPEED_POINTS[SPEED_POINTS.length - 1].f;
+/** Fig. 1: the highest allowed DC current in mA at air temperature `t` °C. */
+export function ledMaxCurrent(t) {
+  if (t <= LED.tFlat) return LED.ifMax;
+  if (t >= LED.tjMax) return 0;
+  return (LED.ifMax * (LED.tjMax - t)) / (LED.tjMax - LED.tFlat);
 }
 
-/** Lowest supply in volts that allows a clock of `f` MHz, or Infinity above 20 MHz. */
-export function minVcc(f) {
-  if (f <= SPEED_POINTS[0].f) return VCC_MIN;
-  for (let i = 1; i < SPEED_POINTS.length; i++) {
-    const a = SPEED_POINTS[i - 1];
-    const b = SPEED_POINTS[i];
-    if (f <= b.f + 1e-9 && b.f > a.f) return a.v + ((f - a.f) / (b.f - a.f)) * (b.v - a.v);
-  }
-  return Infinity;
+/** Fig. 1 read the other way: the hottest air in °C that still allows `i` mA (null above 30 mA). */
+export function ledMaxTemp(i) {
+  if (i > LED.ifMax + 1e-9) return null;
+  return LED.tjMax - ((LED.tjMax - LED.tFlat) * i) / LED.ifMax;
 }
 
-/** Verdict for running at `f` MHz from `v` volts. */
-export function speedVerdict(v, f) {
-  if (v < VCC_MIN - 1e-9 || v > VCC_MAX + 1e-9) return { ok: false, why: 'supply' };
-  if (f > maxFreq(v) + 1e-9) return { ok: false, why: 'clock' };
-  return { ok: true, why: null };
+/** Junction temperature in °C: air temperature plus RthJA × power (power in mW). */
+export const ledJunction = (tAir, pmW) => tAir + (LED.rthJA * pmW) / 1000;
+
+// The conditions lesson: three rows of the datasheet, each with its own conditions. `check` says
+// whether the printed number applies to a circuit running `i` mA in air at `t` °C.
+export const COND_ROWS = [
+  {
+    id: 'if',
+    name: 'DC forward current',
+    value: 'max 30 mA',
+    cond: 'Tamb ≤ 65 °C',
+    kind: 'absolute maximum',
+    check(i, t) {
+      if (t > LED.tFlat) {
+        return { tone: 'warn', short: 'too hot for this row', text: `Your air is ${t} °C, above 65 °C, so 30 mA no longer applies. The derating graph (Fig. 1) allows only ${fmt1(ledMaxCurrent(t))} mA here.` };
+      }
+      if (i > LED.ifMax) return { tone: 'bad', short: 'over the limit', text: `The row applies, and ${i} mA is over its 30 mA. The LED may be damaged.` };
+      return { tone: 'ok', short: 'applies', text: `The row applies: the air is at most 65 °C, and ${i} mA is inside 30 mA.` };
+    },
+  },
+  {
+    id: 'vf',
+    name: 'Forward voltage',
+    value: 'typ 2 V, max 3 V',
+    cond: 'IF = 20 mA, Tamb = 25 °C',
+    kind: 'typical and guaranteed',
+    check(i, t) {
+      const off = [i !== 20 && `${i} mA, not 20 mA`, t !== 25 && `${t} °C, not 25 °C`].filter(Boolean);
+      if (!off.length) return { tone: 'ok', short: 'applies', text: 'Your circuit matches the test conditions, so 2 V typical and 3 V maximum apply as printed.' };
+      return { tone: 'warn', short: 'other conditions', text: `Measured at 20 mA and 25 °C. You run ${off.join(' and ')}, so the printed numbers are not promised for your circuit.${i < 20 ? ' At less current an LED takes less voltage (Fig. 5), so 3 V is a sensible upper estimate, though not a promise.' : ''}` };
+    },
+  },
+  {
+    id: 'iv',
+    name: 'Brightness (luminous intensity)',
+    shortName: 'Brightness',
+    value: 'min 1.6, typ 10 mcd',
+    cond: 'IF = 10 mA, Tamb = 25 °C',
+    kind: 'guaranteed and typical',
+    check(i, t) {
+      const off = [i !== 10 && `${i} mA, not 10 mA`, t !== 25 && `${t} °C, not 25 °C`].filter(Boolean);
+      if (!off.length) return { tone: 'ok', short: 'applies', text: 'Your circuit matches the test conditions, so at least 1.6 mcd is promised.' };
+      return { tone: 'warn', short: 'other conditions', text: `Measured at 10 mA and 25 °C. You run ${off.join(' and ')}, so the minimum is not promised for your circuit.${t > 25 ? ' The typical graph (Fig. 8) shows the LED dimmer when hot.' : ''}` };
+    },
+  },
+];
+
+function fmt1(v) {
+  return Number(v.toFixed(1)).toString();
 }

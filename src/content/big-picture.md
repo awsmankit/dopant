@@ -63,7 +63,7 @@ Real stacks have more layers and some merge, so treat the drawing as a map, not 
 
 ## A chip takes years, and has a one-way door
 
-Most stages of a chip project overlap. One moment does not: **tape-out**, when the finished layout goes to the factory. A bug found after it costs new masks or a software workaround.
+Most stages of a chip project overlap. One moment does not: **tape-out**, when the finished layout (the drawing of every transistor and wire) goes to the factory. A bug found after it costs new masks (the stencils the factory prints the chip through) or a software workaround.
 
 ```figure
 id: chip-lifecycle-timeline
@@ -191,9 +191,9 @@ In 2013, the TPU paper says, Google projected that three minutes of voice search
 
 ## Common mistakes
 
-- **Believing peak figures.** A peak is units times clock. It says nothing about whether memory can feed them.
-- **Believing node names.** "5 nm" is a generation label, not a measured length.
-- **Treating hardware like software.** After tape-out, a bug costs a spin or a workaround.
+- **Believing peak figures.** A chip's peak speed is its number of units times its clock rate (steps per second). It says nothing about whether memory can feed them.
+- **Believing node names.** "5 nm" (5 nanometres, billionths of a metre) is a generation label, not a measured length.
+- **Treating hardware like software.** After tape-out, a bug costs a spin (new masks and another trip through the factory) or a workaround.
 - **Treating the layers as independent.** Hardware the compiler cannot use is wasted silicon.
 
 ## Check yourself
@@ -213,7 +213,7 @@ Tape-out sends the finished design to the factory, which makes masks and prints 
 A fabless company. A foundry (such as TSMC) manufactures its chips, and a packaging company cuts, packages and tests them.
 </details>
 
-<details><summary>4. (For AI engineers) A chip's matrix unit has 16,384 MACs running at 1 GHz. What is its peak in TOPS, counting each MAC as two operations? What else do you need to know before believing the number?</summary>
+<details><summary>Challenge (uses More detail): 4. (For AI engineers) A chip's matrix unit has 16,384 MACs running at 1 GHz. What is its peak in TOPS, counting each MAC as two operations? What else do you need to know before believing the number?</summary>
 
 Peak = 16,384 × 2 × 1 × 10<sup>9</sup> = 32.8 × 10<sup>12</sup>, about 32.8 TOPS. You also need the precision of the operations (for example 8-bit integer), whether it is peak or sustained, whether sparsity is counted, and whether the memory can feed the unit.
 </details>

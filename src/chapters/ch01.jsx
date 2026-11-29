@@ -1,6 +1,9 @@
 import { E12_RANGE } from '../sim/resistors.js';
 import { SOURCES } from '../course/facts.js';
-import { chapterNumber } from '../course/curriculum.js';
+import { ALL_CHAPTERS, chapterNumber } from '../course/curriculum.js';
+import { Term } from '../reader/Glossary.jsx';
+
+const NEXT = ALL_CHAPTERS[ALL_CHAPTERS.findIndex((c) => c.id === 'voltage-current-resistance') + 1];
 
 const distinct = (values) => new Set(values).size;
 
@@ -151,7 +154,7 @@ export const chapter = {
           </p>
           <p>
             Resistors are too small to print a value on, so it's coded in coloured bands. Read them
-            from the end without the gold band: digit, digit, number of zeros, then tolerance.
+            from the end without the gold band: digit, digit, number of zeros, then <Term name="Tolerance">tolerance</Term>.
             2.2 kΩ is red (2), red (2), red (two zeros), gold (±5%).
           </p>
           <p>
@@ -178,7 +181,7 @@ export const chapter = {
             Measuring current is the opposite: you break the loop and put the meter into it, <em>in
             series</em>, as on the last three steps. Never put a meter set to current straight
             across a supply. Inside, it's close to a plain wire, so it makes a short circuit and
-            blows the meter's fuse.
+            blows the meter's <Term name="Fuse">fuse</Term>.
           </p>
           <p>
             Voltage only exists <em>between</em> two points. So engineers pick one point as the
@@ -287,7 +290,7 @@ export const chapter = {
           Reversed, the LED blocks current completely, and the full 9 V appears across it. That's
           more than the 5 V reverse voltage this LED is rated for, so on a real bench you could
           damage it this way. Direction matters for LEDs and other diodes, for electrolytic
-          capacitors, and for every chip you'll ever power up.
+          <Term name="Capacitor">capacitors</Term>, and for every chip you'll ever power up.
         </p>
       ),
     },
@@ -402,7 +405,7 @@ export const chapter = {
           <ul className="parts">
             <li>a solderless breadboard and a few jumper wires</li>
             <li>5 mm red LEDs (buy a pack; you'll break some)</li>
-            <li>a kit of ¼ W resistors in E12 values</li>
+            <li>a kit of ¼ W resistors in <Term name="E12 / E24 series">E12</Term> values</li>
             <li>a 9 V battery with a snap clip, and a small slide switch</li>
             <li>a basic digital multimeter</li>
           </ul>
@@ -428,8 +431,10 @@ export const chapter = {
           </p>
           <h3 className="pad__subhead">Coming next</h3>
           <p>
-            <a href="#/chapter/series-parallel-dividers">Chapter {chapterNumber('series-parallel-dividers')}</a> puts more
-            than one part in the circuit: series and parallel, and the voltage divider. That's how a sensor's reading becomes a voltage a chip can read.
+            <a href={`#/chapter/${NEXT.id}`}>Chapter {NEXT.number}: {NEXT.title}</a> gives you the few maths tools
+            electronics leans on: prefixes, ratios and graphs, each as a drawing. Then{' '}
+            <a href="#/chapter/series-parallel-dividers">chapter {chapterNumber('series-parallel-dividers')}</a> puts more
+            than one part in the circuit.
           </p>
         </>
       ),

@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { ContactShadows, Environment, Lightformer } from '@react-three/drei';
 import { Stack } from '../three/ChipPackageScene.jsx';
 
-// The landing hero: the course's chip package (the same teaching model as the 3D trial) floating on the
+// The landing hero: the course's chip package (the same teaching model used across the course) floating on the
 // dark stage. It turns slowly; scrolling the hero pulls its layers apart. Hover or tap a layer to name it.
 
 function Turntable({ children, reduced }) {

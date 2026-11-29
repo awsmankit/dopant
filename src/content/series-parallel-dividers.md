@@ -80,7 +80,7 @@ For two resistors this becomes **R<sub>total</sub> = R<sub>1</sub>R<sub>2</sub> 
 
 ## Two rules every circuit obeys
 
-Two rules, named after Kirchhoff, hold in every circuit you will ever meet:
+Two rules hold in every circuit. Engineers call them KCL and KVL, Kirchhoff's current and voltage laws:
 
 - **The current rule.** At any junction, the current going in equals the current coming out. Charge does not pile up anywhere.
 - **The voltage rule.** Go once around any loop: the voltage drops add up to the voltage of the battery. Nothing is lost along the way.
@@ -116,7 +116,7 @@ Two resistors in series across a battery, with a wire taken from the point betwe
 
 **V<sub>out</sub> = V<sub>in</sub> × R<sub>2</sub> / (R<sub>1</sub> + R<sub>2</sub>)**
 
-It appears everywhere: scaling a 12 V sensor signal down so a 5 V microcontroller can read it, setting a reference voltage, setting a threshold. Only the **ratio** of the resistors matters.
+It appears everywhere: scaling a 12 V sensor signal down so a 5 V microcontroller can read it, or making a fixed voltage for another circuit to compare against. Only the **ratio** of the resistors matters.
 
 ```figure
 id: divider-schematic
@@ -201,9 +201,9 @@ The total is 6.9 kΩ, so the current is 9 V / 6.9 kΩ = 1.30 mA. The voltage acr
 Three equal resistors in parallel give one third of one: 470 / 3 = 156.7 Ω. It must be less than the smallest, and it is.
 </details>
 
-<details><summary>3. You need 3.3 V from a 5 V supply with a divider, using R2 = 10 kΩ. What should R1 be, and which standard value (E24 series) comes closest?</summary>
+<details><summary>3. You need 3.3 V from a 5 V supply with a divider, using R2 = 10 kΩ. R1 must take the other 1.7 V, and in series the voltage shares follow the resistances. What should R1 be? Resistors are sold in standard values; the E24 series has 24 per tenfold, such as 4.7, 5.1 and 5.6 kΩ. Which comes closest?</summary>
 
-R2 / (R1 + R2) = 3.3 / 5 = 0.66, so R1 + R2 = 15.15 kΩ and R1 = 5.15 kΩ. The E24 value 5.1 kΩ is the closest, and gives 5 × 10 / 15.1 = 3.31 V. The nearby values 4.7 kΩ and 5.6 kΩ give 3.40 V and 3.21 V. The 5.1 kΩ divider is fine for feeding a high-impedance input, but not for powering anything that draws real current.
+The same current flows through both, so R1 / R2 = 1.7 V / 3.3 V, and R1 = 10 kΩ × 1.7 / 3.3 = 5.15 kΩ. (Turning the formula round gives the same: R2 / (R1 + R2) = 3.3 / 5 = 0.66, so R1 + R2 = 15.15 kΩ.) The E24 value 5.1 kΩ is the closest, and gives 5 × 10 / 15.1 = 3.31 V. The nearby values 4.7 kΩ and 5.6 kΩ give 3.40 V and 3.21 V. The 5.1 kΩ divider is fine for feeding an input that draws almost no current, but not for powering anything that draws real current.
 </details>
 
 <details><summary>4. A 10 kΩ and 10 kΩ divider from 5 V has a 10 kΩ load connected to its midpoint. What is the output?</summary>

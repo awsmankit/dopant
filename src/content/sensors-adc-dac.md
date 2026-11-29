@@ -30,7 +30,7 @@ sources:
 
 ## Why this matters
 
-Every number a computer knows about the physical world arrives through an **analog-to-digital converter (ADC)**. How good that number is gets decided by the analog parts in front of it. And an ADC is a quantiser: the same operation as squeezing a neural network's weights into 8-bit integers.
+Every number a computer knows about the physical world arrives through an **analog-to-digital converter (ADC)**. How good that number is gets decided by the analog parts in front of it. And an ADC is a quantiser: the same operation as squeezing a neural network's weights (the numbers an AI model has learned) into 8-bit integers.
 
 ## What you will be able to do
 
@@ -106,7 +106,7 @@ void loop() {
 
 ## Scale the signal to fill the ADC
 
-One Uno ADC step is 4.883 mV, but a thermocouple gives about 40 µV per kelvin. Amplify until the sensor's full range just fills 0 to 5 V: too little gain wastes codes, too much clips.
+One Uno ADC step is 4.883 mV, but a thermocouple gives about 40 µV per kelvin (a kelvin step is the same size as 1 °C). Amplify until the sensor's full range just fills 0 to 5 V: too little gain wastes codes, too much clips.
 
 ```figure
 id: sensor-scale-to-adc-range
@@ -127,7 +127,7 @@ The voltage depends on the difference between the hot end and the **cold junctio
 
 ## A voltage becomes one of 1024 steps
 
-An N-bit ADC has 2<sup>N</sup> codes, and one step, the **LSB**, is V<sub>REF</sub> / 2<sup>N</sup>: 5 V / 1024 = 4.883 mV on the Uno. Every input inside a step gives the same code, so the rounding error is up to ±½ LSB.
+An N-bit ADC has 2<sup>N</sup> codes, and one step, the **LSB**, is V<sub>REF</sub> / 2<sup>N</sup>, where V<sub>REF</sub> is the reference voltage that sets the top of the range: 5 V / 1024 = 4.883 mV on the Uno. Every input inside a step gives the same code, so the rounding error is up to ±½ LSB.
 
 ```figure
 id: adc-transfer-staircase
@@ -194,7 +194,7 @@ The result is 1001011000 = 600. One comparator and one DAC used N times make SAR
 
 ## Sample more than twice as fast as the signal
 
-At 9615 samples per second the Uno follows tones only below 4808 Hz, the **Nyquist frequency**. A faster tone turns into a false slow one, so filter it out before the ADC.
+At 9615 samples per second the Uno follows tones only below 4808 Hz, the **Nyquist frequency**. A faster tone turns into a false slow one at its distance from the nearest multiple of the sample rate: 10 kHz shows up at 10 000 − 9615 = 385 Hz. Filter it out before the ADC.
 
 ```figure
 id: aliasing-waveform
@@ -279,11 +279,11 @@ void loop() {
 ## Common mistakes
 
 - **Resolution taken as accuracy.** 1024 codes, but a few LSB of error, and the sensor is usually worse.
-- **Trusting the 5 V rail as a reference.** Use ratiometric sensing or a known reference.
+- **Trusting the 5 V supply as a reference.** It may be 4.8 V. Power the sensor from the same reference so the error cancels, or use a known reference.
 - **Dividing by 1023.** The formula is V<sub>IN</sub> × 1024 / V<sub>REF</sub>.
 - **A high-impedance source.** Above about 10 kΩ, buffer it or add a capacitor.
 - **No filter before the ADC.** Aliases cannot be removed afterwards.
-- **Adding temperatures** for a thermocouple's cold junction instead of voltages.
+- **Adding temperatures for a thermocouple.** To correct for the end at your circuit, add voltages, not temperatures.
 - **Averaging to fix everything.** It only reduces random noise.
 - **Treating `analogWrite` as a DAC.** It is PWM until you filter it.
 
@@ -299,22 +299,22 @@ LSB = 1.1 V / 1024 = 1.074 mV. Code for 0.50 V = 0.50 × 1024 / 1.1 = 465.45, so
 It aliases to |8000 − 9615| = 1615 Hz, below the 4808 Hz Nyquist frequency, so it looks like a real signal. Fix it before the ADC: an analog low-pass filter well below 4808 Hz that attenuates 8 kHz enough (60 dB if it is full-scale), screening against the pickup, or a higher sample rate followed by digital filtering.
 </details>
 
-<details><summary>3. A 1 MΩ potentiometer is wired directly to A0, and the readings change when you switch from another analog channel. Explain it with numbers and suggest two fixes.</summary>
+<details><summary>3. A 1 MΩ potentiometer (a resistor with a sliding tap, the wiper) is wired directly to A0, and the readings change when you switch from another analog channel. With the wiper in the middle the ADC sees a 250 kΩ source. Why do the readings change, and what are two fixes?</summary>
 
-With the wiper in the middle the source resistance is 500 kΩ ∥ 500 kΩ = 250 kΩ, far above 10 kΩ. In the simple model τ = 250 kΩ × 14 pF = 3.5 µs, and after about 12 µs e<sup>−12/3.5</sup> = 3.2 % of a step is still unsettled: about 33 LSB on a full-scale step, so the reading depends on what the capacitor held from the previous channel. Fixes: a 10 kΩ potentiometer, a 100 nF capacitor from the wiper to ground, or a voltage follower.
+The wiper in the middle gives 500 kΩ in parallel with 500 kΩ, 250 kΩ, far above the 10 kΩ guideline, so the 14 pF capacitor cannot charge in the 12 µs it gets. In numbers, in the simple model τ = 250 kΩ × 14 pF = 3.5 µs, and after about 12 µs e<sup>−12/3.5</sup> = 3.2 % of a step is still unsettled: about 33 LSB on a full-scale step, so the reading depends on what the capacitor held from the previous channel. Fixes: a 10 kΩ potentiometer, a 100 nF capacitor from the wiper to ground, or a voltage follower.
 </details>
 
-<details><summary>4. A type K thermocouple reads 2.00 mV at the connector, and a thermistor shows the connector is at 25 °C. Why can you not just convert 2.00 mV to a temperature and add 25 °C?</summary>
+<details><summary>Challenge (uses More detail): 4. A type K thermocouple reads 2.00 mV at the connector, and a thermistor shows the connector is at 25 °C. Why can you not just convert 2.00 mV to a temperature and add 25 °C?</summary>
 
 The voltage reflects the difference between the hot junction and the connector, and the voltage-temperature curve is not straight. Convert 25 °C to the voltage the thermocouple would give relative to 0 °C (about 25 × 39.5 µV ≈ 1 mV near 25 °C), add it to the 2.00 mV, and convert the sum with the NIST table or polynomial.
 </details>
 
-<details><summary>5. A PWM DAC uses R = 4.7 kΩ and C = 2.2 µF with a 490.2 Hz PWM at 50 % duty and a 5 V swing. Estimate the peak-to-peak ripple and the time to settle to within 1 %.</summary>
+<details><summary>Challenge (uses More detail): 5. A PWM DAC uses R = 4.7 kΩ and C = 2.2 µF with a 490.2 Hz PWM at 50 % duty and a 5 V swing. Estimate the peak-to-peak ripple and the time to settle to within 1 %.</summary>
 
 RC = 4700 × 2.2 µF = 10.34 ms, much longer than the 2.04 ms period, so ripple ≈ 5 / (4 × 490.2 × 0.01034) = 0.247 V peak to peak. Settling to 1 % takes 4.6 τ = 47.6 ms. A 247 mV ripple (about 13 PWM steps) is too large for anything precise: raise the PWM frequency or add a second filter stage.
 </details>
 
-<details><summary>6. A colleague says quantising a weight tensor to 8 bits "adds 6 dB of signal-to-noise for every bit, just like an ADC". When is that right, and when is it misleading?</summary>
+<details><summary>Challenge (uses More detail): 6. A colleague says quantising a weight tensor to 8 bits "adds 6 dB of signal-to-noise for every bit, just like an ADC". When is that right, and when is it misleading?</summary>
 
 It is right for the rounding error of a uniform quantiser whose range is well used: each extra bit halves the step and cuts the noise power by 4 (6.02 dB). It misleads when the tensor has outliers, which force a large scale so that most values use few levels, and because a network's accuracy loss depends on how errors propagate through later layers, which is not an SNR question.
 </details>

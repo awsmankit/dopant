@@ -70,13 +70,16 @@ export function markGlossary(root, chapterId) {
   };
 }
 
-/** The floating definition card. Mount once per page; it listens for .gloss buttons inside `rootRef`. */
+/**
+ * The floating definition card. Mount once per page; it listens for .gloss buttons inside `rootRef`
+ * (or anywhere on the page when no ref is given).
+ */
 export function GlossaryTips({ rootRef }) {
   const [tip, setTip] = useState(null); // { index, x, y, below }
   const hideTimer = useRef(0);
 
   useEffect(() => {
-    const root = rootRef.current;
+    const root = rootRef ? rootRef.current : document;
     if (!root) return undefined;
     const show = (btn) => {
       clearTimeout(hideTimer.current);
@@ -145,6 +148,17 @@ export function GlossaryTips({ rootRef }) {
         </a>
       )}
     </div>
+  );
+}
+
+/** Mark a glossary term by hand in pages built in React (the bench chapter): <Term name="Fuse">fuse</Term>. */
+export function Term({ name, children }) {
+  const index = GLOSSARY.findIndex((g) => g.term === name);
+  if (index === -1) return children;
+  return (
+    <button type="button" className="gloss" data-gloss={index} aria-label={`${children}: show definition`}>
+      {children}
+    </button>
   );
 }
 

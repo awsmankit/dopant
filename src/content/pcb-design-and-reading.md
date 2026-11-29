@@ -25,7 +25,7 @@ sources:
 
 ## Why this matters
 
-A schematic says which pins connect. The printed circuit board (PCB) decides how long, wide and close every wire is, and where its current returns. An AI accelerator card is a PCB too, and laying out a board is a coarse preview of chip physical design.
+A schematic says which pins connect. The printed circuit board (PCB) decides how long, wide and close every wire is, and where its current returns. An AI accelerator card is a PCB too, and laying out a board is a coarse preview of chip physical design (placing and wiring the parts inside a chip).
 
 ## What you will be able to do
 
@@ -35,7 +35,7 @@ A schematic says which pins connect. The printed circuit board (PCB) decides how
 
 ## Copper on fibreglass, joined by vias
 
-A PCB is thin copper layers bonded between sheets of **FR-4**, glass cloth in epoxy. Plated holes called **vias** join the layers. A common 4-layer board is signal, ground, power, signal.
+A PCB is thin copper layers bonded between sheets of **FR-4**, glass cloth in epoxy. Plated holes called **vias** join the layers. A common 4-layer board is signal, ground, power, signal. Copper is sold by weight: **1 oz** copper is about 35 µm thick.
 
 ```figure
 id: pcb-4layer-stackup
@@ -86,7 +86,7 @@ Read a layout screenshot or a physical board in this order.
 
 ## From schematic to Gerber files
 
-Every board takes the same path: schematic, footprints, placement, routing, a design-rule check, then **Gerber files**, one picture per layer, for the fabricator.
+Every board takes the same path: schematic, footprints, placement, routing, a design-rule check, then **Gerber files**, one picture per layer, for the fabricator. The thin lines that show what must still be connected are the **ratsnest**.
 
 ```figure
 id: schematic-to-board-flow
@@ -171,7 +171,7 @@ The **annular ring** is the copper left around a hole: (pad diameter − drill) 
 
 ## Wider traces carry more current
 
-Current heats a trace. The **IPC-2221** rule of thumb gives the width needed for a current and a temperature rise. A trace buried inside the board is allowed half the current of the same trace on the surface.
+Current heats a trace. The **IPC-2221** rule of thumb gives the width needed for a current and a temperature rise. A trace buried inside the board is allowed half the current of the same trace on the surface. Widths are often given in **mil**: a thousandth of an inch, 0.0254 mm.
 
 ```figure
 id: trace-current-plot
@@ -213,7 +213,7 @@ Signal traces carry milliamps, so manufacturing and impedance set their width: a
 
 ## A ground plane carries the return current
 
-Every signal current flows back to its source. A solid ground plane gives a fast signal a low-impedance return right under its trace. Cut a slot in the plane and the return has to go around it, so the loop grows.
+Every signal current flows back to its source. A solid ground plane gives a fast signal a low-impedance (easy) return path right under its trace. Cut a slot in the plane and the return has to go around it, so the loop grows.
 
 ```figure
 id: return-path-plane
@@ -238,22 +238,22 @@ teaches: A fast signal's return current flows in the plane directly under its tr
 
 ## Common mistakes
 
-- **Wrong footprint.** A wrong pitch, a mirrored pin 1 or the imperial and metric 0603 mix-up cannot be fixed after fabrication.
-- **Trusting DRC as a design review.** It checks gaps, not whether a capacitor is too far from its pin.
-- **Treating IPC-2221 as exact.** It is a conservative rule of thumb, and it ignores voltage drop.
-- **Power through one via or a thin neck.** Check the narrowest point on the current's path, including thermal reliefs.
+- **Wrong footprint.** Wrong pin spacing, a mirrored pin 1 or a misread size code (inch "0603" is 1.6 × 0.8 mm, metric 0.6 × 0.3 mm) is unfixable later.
+- **Trusting DRC as a design review.** It checks gaps, not a capacitor placed too far away.
+- **Treating IPC-2221 as exact.** It is a cautious rule of thumb, blind to voltage drop.
+- **Power through one via or a thin neck,** such as thin spokes joining a pad to a copper pour.
 - **Fast signals across a plane gap.** The return detours and the loop grows.
-- **Using the fabricator's minimum everywhere.** Tight rules cost more and lower yield.
-- **Stale zone fills or no test points.** Refill and re-run DRC before every export.
+- **Using the fabricator's minimum everywhere.** It costs more, and fewer boards come out good.
+- **Stale copper pours, or no test points (probe pads).** Refill and re-run DRC before export.
 
 ## Check yourself
 
-<details><summary>1. How wide must an external 1 oz trace be to carry 3 A with a 20 °C rise by the IPC-2221 formula as given by TI, and what does it carry on an inner layer of the same width?</summary>
+<details><summary>Challenge (uses More detail): 1. How wide must an external 1 oz trace be to carry 3 A with a 20 °C rise by the IPC-2221 formula as given by TI, and what does it carry on an inner layer of the same width?</summary>
 
 Width = (3 / (0.048 × 20<sup>0.44</sup>))<sup>1/0.725</sup> / 1.4. 20<sup>0.44</sup> = 3.737, so the bracket is 3 / 0.1794 = 16.72; raised to 1/0.725 = 1.379 gives 48.7; divided by 1.4 is 34.8 mil (0.88 mm). On an inner layer (k = 0.024) the same trace carries half: 1.5 A for the same 20 °C rise. It is a conservative rule of thumb, so a 0.88 mm trace carrying 3 A is a minimum, not a recommendation.
 </details>
 
-<details><summary>2. A designer uses a 0.2 mm (8 mil) wide, 35 µm thick, 80 mm long trace to feed a 0.4 A sensor board at 3.3 V. What are its resistance and the voltage at the far end? Is heating a concern?</summary>
+<details><summary>Challenge (uses More detail): 2. A designer uses a 0.2 mm (8 mil) wide, 35 µm thick, 80 mm long trace to feed a 0.4 A sensor board at 3.3 V. What are its resistance and the voltage at the far end? Is heating a concern?</summary>
 
 R = 1.68 × 10<sup>−8</sup> × 0.080 / (0.2 × 10<sup>−3</sup> × 35 × 10<sup>−6</sup>) = 1.344 × 10<sup>−9</sup> / 7 × 10<sup>−9</sup> = 0.192 Ω. The drop is 0.4 × 0.192 = 77 mV, so the far end sees 3.223 V, 2.3 % low, which may be tolerable but eats into a 5 % supply tolerance. Heating: the formula gives about 0.76 A for a 10 °C rise at 8 mil (0.048 × 10<sup>0.44</sup> × (8 × 1.4)<sup>0.725</sup>) and the load is 0.4 A, so the rise is small, about 2 °C. The voltage drop is the problem, so widen the trace or shorten it.
 </details>
@@ -268,7 +268,7 @@ It marks pin 1. Pins are numbered counter-clockwise (when viewed from the compon
 The clock's return current wants to flow in the ground plane directly below the trace. The slot blocks that path, so the return must go around the end of the slot. The loop formed by the signal and its return becomes much larger, and a larger loop means more inductance, more radiated emission and more pickup, and it also disturbs the signal. Fix by routing the clock around the slot, or by placing the clock on a layer that has an unbroken plane next to it, or by keeping the slot out from under the signal path.
 </details>
 
-<details><summary>5. Your fabricator recommends a 0.25 mm annular ring for 2-layer boards. You want a plated via with a 0.3 mm drill. What pad diameter do you use?</summary>
+<details><summary>5. The annular ring is the ring of copper left around a hole, from the hole's edge to the pad's edge. Your fabricator recommends a 0.25 mm ring for 2-layer boards. You want a plated via with a 0.3 mm drill. What pad diameter do you use?</summary>
 
 Pad diameter = drill + 2 × ring = 0.3 + 2 × 0.25 = 0.8 mm. A 0.6 mm pad would give a 0.15 mm ring, which is below the recommended 0.25 mm and below the 0.18 mm absolute minimum the fabricator lists for 2-layer 1 oz boards.
 </details>

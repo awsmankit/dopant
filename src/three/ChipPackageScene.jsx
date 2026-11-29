@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { ContactShadows, Environment, Lightformer, OrbitControls, RoundedBox } from '@react-three/drei';
+import { useFrame, useThree } from '@react-three/fiber';
+import { RoundedBox } from '@react-three/drei';
 import { GAP, LAYERS } from './packageLayers.js';
 
 // ---------- Procedural textures (illustrative, drawn in code so there are no external assets) ----------
@@ -237,48 +237,5 @@ export function Stack({ explode, selected, hovered, onSelect, onHover, reducedMo
         );
       })}
     </group>
-  );
-}
-
-export default function ChipPackageScene({ explode, selected, hovered, onSelect, onHover, reducedMotion }) {
-  return (
-    <Canvas
-      frameloop="demand"
-      dpr={[1, 2]}
-      camera={{ position: [7.8, 5.6, 9.4], fov: 30 }}
-      onPointerMissed={() => onSelect(null)}
-      role="img"
-      aria-label="Interactive 3D model of a chip package. Drag to rotate. The layer list beside it does the same job with a keyboard."
-    >
-      <color attach="background" args={['#ead0a5']} />
-      <Environment resolution={256}>
-        <Lightformer form="rect" intensity={3.2} position={[0, 5, 3]} scale={[9, 3, 1]} />
-        <Lightformer form="rect" intensity={1.6} position={[-5, 2, -2]} scale={[4, 4, 1]} color="#8fd6ff" />
-        <Lightformer form="rect" intensity={1.8} position={[5, 1, 2]} scale={[3, 5, 1]} color="#ffd9a0" />
-        <Lightformer form="rect" intensity={1.5} position={[0, 2, 8]} scale={[10, 4, 1]} />
-        <Lightformer form="rect" intensity={1.2} position={[0, 2, -8]} scale={[10, 4, 1]} />
-        <Lightformer form="rect" intensity={1.0} position={[0, -4, 0]} scale={[10, 10, 1]} rotation-x={Math.PI / 2} />
-      </Environment>
-      <ambientLight intensity={0.25} />
-      <directionalLight position={[3, 6, 4]} intensity={1.1} />
-
-      <Stack
-        explode={explode}
-        selected={selected}
-        hovered={hovered}
-        onSelect={onSelect}
-        onHover={onHover}
-        reducedMotion={reducedMotion}
-      />
-
-      <ContactShadows position={[0, -0.37, 0]} opacity={0.55} scale={9} blur={2.6} far={3} />
-      <OrbitControls
-        makeDefault
-        enablePan={false}
-        minDistance={5}
-        maxDistance={18}
-        target={[0, 0.95, 0]}
-      />
-    </Canvas>
   );
 }

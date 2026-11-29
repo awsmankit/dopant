@@ -3,6 +3,7 @@ import Pad from './pad/Pad.jsx';
 import Bench from './bench/Bench.jsx';
 import { benchReducer, createBench, solveBench, meterReading } from './bench/benchState.js';
 import { readProgress, writeProgress } from './progress.js';
+import { GlossaryTips } from './reader/Glossary.jsx';
 
 const EMPTY_PROGRESS = { stepIndex: 0, done: {}, predictions: {}, log: [], complete: false };
 
@@ -30,14 +31,17 @@ export default function ChapterView({ chapter }) {
 
   // Keyed by step, so every step starts from its own fresh bench.
   return (
-    <StepWorkspace
-      key={step.id}
-      chapter={chapter}
-      step={step}
-      stepIndex={stepIndex}
-      progress={progress}
-      setProgress={setProgress}
-    />
+    <>
+      <StepWorkspace
+        key={step.id}
+        chapter={chapter}
+        step={step}
+        stepIndex={stepIndex}
+        progress={progress}
+        setProgress={setProgress}
+      />
+      <GlossaryTips />
+    </>
   );
 }
 

@@ -33,7 +33,7 @@ Sensors give millivolts, supplies must hold steady, and clocks must ignore noise
 
 ## An op-amp alone only compares
 
-An **op-amp** (operational amplifier) is a chip with two inputs, + and −, and one output. It multiplies the difference between its inputs by about 140,000. A tenth of a millivolt already pushes the output to its limit.
+An **op-amp** (operational amplifier) is a chip with two inputs, + and −, and one output. It multiplies the difference between its inputs by about 140,000. A tenth of a millivolt already pushes the output to its limit. Used alone, it is a **comparator**: its output only says which input is higher.
 
 ```figure
 id: opamp-open-loop
@@ -80,7 +80,7 @@ teaches: Two resistors set the gain (1 + Rf/Rg); the output clips at the supply,
 
 ## Five circuits, two rules
 
-With feedback, two rules hold: **no current flows into either input**, and **the output adjusts until both inputs are at the same voltage**. With them, Ohm's law works out every common op-amp circuit. Pick one and drag the inputs: V− stays equal to V+ until the output hits the supply.
+With feedback, two rules hold: **no current flows into either input**, and **the output adjusts until both inputs are at the same voltage**. With them, Ohm's law works out every common op-amp circuit. In the inverting circuit (+) is grounded, so the rules hold (−) at 0 V too, a **virtual ground**, and the gain is −R<sub>f</sub>/R<sub>in</sub>. Pick one and drag the inputs: V− stays equal to V+ until the output hits the supply.
 
 ```figure
 id: opamp-core-circuits
@@ -150,7 +150,7 @@ This single-pole model is an approximation, good until stability (phase margin) 
 
 ## Four numbers decide if a part works
 
-Amplify by 10 on a 5 V supply. Output swing, slew rate, bandwidth and offset, read from the datasheet, decide whether the result looks like the input.
+Amplify by 10 on a 5 V supply. Four datasheet numbers decide whether the result looks like the input: **output swing** (how close to the supply the output can get), **slew rate** (the fastest the output can change), bandwidth, and **offset** (a small built-in input error, multiplied by the gain).
 
 ```figure
 id: opamp-datasheet-compare
@@ -196,7 +196,7 @@ teaches: How to check an op-amp against a job from four datasheet numbers, with 
 
 ## From a sensor to an ADC
 
-A bridge sensor gives a few millivolts riding on 2.5 V. An **instrumentation amplifier** amplifies just the difference, one resistor sets its gain, then a filter and a buffer feed the converter.
+A bridge sensor (two dividers, read across their midpoints) gives a few millivolts riding on 2.5 V. An **instrumentation amplifier**, a ready-made precise difference amplifier chip, amplifies just that difference; one resistor sets its gain. Then a filter and a **buffer** (a gain-of-1 follower that copies a voltage without loading it) feed the converter.
 
 ```figure
 id: sensor-front-end
@@ -224,12 +224,12 @@ An instrumentation amplifier is a packaged circuit of several op-amps with match
 
 ## Common mistakes
 
-- **Using V− = V+ without feedback**, or with the output at a rail.
-- **Swapping + and −.** The output slams to a rail.
-- **Ignoring GBW.** At gain 100 the LM358B gives 12 kHz.
+- **Using V− = V+ without feedback**, or with the output at its limit.
+- **Swapping + and −.** The output slams to a supply limit.
+- **Ignoring the gain-bandwidth product.** At gain 100 the LM358B gives 12 kHz.
 - **Forgetting slew rate.** A large, fast sine becomes a triangle.
 - **Amplifying DC millivolts with a cheap op-amp.** Offset times gain swamps the signal.
-- **Assuming the output reaches the rails.**
+- **Assuming the output reaches the supply voltages.**
 - **Skipping decoupling capacitors**, or driving a cable or capacitor directly from the output.
 
 <details class="more"><summary>More detail: three more traps</summary>
@@ -250,17 +250,17 @@ G = 1 + 47 / 4.7 = 11. The closed-loop bandwidth is GBW / G = 3 MHz / 11 = 273 k
 G = −22 / 2.2 = −10. The source sees R<sub>in</sub> = 2.2 kΩ (the virtual ground makes the input node look like ground). The output is −10 × 0.3 V = −3 V, which needs a supply of at least ±3 V plus the output headroom, so a single-supply op-amp with ground as the negative rail could not produce it.
 </details>
 
-<details><summary>3. An op-amp has an offset of 2 mV maximum and a bias current of 50 nA. It is used as a non-inverting amplifier with gain 101 (R<sub>f</sub> = 100 kΩ, R<sub>g</sub> = 1 kΩ). Estimate the worst-case DC error at the output from the offset alone, and say whether the bias current matters.</summary>
+<details><summary>Challenge (uses More detail): 3. An op-amp has an offset of 2 mV maximum and a bias current of 50 nA. It is used as a non-inverting amplifier with gain 101 (R<sub>f</sub> = 100 kΩ, R<sub>g</sub> = 1 kΩ). Estimate the worst-case DC error at the output from the offset alone, and say whether the bias current matters.</summary>
 
 The offset is amplified by the noise gain (101): 2 mV × 101 = 202 mV at the output. The bias current flows through the resistance at the inverting input, R<sub>f</sub> in parallel with R<sub>g</sub>: 100 kΩ × 1 kΩ / 101 kΩ = 990 Ω. 50 nA × 990 Ω = 49.5 µV at the input (ignoring the source resistance at the (+) input), amplified by 101, gives about 5 mV: small next to the 202 mV from the offset.
 </details>
 
-<details><summary>4. You need to pass a 100 kHz sine wave of 3 V peak through a voltage follower. The op-amp has SR = 1 V/µs and GBW = 5 MHz. Is the slew rate sufficient?</summary>
+<details><summary>Challenge (uses More detail): 4. You need to pass a 100 kHz sine wave of 3 V peak through a voltage follower. The op-amp has SR = 1 V/µs and GBW = 5 MHz. Is the slew rate sufficient?</summary>
 
 The maximum slope is 2π f V<sub>p</sub> = 2π × 100,000 × 3 = 1.9 V/µs, which exceeds 1 V/µs, so the output is distorted towards a triangle even though the GBW is 50 times the signal frequency. The full-power bandwidth is 1 × 10<sup>6</sup> / (2π × 3) = 53 kHz.
 </details>
 
-<details><summary>5. Design a Schmitt trigger on a 3.3 V supply with a reference of 1.65 V, R<sub>1</sub> = 10 kΩ from the reference to the (+) node and R<sub>f</sub> = 47 kΩ from the output to the (+) node. Assume the output swings between 0 V and 3.3 V. What are the two thresholds?</summary>
+<details><summary>Challenge (uses More detail): 5. Design a Schmitt trigger on a 3.3 V supply with a reference of 1.65 V, R<sub>1</sub> = 10 kΩ from the reference to the (+) node and R<sub>f</sub> = 47 kΩ from the output to the (+) node. Assume the output swings between 0 V and 3.3 V. What are the two thresholds?</summary>
 
 V<sub>+</sub> = (V<sub>ref</sub> R<sub>f</sub> + V<sub>out</sub> R<sub>1</sub>) / (R<sub>1</sub> + R<sub>f</sub>). Output high: (1.65 × 47 + 3.3 × 10) / 57 = 1.939 V. Output low: (1.65 × 47) / 57 = 1.361 V. The hysteresis is 0.579 V (= 3.3 × 10 / 57).
 </details>
