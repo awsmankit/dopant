@@ -89,7 +89,7 @@ The low-pass gain is 1 / √(1 + (f / f<sub>c</sub>)²). At f<sub>c</sub> it is 
 
 ## Inductors resist change
 
-An **inductor** is a coil of wire. Current through it builds a magnetic field, and a changing field pushes back. Its rule is the capacitor's with voltage and current swapped: **V = L × (how fast I changes)**. L, the **inductance**, is in henries (H). So its current cannot jump: it rises toward V / R with the time constant **τ = L / R**.
+An **inductor** is a coil of wire. Current through it builds a magnetic field (the push and pull a magnet has), and a changing field pushes back. Its rule is the capacitor's with voltage and current swapped: **V = L × (how fast I changes)**. L, the **inductance**, is in henries (H). So its current cannot jump: it rises toward V / R with the time constant **τ = L / R**.
 
 ```figure
 id: rl-current-step
@@ -116,7 +116,7 @@ A 10 µH inductor whose current rises 1 A in 10 µs has 10 × 10<sup>−6</sup> 
 
 ## Real capacitors are not ideal
 
-A real capacitor also has a little resistance, the **ESR** (equivalent series resistance), and a little inductance, the **ESL** (equivalent series inductance), from its leads and plates. Above its **self-resonant frequency** the ESL wins and the part acts as an inductor, so a bigger capacitor does not help there. Common X7R ceramics also lose capacitance with a steady (DC) voltage across them.
+A real capacitor also has a little resistance, the **ESR** (equivalent series resistance), and a little inductance, the **ESL** (equivalent series inductance), from its leads and plates. Above its **self-resonant frequency**, where the C and the ESL cancel, the ESL wins and the part acts as an inductor, so a bigger capacitor does not help there. Common X7R ceramics also lose capacitance with a steady (DC) voltage across them.
 
 ```figure
 id: real-capacitor-model
@@ -150,11 +150,11 @@ teaches: Every real capacitor becomes inductive above its self-resonant frequenc
 ## Common mistakes
 
 - **Trusting the label.** X7R ceramics lose capacitance with DC voltage, temperature and age. Use C0G, a stable ceramic type, where the value matters.
-- **Reversing or over-volting a polarised capacitor.** Electrolytic and tantalum parts have a + and a − lead. Derate tantalum to about half its rating.
+- **Reversing or over-volting a polarised capacitor.** Electrolytic and tantalum parts have a + and a − lead. Run tantalum at no more than about half its rated voltage.
 - **Forgetting ESL.** Above self-resonance, a capacitor is an inductor.
 - **Forgetting the load** on an RC filter. It moves the cut-off and the gain.
 - **Cutting an inductor's current suddenly.** Its voltage spikes; give the current a path.
-- **Ignoring the saturation current.** Past it, an inductor's inductance collapses.
+- **Overloading an inductor.** Above a current called its saturation current, its inductance collapses.
 
 ## Check yourself
 

@@ -7,14 +7,19 @@ export const figures = {
     title: 'Limits, conditions and promises',
     load: () => import('./SpecGrades.jsx'),
   },
-  'hfe-conditions': {
+  'led-conditions': {
     chapter: 'reading-datasheets',
-    title: 'The same gain, at five different currents',
-    load: () => import('./HfeConditions.jsx'),
+    title: 'Every number comes with its conditions',
+    load: () => import('./LedConditions.jsx'),
   },
-  'speed-grade-graph': {
+  'led-derating-graph': {
     chapter: 'reading-datasheets',
-    title: 'Reading a limit off the speed-grade graph',
-    load: () => import('./SpeedGrade.jsx'),
+    title: "Reading a limit off the LED's derating graph",
+    load: () => import('./LedDerating.jsx'),
+  },
+  'led-heat': {
+    chapter: 'reading-datasheets',
+    title: "How hot does the LED's chip get?",
+    load: () => import('./LedHeat.jsx'),
   },
 };

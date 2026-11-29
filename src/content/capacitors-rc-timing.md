@@ -134,7 +134,7 @@ The small difference is the time-stepping error, and it shrinks with dt. An RC l
 
 ## Debouncing a button
 
-A push-button's metal contacts **bounce**: they open and close several times in the first few milliseconds. A chip reading the button would count many presses. An RC on the input changes too slowly to follow the bounces. A **Schmitt-trigger** input then switches low only below 1.5 V and back high only above 3.0 V, so it sees one press and one release.
+A push-button's metal contacts **bounce**: they open and close several times in the first few milliseconds. A chip reading the button would count many presses. An RC on the input changes too slowly to follow the bounces. A chip input reads a voltage as **high** (near the supply) or **low** (near 0 V). A **Schmitt-trigger** input switches to low only below 1.5 V and back to high only above 3.0 V, so it sees one press and one release.
 
 ```figure
 id: debounce-waveform
@@ -164,7 +164,7 @@ This handles Ganssle's 6.2 ms maximum but not his conservative 20 ms, nor the ou
 - **Expecting it to arrive in one τ.** One time constant is 63.2 % of the way; allow about 5 τ, and more if you need high accuracy.
 - **Dropping the prefixes.** Ohms × farads gives seconds; kilohms × microfarads gives milliseconds.
 - **Too small a debounce capacitor.** The voltage then follows the bounces, and extra presses get through.
-- **A slow RC voltage into an ordinary logic input.** It can flicker while crossing; use a Schmitt-trigger input.
+- **A slow RC voltage into an ordinary chip input.** With one switching level, its reading can flicker between high and low while the voltage crosses; use a Schmitt-trigger input.
 
 ## Check yourself
 

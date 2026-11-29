@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ALL_CHAPTERS, PARTS } from './course/curriculum.js';
 
-// Site header: a top bar on every page (brand, Home, Parts menu, Course map, progress, Continue) and,
+// Site header: a top bar on every page (brand, Home, Roadmap, Parts menu, Glossary, My progress, Continue) and,
 // inside a chapter, a second strip with where you are and previous/next chapter buttons.
 // On narrow screens the top bar's links fold into a Menu button.
 
@@ -60,7 +60,7 @@ function PartsMenu({ currentPartId, isAvailable, onNavigate }) {
 // Chapters that exist or are being written; planned ones are not counted in progress.
 const COUNTED = ALL_CHAPTERS.filter((c) => !c.planned);
 
-export default function SiteHeader({ route, entry, completion, isAvailable, onOpenMap }) {
+export default function SiteHeader({ route, entry, completion, isAvailable }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const done = COUNTED.filter((c) => completion[c.id]).length;
   const next = ALL_CHAPTERS.find((c) => isAvailable(c.id) && !completion[c.id]) ?? ALL_CHAPTERS[0];
@@ -84,17 +84,6 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
       <a className="hdr-link" href="#/progress" aria-current={route.type === 'progress' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
         My progress
       </a>
-      <button
-        type="button"
-        className="hdr-link"
-        aria-haspopup="dialog"
-        onClick={() => {
-          setMenuOpen(false);
-          onOpenMap();
-        }}
-      >
-        Course map
-      </button>
     </>
   );
 

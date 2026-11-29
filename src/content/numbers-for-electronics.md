@@ -33,7 +33,7 @@ Electronics numbers span huge ranges, from millionths of an amp to millions of o
 
 ## Prefixes: a ladder of thousands
 
-A **prefix** is a letter in front of a unit that multiplies it. Each rung of the ladder is 1,000 times the one below: k (kilo) means × 1,000, m (milli) means ÷ 1,000, and µ (the Greek letter mu, for micro) means ÷ 1,000,000. The small raised number counts zeros: 10<sup>3</sup> = 1,000 and 10<sup>−3</sup> = 0.001. Datasheets often write 4.7 kΩ as 4.7 × 10<sup>3</sup> Ω, called **scientific notation**.
+A **prefix** is a letter in front of a unit that multiplies it. Each rung of the ladder is 1,000 times the one below: k (kilo) means × 1,000, m (milli) means ÷ 1,000, and µ (the Greek letter mu, for micro) means ÷ 1,000,000. The small raised number counts zeros: 10<sup>3</sup> = 1,000 and 10<sup>−3</sup> = 0.001. Datasheets often write 4.7 kΩ as 4.7 × 10<sup>3</sup> Ω, called **scientific notation**. The drawing adds M (mega, × 1,000,000) and G (giga) above, and n (nano) and p (pico) below.
 
 ```figure
 id: prefix-ladder
@@ -185,7 +185,7 @@ Treating 5 τ as "settled" is a common rule of thumb, not a law: 0.7 % is still 
 
 ## Decibels: ratios you can add
 
-A **decibel** (dB) writes a ratio as a number you add instead of multiply. For voltages, × 10 is 20 dB and × 2 is about 6 dB, so 26 dB is × 20. A drop of 3 dB leaves about 70.7 % of the voltage, which is half the power. Drag the needle and watch both ratios.
+A **decibel** (dB) writes a ratio as a number you add instead of multiply. For voltages, × 10 is 20 dB and × 2 is about 6 dB, so 26 dB is × 20. A drop of 3 dB leaves about 70.7 % of the voltage, which is half the power: power goes with the voltage squared, and 0.707 × 0.707 = 0.5. Drag the needle and watch both ratios.
 
 ```figure
 id: db-dial
@@ -226,7 +226,7 @@ A decibel value is always relative to something. On a datasheet, look for what t
 - **Mixing up m and M.** Milli is a thousandth, mega a million.
 - **Expecting straight lines.** Twice the current is four times the heat.
 - **Reading a log axis as linear.** Halfway between 1 kΩ and 100 kΩ is 10 kΩ, not 50 kΩ.
-- **Using 10 × log for voltages.** Voltage ratios use 20; power ratios use 10.
+- **Treating voltage and power decibels alike.** 20 dB is ten times the voltage but a hundred times the power.
 - **Expecting the gap to close.** After 5 τ, 0.7 % is still left.
 
 ## Check yourself

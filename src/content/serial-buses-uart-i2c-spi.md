@@ -24,7 +24,7 @@ sources:
 
 ## Why this matters
 
-Every board you bring up has a console, sensors and a boot flash, talking over UART, I²C and SPI. On AI boards these buses read temperatures, configure regulators and clocks, and give you a console. Reading their wires is a bring-up skill.
+Every board you bring up has a console (a text link to a computer), sensors and a boot flash (the memory chip holding its program), talking over UART, I²C and SPI. On AI boards these buses read temperatures, configure regulators and clocks, and give you a console. Reading their wires is a bring-up skill.
 
 ## What you will be able to do
 
@@ -68,7 +68,7 @@ The speed row is a typical range, not a limit of the protocol; each device's dat
 
 ## A UART frame
 
-No clock wire: the line idles high, and a frame is a low start bit, eight data bits least significant first, and a high stop bit. At 9600 baud a bit lasts 1 / 9600 = 104.2 µs.
+No clock wire: the line idles high, and a frame is a low start bit, eight data bits least significant first, and a high stop bit. At 9600 baud a bit lasts 1 / 9600 = 104.2 µs. Text travels as ASCII codes, one byte per character: 'K' is 0x4B.
 
 ```figure
 id: uart-frame-timing
@@ -310,26 +310,26 @@ void loop() {}
 
 ## Common mistakes
 
-- **TX wired to TX.** TX goes to RX, and the grounds are joined.
+- **TX wired to TX.** TX (transmit) goes to RX (receive), and the grounds are joined.
 - **Mismatched baud rate.** The terminal prints garbage.
-- **No I²C pull-ups, or too many.** Internal ones are too weak; every breakout's set in parallel is too strong.
-- **The 8-bit address.** 0x90 is the write byte; libraries want 0x48.
-- **Wrong SPI mode, or CS floating.** Check CPOL and CPHA; drive CS high first.
+- **No I²C pull-ups, or too many.** The microcontroller's internal ones are too weak; every small sensor board adding its own set in parallel is too strong.
+- **The 8-bit address.** 0x90 is address 0x48 shifted left with the write bit added; libraries want 0x48.
+- **Wrong SPI mode, or CS floating.** Match the clock's idle level and sample edge to the datasheet; drive CS high first.
 - **Guessing.** Capture the wires and decode them first.
 
 ## Check yourself
 
-<details><summary>1. A UART is set to 19 200 baud, 8E1 (8 data bits, even parity, 1 stop bit). How long is one frame, and what is the maximum number of data bytes per second?</summary>
+<details><summary>1. A UART is set to 19 200 baud, 8E1 (8 data bits, one even-parity bit for error checking, 1 stop bit). How long is one frame, and what is the maximum number of data bytes per second?</summary>
 
 The frame is 1 start + 8 data + 1 parity + 1 stop = 11 bits. One bit lasts 1 / 19 200 = 52.1 µs, so a frame lasts 11 × 52.1 = 573 µs. The maximum is 19 200 / 11 = 1745 bytes per second, which is less than the 1920 of an 8N1 link at the same baud, because of the parity bit.
 </details>
 
-<details><summary>2. You wire a 16 MHz Uno to a PC through a USB-serial adapter running exactly 115 200 baud. The Uno uses normal speed mode. What baud rate does the Uno actually produce and is the link inside the datasheet's error limits?</summary>
+<details><summary>Challenge (uses More detail): 2. You wire a 16 MHz Uno to a PC through a USB-serial adapter running exactly 115 200 baud. The Uno uses normal speed mode. What baud rate does the Uno actually produce and is the link inside the datasheet's error limits?</summary>
 
 UBRR = round(16 MHz / (16 × 115 200)) − 1 = round(8.68) − 1 = 8, giving 16 MHz / (16 × 9) = 111 111 baud, an error of −3.55 %. The recommended receiver error for 8 data bits is ±2 %, and the maximum total error about ±4.5 %. The Uno's −3.55 % is outside the recommended receiver error and uses most of the total budget, leaving about 1 % for the other end. It may work, but it has little margin, and errors appear with long frames or a slightly off partner. Double-speed mode (UBRR = 16) gives 117 647 baud, +2.12 %, which is better.
 </details>
 
-<details><summary>3. An I²C bus at 3.3 V with 150 pF of total capacitance must run in Fast-mode. What is the allowed range of pull-up resistance?</summary>
+<details><summary>Challenge (uses More detail): 3. An I²C bus at 3.3 V with 150 pF of total capacitance must run in Fast-mode. What is the allowed range of pull-up resistance?</summary>
 
 R<sub>p(max)</sub> = 300 ns / (0.8473 × 150 pF) = 2.36 kΩ. R<sub>p(min)</sub> = (3.3 − 0.4) V / 3 mA = 967 Ω. So any value from about 970 Ω to 2.36 kΩ works, and 1.5 kΩ to 2.2 kΩ sits comfortably inside it. A 4.7 kΩ pull-up would have a rise time of 0.8473 × 4.7 kΩ × 150 pF = 597 ns, twice the 300 ns limit.
 </details>
@@ -339,12 +339,12 @@ R<sub>p(max)</sub> = 300 ns / (0.8473 × 150 pF) = 2.36 kΩ. R<sub>p(min)</sub> 
 NACK on the address means no device acknowledged 0x90 (address 0x48 write). Check first the wiring and power: SDA and SCL swapped, the sensor unpowered, a missing ground. Second, the address: the decoder reports 0x90 as an 8-bit write address, so the sensor must be at 7-bit address 0x48, but its ADD0 pin might be strapped to V+ or SDA, which would give 0x49 (0x92 write) or 0x4A. Third, the bus electricals: no pull-ups (with SDA stuck high, every byte reads as NACK) or pull-ups too weak for the speed. Use a scan of all 112 usable addresses to find where the device actually answers.
 </details>
 
-<details><summary>5. A device's datasheet says "data is latched on the falling edge of SCLK and the clock idles high". Which SPI mode is that?</summary>
+<details><summary>Challenge (uses More detail): 5. A device's datasheet says "data is latched on the falling edge of SCLK and the clock idles high". Which SPI mode is that?</summary>
 
 SCLK idling high means CPOL = 1. Sampling on the falling edge: with CPOL = 1 the first (leading) edge is falling, so sampling on the leading edge means CPHA = 0. That is mode 2 in Table 19-2 (leading edge: sample, falling). The other combination, CPOL = 1 and CPHA = 1, samples on the rising trailing edge and is mode 3.
 </details>
 
-<details><summary>6. Why can I²C devices from different manufacturers, with different internal logic and sometimes different supply voltages, share one pair of wires, while a push-pull bus could not?</summary>
+<details><summary>6. Why can I²C devices from different manufacturers, with different internal logic and sometimes different supply voltages, share one pair of wires, while a bus whose chips each drive the line both high and low (push-pull) could not?</summary>
 
 Every device only pulls the line low or releases it, and the pull-up resistor makes the high level. No two devices ever drive opposite levels, so nothing fights and no output stage is damaged. The result is a wired-AND that all devices can read. The same property is the basis for acknowledgement (the receiver pulls SDA low on the ninth clock), clock stretching (a target holds SCL low) and multi-controller arbitration. The cost is a slower rising edge: the RC time of the pull-up and the bus capacitance limits the speed.
 </details>

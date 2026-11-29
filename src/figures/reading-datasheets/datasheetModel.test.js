@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GRADE_ROWS, HFE_ROWS, maxFreq, minVcc, rowsThatMeet, snap, speedVerdict, zoneAt } from './datasheetModel.js';
+import { COND_ROWS, GRADE_ROWS, LED, ledJunction, ledMaxCurrent, ledMaxTemp, snap, zoneAt } from './datasheetModel.js';
 
 const row = (id) => GRADE_ROWS.find((r) => r.id === id);
 
@@ -44,25 +44,34 @@ test('zones tile each ruler without gaps, and snapping stays in range', () => {
   assert.equal(snap(row('vcc'), 3.333), 3.3);
 });
 
-test('2N3904 gain: 100 to 300 holds only at 10 mA', () => {
-  assert.deepEqual(HFE_ROWS.map((r) => r.min), [40, 70, 100, 60, 30]);
-  assert.deepEqual(rowsThatMeet(100).map((r) => r.ic), [10]);
-  assert.deepEqual(rowsThatMeet(30).map((r) => r.ic), [0.1, 1, 10, 50, 100]);
-  assert.equal(rowsThatMeet(101).length, 0);
+test('TLHR5400 derating (Vishay 83012 Fig. 1): 30 mA to 65 °C, then a straight line to 0 at 100 °C', () => {
+  assert.equal(ledMaxCurrent(25), 30);
+  assert.equal(ledMaxCurrent(65), 30);
+  assert.equal(ledMaxCurrent(100), 0);
+  assert.equal(ledMaxCurrent(120), 0);
+  // the chapter's worked reads
+  assert.equal(Math.round(ledMaxCurrent(80) * 10) / 10, 17.1); // 30 × 20 / 35
+  assert.equal(Math.round(ledMaxCurrent(85) * 10) / 10, 12.9); // 30 × 15 / 35
+  assert.equal(Math.round(ledMaxTemp(20) * 10) / 10, 76.7); // 100 − 35 × 20 / 30
+  assert.equal(ledMaxTemp(30), 65);
+  assert.equal(ledMaxTemp(31), null);
 });
 
-test('ATmega328P speed grade, the chapter worked numbers', () => {
-  assert.equal(maxFreq(1.8), 4);
-  assert.equal(maxFreq(2.7), 10);
-  assert.equal(maxFreq(4.5), 20);
-  assert.equal(maxFreq(5.5), 20);
-  assert.ok(Math.abs(maxFreq(3.3) - 13.33) < 0.01); // about 13.3 MHz at 3.3 V
-  assert.ok(Math.abs(minVcc(16) - 3.78) < 1e-9); // 2.7 + (16 - 10) / 10 × 1.8
-  assert.equal(minVcc(2), 1.8);
-  assert.equal(minVcc(21), Infinity);
-  assert.equal(maxFreq(6), 0);
-  assert.deepEqual(speedVerdict(5, 16), { ok: true, why: null });
-  assert.deepEqual(speedVerdict(3.3, 16), { ok: false, why: 'clock' });
-  assert.deepEqual(speedVerdict(3.3, 8), { ok: true, why: null });
-  assert.equal(speedVerdict(1.5, 1).why, 'supply');
+test('TLHR5400 heat: the 100 mW limit at 65 °C lands exactly on the 100 °C junction limit', () => {
+  assert.equal(ledJunction(LED.tFlat, LED.pMax), LED.tjMax); // 65 + 350 × 0.1
+  assert.equal(ledJunction(25, 40), 39); // 2 V × 20 mA = 40 mW: 14 °C above the air
+  assert.equal(ledJunction(25, 60), 46); // 3 V × 20 mA, worst case
+  // the derating line's slope is the same heat limit expressed as current: 30 mA over 35 °C
+  assert.ok(Math.abs((LED.tjMax - LED.tFlat) - (LED.rthJA * LED.pMax) / 1000) < 1e-9);
+});
+
+test('conditions rows: a printed number applies only at its own conditions', () => {
+  const row = (id) => COND_ROWS.find((r) => r.id === id);
+  assert.equal(row('if').check(20, 50).tone, 'ok');
+  assert.equal(row('if').check(35, 25).tone, 'bad');
+  assert.equal(row('if').check(20, 80).tone, 'warn');
+  assert.equal(row('vf').check(20, 25).tone, 'ok');
+  assert.equal(row('vf').check(10, 25).tone, 'warn');
+  assert.equal(row('iv').check(10, 25).tone, 'ok');
+  assert.equal(row('iv').check(10, 50).tone, 'warn');
 });

@@ -26,7 +26,7 @@ sources:
 
 ## Why this matters
 
-A microcontroller is where your code first moves a real voltage: a program writes a register bit, and a pin switches. An AI accelerator is driven the same way, by a driver writing to memory-mapped registers. And with 2 KB of memory, every byte counts.
+A microcontroller is where your code first moves a real voltage: a program writes a register bit, and a pin switches. An AI accelerator is driven the same way: its driver, the code that controls it, writes to registers that sit at memory addresses. And with 2 KB of memory, every byte counts.
 
 ## What you will be able to do
 
@@ -104,7 +104,7 @@ An MCU is hardware you program, an FPGA hardware you configure, an ASIC hardware
 
 ## Every pin has three names
 
-Pin 13 on the board is **PB5** in the datasheet (port B, bit 5) and pin 19 on the chip package. Each port has three registers: **DDR** sets direction, **PORT** sets the output level, **PIN** reads the pin.
+Pin 13 on the board is **PB5** in the datasheet (port B, bit 5) and pin 19 on the chip package. Each port has three registers: **DDR** sets direction, **PORT** sets the output level (on an input, a 1 turns on the pull-up), **PIN** reads the pin.
 
 ```figure
 id: atmega328p-pinout-uno-map
@@ -146,7 +146,7 @@ The Arduino functions are slower, because they look up tables and check whether 
 
 ## A pin can only give so much current
 
-A HIGH output connects the pin to 5 V through a small transistor. An LED has no current limit of its own, so it always needs a series resistor. Aim for 20 mA or less per pin.
+A HIGH output connects the pin to 5 V through a small transistor. An LED has no current limit of its own, so it always needs a series resistor. Aim for 20 mA or less per pin. The datasheet also caps the total for groups of pins, as low as 100 mA, so watch the sum.
 
 ```figure
 id: led-pin-current
@@ -297,14 +297,14 @@ In `wiring.c`, `delay()` is a loop that watches `micros()`. The time comes from 
 
 ## Common mistakes
 
-- **Designing for 40 mA.** It is the absolute maximum. Use 20 mA or less per pin, and watch the total.
-- **No series resistor on an LED.** Nothing else limits the current.
+- **Designing for 40 mA.** That is the absolute maximum; use 20 mA or less per pin.
+- **No series resistor on an LED.** Nothing else limits current.
 - **A floating input.** Use `INPUT_PULLUP` or an external resistor.
-- **`delay()` in code that must react.** Check `millis()` instead, as `millis() - last >= interval`.
-- **Long ISRs, or a shared variable without `volatile`.** Set a flag; work in `loop()`.
-- **Wiring pins 0 and 1.** They carry uploads from the USB chip.
-- **Changing timer 0.** It keeps `millis()` and `delay()`.
-- **Treating `analogWrite` as a steady voltage.** It is **PWM** (pulse-width modulation): a fast on-off square wave whose on-share sets the average.
+- **`delay()` in code that must react.** Check `millis()` on every pass instead.
+- **Slow work in an interrupt** (a short function the hardware runs at once, pausing the program). Just set a `volatile` flag (one that can change at any moment) and work in `loop()`.
+- **Wiring pins 0 and 1.** They carry USB uploads.
+- **Changing timer 0.** This hardware counter keeps time for `millis()` and `delay()`.
+- **Treating `analogWrite` as a steady voltage.** It is **PWM** (pulse-width modulation): a fast on-off wave whose on-share sets the average.
 
 ## Check yourself
 
@@ -318,7 +318,7 @@ R = (5 − 2.2) / 0.010 = 280 Ω. The E12 values near it are 270 Ω and 330 Ω. 
 Not necessarily. 12 × 10 mA = 120 mA. The datasheet limits the sum within groups of pins (for example 100 mA of sink current across a group, 150 mA of source current across a group), and 120 mA is over 100 mA if all LEDs are driven from one sink group. Even where it is inside a limit, it is high for a design margin. Per-pin limits do not guarantee the total is safe. Spread the LEDs across groups, use a driver chip, or reduce the current per LED.
 </details>
 
-<details><summary>3. At what rate does the PWM on Arduino pin 9 run, and why is it half of what a simple 16 MHz / (64 × 256) calculation gives?</summary>
+<details><summary>Challenge (uses More detail): 3. At what rate does the PWM on Arduino pin 9 run, and why is it half of what a simple 16 MHz / (64 × 256) calculation gives?</summary>
 
 Pin 9 is on timer 1, which the Arduino core sets to phase-correct PWM. In this mode the counter counts up from 0 to 255 and then down to 0, a total of 510 steps per period, so f = 16 MHz / (64 × 510) = 490.2 Hz. Fast PWM (timer 0, pins 5 and 6) counts up only, 256 steps per period, giving 976.6 Hz. The ratio is 510 / 256 = 1.99, close to 2.
 </details>
@@ -333,7 +333,7 @@ First, the whole program is frozen for 100 ms on every pass, so the LED and anyt
 DDRB bit 5 = 1 makes PB5 (pin 13) an output, and PORTB bit 5 = 1 drives it HIGH (5 V), lighting the built-in LED. If DDRB bit 5 stays 0, the pin is an input and a 1 in PORTB turns on the internal pull-up of 20 kΩ to 50 kΩ. The pin sits at about 5 V but can supply at most about 0.25 mA, so an LED on it would glow faintly if at all.
 </details>
 
-<details><summary>6. millis() reads 4 294 967 000 and 500 ms later wraps past zero. Show that `millis() - last >= 500` still works.</summary>
+<details><summary>Challenge (uses More detail): 6. millis() reads 4 294 967 000 and 500 ms later wraps past zero. Show that `millis() - last >= 500` still works.</summary>
 
 The wrap point is 2<sup>32</sup> = 4 294 967 296. If last = 4 294 967 000 and millis() has wrapped to 204 (500 ms later: 4 294 967 000 + 500 = 4 294 967 500, minus 4 294 967 296 = 204), then 204 − 4 294 967 000 computed in 32-bit unsigned arithmetic is 204 − 4 294 967 000 + 4 294 967 296 = 500. The unsigned subtraction wraps the same way as the counter, so the difference is the correct elapsed time.
 </details>

@@ -11,10 +11,13 @@ needs:
   - percent and tolerance | numbers-for-electronics
   - frequency and MHz | waves-and-frequency
   - power = volts × amps, and it becomes heat | voltage-current-resistance
+  - an LED needs a resistor to set its current | voltage-current-resistance
+  - ceramic X7R capacitors lose value under DC voltage | capacitors-inductors-rc
 reviewed: 2026-11-29
 sources:
   - Understanding and Interpreting Standard-Logic Data Sheets (Texas Instruments application report SZZA036C, 2016) | https://www.ti.com/lit/an/szza036c/szza036c.pdf
   - Semiconductor and IC Package Thermal Metrics (Texas Instruments application report SPRA953D, 2024) | https://www.ti.com/lit/an/spra953d/spra953d.pdf
+  - TLHR540x, TLHY540x High Efficiency LED, 5 mm (Vishay, document 83012, Rev 2.7, 2024) | https://www.vishay.com/docs/83012/tlhr540x_tlhy540x.pdf
   - 2N3903, 2N3904 General Purpose Transistors data sheet, Rev 9 (onsemi, 2021) | https://www.onsemi.com/pdf/datasheet/2n3903-d.pdf
   - 1N4148 Small Signal Fast Switching Diodes, Rev 1.6 (Vishay, 2024) | https://www.vishay.com/docs/81857/1n4148.pdf
   - 1N4001 to 1N4007 1.0A Rectifier data sheet DS28002 (Diodes Incorporated, 2024) | https://www.diodes.com/assets/Datasheets/ds28002.pdf
@@ -34,7 +37,7 @@ A datasheet is the maker's contract: what the part does, what it must never be a
 
 - Find any number in a datasheet, and tell a limit from a promise from a typical value.
 - Decode colour bands, part numbers and packages, and find pin 1.
-- Check that your supply, clock and temperature keep a part in spec.
+- Read a limit off a graph, and estimate how hot a part gets.
 
 ## Read it in the right order
 
@@ -84,6 +87,8 @@ A small case: a rectifier for a 0.5 A load needing 50 V reverse voltage. The 1N4
 
 Every number is one of four kinds: an **absolute maximum** (never cross it), a **recommended operating condition** (design inside it), a **guaranteed** minimum or maximum, or a **typical** value, which promises nothing.
 
+*Preview:* the rulers use the ATmega328P, the chip on an Arduino Uno, which [the microcontroller chapter](#/chapter/microcontrollers-arduino) teaches. Here you only read its numbers: a supply voltage and two currents, as on any part.
+
 ```figure
 id: spec-grades-ruler
 kind: interactive
@@ -112,53 +117,57 @@ Some parameters have no typical column at all. The 2N3904 table has only minimum
 
 ## A number comes with its conditions
 
-A specification is only true under the conditions printed beside it: current, voltage, temperature and footnotes. The 2N3904's well-known gain of "100 to 300" holds at one current only.
+A specification is only true under the conditions printed beside it. Vishay's TLHR5400 red LED gives its **forward voltage** (the voltage across the lit LED) at 20 mA and its brightness at 10 mA, both at 25 °C. Its 30 mA current limit holds only while the air around it is at most 65 °C.
 
 ```figure
-id: hfe-conditions
+id: led-conditions
 kind: interactive
-what: The 2N3904's guaranteed DC current gain from the onsemi table, one column per test current on a log axis (0.1, 1, 10, 50 and 100 mA, all at VCE = 1.0 V): at least 40, 70, 100 (and at most 300), 60 and 30. A dashed orange line marks the gain the learner's circuit needs and can be dragged up and down; columns whose guaranteed minimum meets it turn green, the rest red. Clicking a column shows its full table row, with TA = 25 °C and the pulse-test footnote.
-teaches: A specified value belongs to its test conditions; the same parameter has different guarantees at different currents, and only the minimum is a promise.
+what: Three rows of the Vishay TLHR5400 red LED datasheet (document 83012), each with its conditions in blue - DC forward current at most 30 mA (absolute maximum, Tamb ≤ 65 °C), forward voltage 2 V typical and 3 V maximum (IF = 20 mA, 25 °C), brightness at least 1.6 and typically 10 mcd (IF = 10 mA, 25 °C) - under the table heading "Tamb = 25 °C unless otherwise specified". Sliders set the learner's LED current (0 to 40 mA) and air temperature (−40 to 100 °C); each row turns green (applies), amber (other conditions) or red (over the limit), and clicking a row explains why.
+teaches: A specified value belongs to its test conditions; when the current or temperature differs, the printed number is no longer a promise.
 ```
 
-<details class="more"><summary>More detail: reading the conditions, and two worked reads</summary>
+<details class="more"><summary>More detail: the LED's full table, conditions on other parts, and a transistor preview</summary>
 
-Always read three things beside a number: the temperature (the table heading often says "TA = 25°C unless otherwise noted"), the supply voltage and load, and any footnote. The 2N3904 table's note 2 says the gain is measured with a pulse test, a pulse width of at most 300 µs and a duty cycle of at most 2 %, so the part does not heat up during the measurement.
+**The TLHR5400 (Vishay, document 83012, Rev 2.7, 2024).** Absolute maximum ratings, at 25 °C unless stated: reverse voltage 6 V; DC forward current 30 mA at T<sub>amb</sub> ≤ 65 °C; surge current 1 A for pulses of at most 10 µs; power 100 mW at T<sub>amb</sub> ≤ 65 °C; junction temperature 100 °C; operating range −40 °C to +100 °C; thermal resistance from junction to air 350 K/W. Characteristics at 25 °C: forward voltage 2 V typical and 3 V maximum at 20 mA; luminous intensity at least 1.6 mcd and typically 10 mcd at 10 mA (mcd, millicandela, measures brightness as the eye sees it); dominant wavelength 612 to 630 nm at 10 mA. Its typical graphs show the LED dimmer when hot (Fig. 8) and its voltage rising with current (Fig. 5).
 
-Temperature can change a number by orders of magnitude. The 1N4148's reverse leakage current is at most 25 nA at 20 V and 25 °C, and at most 50 µA at the same voltage with the junction at 150 °C: a factor of 50 × 10<sup>−6</sup> / 25 × 10<sup>−9</sup> = 2000.
+Always read three things beside a number: the temperature (the table heading often says "T<sub>A</sub> = 25°C unless otherwise noted"), the supply voltage and load, and any footnote.
 
-**The 2N3904 (onsemi, Rev 9, 2021).** An NPN transistor in a TO-92 package, pin 1 emitter, 2 base, 3 collector. Maximum ratings: V<sub>CEO</sub> 40 V, V<sub>CBO</sub> 60 V, V<sub>EBO</sub> 6.0 V, I<sub>C</sub> 200 mA continuous, 625 mW at 25 °C. The gain at 10 mA spans 100 to 300 between parts, so a switch that must turn on is designed with the minimum (100) and must still behave with 300. V<sub>CE(sat)</sub> is at most 0.2 V at I<sub>C</sub> = 10 mA with I<sub>B</sub> = 1 mA: a forced gain of 10, not the 100 to 300 of the other rows.
+**A capacitor's value has conditions too.** Murata's 4.7 µF, 25 V X7R part (GRM31CR71E475KA88) stays within ±15 % from −55 °C to +125 °C with no voltage applied. With a steady DC voltage across it an X7R loses much more: Murata's plotted example, a 0.1 µF, 50 V X7R, falls to roughly half at 50 V (read from a graph).
 
-**The 1N4148 (Vishay, Rev 1.6, 2024).** Absolute maximum: reverse voltage 75 V, repetitive peak reverse 100 V, forward current 300 mA continuous, 150 mA average. Guarantees: forward voltage at most 1 V at 10 mA, reverse current at most 25 nA at 20 V and 25 °C, capacitance at most 4 pF, and a reverse recovery time of 4 ns or 8 ns depending on the test circuit: two rows, two sets of conditions.
+**Temperature can change a number by orders of magnitude.** The 1N4148 diode's reverse leakage current is at most 25 nA at 20 V and 25 °C, and at most 50 µA at the same voltage with the junction at 150 °C: a factor of 50 × 10<sup>−6</sup> / 25 × 10<sup>−9</sup> = 2000.
+
+**Preview: the 2N3904 transistor (onsemi, Rev 9, 2021),** taught in [the transistor chapter](#/chapter/transistors-bjt-mosfet). Its gain (output current ÷ input current) is guaranteed as at least 40, 70, 100 (at most 300), 60 and 30 at 0.1, 1, 10, 50 and 100 mA, all at V<sub>CE</sub> = 1.0 V. The well-known "100 to 300" is the 10 mA row only. Note 2 says the gain is measured with a pulse test (at most 300 µs, duty cycle at most 2 %) so the part does not heat up. Other maximum ratings: V<sub>CEO</sub> 40 V, I<sub>C</sub> 200 mA continuous, 625 mW at 25 °C. V<sub>CE(sat)</sub> is at most 0.2 V at I<sub>C</sub> = 10 mA with I<sub>B</sub> = 1 mA: a forced gain of 10, not the 100 to 300 of the other rows.
+
+**The 1N4148 (Vishay, Rev 1.6, 2024),** taught in [the diode chapter](#/chapter/diodes-leds). Absolute maximum: reverse voltage 75 V, repetitive peak reverse 100 V, forward current 300 mA continuous, 150 mA average. Guarantees: forward voltage at most 1 V at 10 mA, reverse current at most 25 nA at 20 V and 25 °C, capacitance at most 4 pF, and a reverse recovery time of 4 ns or 8 ns depending on the test circuit: two rows, two sets of conditions.
 
 </details>
 
 ## Read a limit off a graph
 
-Some limits come as graphs. Read the axes first, then find your point. The ATmega328P's fastest allowed clock depends on its supply voltage.
+Some limits come as graphs. Read the axes first, then find your point. The LED's Fig. 1 plots its allowed current against air temperature: flat at 30 mA up to 65 °C, then a straight line to 0 mA at 100 °C. At 80 °C you are 20 of those 35 degrees from the end, so the limit is 30 × 20 / 35 ≈ 17 mA.
 
 ```figure
-id: speed-grade-graph
+id: led-derating-graph
 kind: interactive
-what: The ATmega328P maximum-frequency-versus-supply graph redrawn from DS40002061B Figure 29-1: supply 1.5 to 6 V across, clock 0 to 24 MHz up, a green safe area bounded by straight lines through 4 MHz at 1.8 V, 10 MHz at 2.7 V and 20 MHz at 4.5 V, flat to 5.5 V. The learner drags an operating point; dashed guides and two marks read off the fastest clock at that supply and the lowest supply for that clock. Buttons jump to 5 V and 16 MHz, 3.3 V and 16 MHz, and 3.3 V and 8 MHz.
-teaches: How to read and interpolate a specification graph to check that a supply and clock are compatible (16 MHz needs at least 3.78 V; 3.3 V allows about 13.3 MHz).
+what: The Vishay TLHR5400 red LED's maximum DC current against ambient temperature, redrawn from document 83012 Fig. 1: temperature 0 to 100 °C across, current 0 to 40 mA up, a green allowed area under a line that is flat at 30 mA to 65 °C and falls straight to 0 mA at 100 °C. The learner drags an operating point; dashed guides and two marks read off the most current at that temperature and the hottest air for that current. Buttons jump to 20 mA at 25 °C, 20 mA at 80 °C and 10 mA at 85 °C.
+teaches: How to read and interpolate a limit graph to check that a current and temperature are inside a rating (17 mA allowed at 80 °C; 20 mA allowed up to about 77 °C).
 ```
 
-<details class="more"><summary>More detail: log axes, families of curves, and the worked read</summary>
+<details class="more"><summary>More detail: graph habits, and a speed-grade graph (preview)</summary>
 
 Three habits for graphs:
 
 - **Read the axes first.** On a log axis equal spacing means equal ratios. A straight line on log-log axes is a power law.
 - **Read the legend and conditions.** A family of curves has one curve per value of a third variable. The Vishay 1N4148's Figure 1 plots forward voltage against junction temperature, one curve per forward current (0.1, 1, 10 and 100 mA): the voltage depends strongly on current and falls as temperature rises. "0.7 V per silicon diode" is a rule of thumb for a mid-range current, not a datasheet value.
-- **Know what the graph is.** Curves are typical and not guaranteed unless the caption says otherwise, and reading one is accurate to a few percent of the axis at best.
+- **Know what the graph is.** Curves are typical and not guaranteed unless the caption says otherwise, and reading one is accurate to a few percent of the axis at best. The LED's Fig. 1 sits under the heading "Typical characteristics", but its flat part is the 30 mA absolute maximum "at T<sub>amb</sub> ≤ 65 °C" from the ratings table, and it ends at the 100 °C junction limit. The line in between is a straight-line interpolation: 30 × (100 − T) / 35 mA, so 12.9 mA at 85 °C, and 20 mA is allowed up to 100 − 35 × 20 / 30 ≈ 76.7 °C.
 
-**The ATmega328P (Microchip DS40002061B, 2020).** It runs to hundreds of pages, so you do not read it from the front. Before powering a board: pinout and package (Sections 1 and 39), absolute maximums (29.1), the VCC operating range and the speed grade graph (Figure 29-1), which the text says is linear between 1.8 V and 2.7 V and between 2.7 V and 4.5 V. A 16 MHz clock needs at least 2.7 + (16 − 10) / 10 × 1.8 = 3.78 V, and 3.3 V allows about 10 + (0.6 / 1.8) × 10 = 13.3 MHz, so a 3.3 V board must use a lower clock, for example 8 MHz.
+**Preview: the ATmega328P speed grade (Microchip DS40002061B, 2020),** for [the microcontroller chapter](#/chapter/microcontrollers-arduino). Its fastest allowed clock depends on its supply (Figure 29-1), linear between 1.8 V (4 MHz) and 2.7 V (10 MHz) and between 2.7 V and 4.5 V (20 MHz), flat to 5.5 V. A 16 MHz clock needs at least 2.7 + (16 − 10) / 10 × 1.8 = 3.78 V, and 3.3 V allows about 10 + (0.6 / 1.8) × 10 = 13.3 MHz, so a 3.3 V board must use a lower clock, for example 8 MHz. Before powering such a board, read the pinout and package (Sections 1 and 39), the absolute maximums (29.1), the VCC range and this graph.
 
 </details>
 
 ## Decode what is printed on the part
 
-Small parts carry codes, not words. Colour bands give a resistor's value, and a part number is a row of fields, each decoded from the maker's own table.
+Small parts carry codes, not words. Colour bands give a resistor's value: digits, then a multiplier, then the tolerance.
 
 ```figure
 id: resistor-colour-code
@@ -166,6 +175,10 @@ kind: interactive
 what: A through-hole resistor with clickable bands and the IEC 60062 colour table beside it. The learner picks a colour for each band and reads the decode (digits, multiplier, tolerance), with worked examples such as violet-green-yellow-gold = 75 × 10^4 = 750 kΩ ±5 %, brown-black-orange-gold = 10 kΩ ±5 % and the five-band red-yellow-white-orange-brown = 249 kΩ ±1 %. A "Turn it round" button reads the same resistor from the wrong end.
 teaches: How to read bands from the end nearest the first band, which band is the multiplier, which is the tolerance, and why reading from the wrong end gives a wrong value.
 ```
+
+Tiny parts print digits instead: the significant figures, then the number of zeros. `103` is 10 and three zeros, 10 000 Ω = 10 kΩ. A capacitor counts in picofarads, so `104` is 100 000 pF = 100 nF.
+
+A part number is a row of fields, each decoded from the maker's own table. Start with the Murata capacitor; the 2N3904 and ATmega328P are previews of later chapters.
 
 ```figure
 id: part-number-decode
@@ -224,6 +237,8 @@ The Murata `GRM31CR71E475KA88`, field by field from its reference sheet:
 
 ## Find pin 1
 
+A **package** is the body a part is sealed in. Through-hole leads go through holes in the board; surface-mount parts sit on pads. **Pitch** is the spacing between pins, and a thermal pad is a metal pad underneath that carries heat away.
+
 Every package marks pin 1 with a notch, dot, band or corner mark. From above, pins count counter-clockwise from it. Rotate a chip and supply and ground land on the wrong pins.
 
 ```figure
@@ -253,7 +268,16 @@ The **land pattern** (footprint) is the copper pad pattern on the board that mat
 
 ## Will it overheat?
 
-Heat flows like current through a resistor: the junction sits R<sub>θJA</sub> × P above the air. For a 2N3904 that is 200 °C/W, so 0.3 W at 25 °C gives 85 °C, against a 150 °C limit.
+Heat flows like current through a resistor. An LED's chip, its **junction**, sits R<sub>thJA</sub> × P above the air. P is the power turned to heat (V × I), and R<sub>thJA</sub>, the **thermal resistance** from junction to air, is in °C per watt. The TLHR5400 lists 350 °C/W and a 100 °C junction limit. At 2 V and 20 mA, P = 40 mW, so the chip sits 0.04 × 350 = 14 °C above the air.
+
+```figure
+id: led-heat
+kind: interactive
+what: A heat path drawn like a circuit - the LED chip (junction) at the top, a resistor labelled RthJA 350 °C/W, the air at the bottom, and an arrow carrying the heat P in mW - beside a thermometer scale from 0 to 120 °C with the air temperature, the junction temperature, the rise between them and a red 100 °C limit line. Sliders set the LED current (0 to 40 mA) and the air temperature (0 to 100 °C), and a switch picks the typical 2 V or maximum 3 V forward voltage. Read-outs give P = V × I, the rise and the junction temperature. Numbers from the Vishay TLHR5400 datasheet.
+teaches: Thermal resistance as a resistor in a heat path (temperature like voltage, power like current), and the estimate T junction = T air + RthJA × P against a limit.
+```
+
+This explains the graph: at 65 °C air, the rated 100 mW lifts the chip 0.1 × 350 = 35 °C, exactly to its 100 °C limit. Bigger parts add a step, junction to case to air, so a heat sink on the case helps. *Preview:* the next drawing shows this for the 2N3904 transistor of [the transistor chapter](#/chapter/transistors-bjt-mosfet); read only its heat numbers.
 
 ```figure
 id: thermal-chain
@@ -264,11 +288,13 @@ teaches: Thermal resistance as a resistor chain (temperature as voltage, power a
 
 <details class="more"><summary>More detail: thermal resistance, derating, and ESD ratings</summary>
 
-**Junction temperature** T<sub>J</sub> is the temperature of the silicon. The 2N3904 lists 150 °C as the top of its junction range, and the 1N4148 lists 175 °C. **Thermal resistance** is the temperature rise per watt along a heat path, in °C/W (or K/W): R<sub>θJA</sub> from die to surrounding air, R<sub>θJC</sub> from die to package surface, used with a heat sink. The 2N3904 lists R<sub>θJA</sub> = 200 °C/W and R<sub>θJC</sub> = 83.3 °C/W, and
+**Junction temperature** T<sub>J</sub> is the temperature of the chip inside the part. The TLHR5400 LED lists 100 °C, the 2N3904 150 °C and the 1N4148 175 °C. **Thermal resistance** is the temperature rise per watt along a heat path, in °C/W (or K/W, the same size of step): R<sub>θJA</sub> (Vishay writes R<sub>thJA</sub>) from die to surrounding air, R<sub>θJC</sub> from die to package surface, used with a heat sink. Then
 
 T<sub>J</sub> = T<sub>A</sub> + R<sub>θJA</sub> × P.
 
-At T<sub>A</sub> = 25 °C the 150 °C limit allows (150 − 25) / 200 = 0.625 W, the 625 mW the datasheet lists. **Derating** lowers the allowed power as the air warms: 5.0 mW/°C above 25 °C (1/200, the reciprocal of R<sub>θJA</sub>). At 70 °C that is 625 − 5 × 45 = 400 mW, and at 85 °C, 625 − 5 × 60 = 325 mW.
+For the LED with its worst-case 3 V at 20 mA, P = 60 mW and the chip sits 21 °C above the air. The LED's two 65 °C limits agree with this sum: 65 + 350 × 0.1 = 100 °C. Above 65 °C the allowed power falls 1/350 W, about 2.9 mW, per degree, which is the straight line of Fig. 1.
+
+**The 2N3904 (preview).** It lists R<sub>θJA</sub> = 200 °C/W and R<sub>θJC</sub> = 83.3 °C/W. At T<sub>A</sub> = 25 °C the 150 °C limit allows (150 − 25) / 200 = 0.625 W, the 625 mW the datasheet lists. **Derating** lowers the allowed power as the air warms: 5.0 mW/°C above 25 °C (1/200). At 70 °C that is 625 − 5 × 45 = 400 mW, and at 85 °C, 625 − 5 × 60 = 325 mW.
 
 Texas Instruments warns that R<sub>θJA</sub> is measured on a standardised test board, and calls using it to predict junction temperature in a real system "a misapplication" that can give "extremely erroneous values", because the real board is a different heat sink. Unless its test conditions are reported, the number "should be considered suspect". Use it to compare packages and for a first estimate, and measure or model the real board when the margin is small.
 
@@ -278,18 +304,18 @@ Texas Instruments warns that R<sub>θJA</sub> is measured on a standardised test
 
 ## Common mistakes
 
-- **Designing to the absolute maximum.** 40 mA per pin is a damage limit, not a drive current.
+- **Designing to the absolute maximum.** The LED's 30 mA is a damage limit, not a target.
 - **Budgeting with typical values.** Use the worst-case minimum or maximum.
-- **Ignoring the conditions.** The gain at 10 mA is not the gain at 100 mA.
+- **Ignoring the conditions.** The LED's 30 mA holds only up to 65 °C air.
 - **Reading a typical graph as a spec.**
 - **Plugging a chip in rotated.** Check the notch or dot every time.
-- **Treating R<sub>θJA</sub> as exact.** It comes from a test board.
-- **Guessing suffixes, or trusting an old copy.** Check the ordering table, the revision and the errata.
+- **Treating R<sub>thJA</sub> as exact.** It is measured on a test board, not yours.
+- **Guessing the letters at the end of a part number, or trusting an old copy.** Check the ordering table, the revision and the errata (the maker's list of known faults).
 - **Reading colour bands from the wrong end.**
 
 ## Check yourself
 
-<details><summary>1. A datasheet lists a regulator's output current as 1.5 A typical and 1.0 A minimum at 25 °C. Your design needs 1.2 A at 70 °C. Can you rely on it?</summary>
+<details><summary>1. A datasheet lists a power supply part's output current as 1.5 A typical and 1.0 A minimum at 25 °C. Your design needs 1.2 A at 70 °C. Can you rely on it?</summary>
 
 No. The guaranteed number is the 1.0 A minimum, which is below your 1.2 A need, and it is stated at 25 °C. The 1.5 A typical is not a guarantee, and your temperature is different. Check the datasheet's conditions and its graphs for the behaviour at 70 °C, and choose a part with a guaranteed margin.
 </details>
@@ -304,14 +330,14 @@ Brown-black-red-silver: digits 1 and 0, multiplier ×100, so 10 × 100 = 1 kΩ, 
 For the capacitor, 22 × 10<sup>4</sup> pF = 220,000 pF = 220 nF = 0.22 µF. For the resistor, the four-digit code is 220 × 10<sup>1</sup> = 2,200 Ω = 2.2 kΩ. A different code on a given part could mean something else, so confirm with the manufacturer's marking guide if it matters.
 </details>
 
-<details><summary>4. A 2N3904 dissipates 250 mW continuously on a board at 60 °C ambient. Is it within the datasheet limit, and what is the estimated junction temperature?</summary>
+<details><summary>4. A TLHR5400 red LED runs at 15 mA in a box whose air reaches 85 °C. Is it inside its rating? What is the hottest air it could take at 15 mA?</summary>
 
-The allowed power at 60 °C is 625 − 5 × (60 − 25) = 625 − 175 = 450 mW, so 250 mW is inside the limit. The estimate is T<sub>J</sub> = 60 + 200 × 0.25 = 110 °C, which is below 150 °C. It is only an estimate, because R<sub>θJA</sub> depends on the board. At 250 mW the margin is 40 °C, enough to be comfortable.
+No. At 85 °C the derating line allows 30 × (100 − 85) / 35 ≈ 12.9 mA, and 15 mA is more than that. Reading the graph the other way, 15 mA is half of 30 mA, so it is allowed until the line has fallen halfway: 65 + 35 / 2 = 82.5 °C. Lower the current to about 12 mA (a larger resistor), or keep the box cooler.
 </details>
 
-<details><summary>5. The ATmega328P's absolute-maximum voltage on any pin is VCC + 0.5 V. You power it from 3.3 V and connect a 5 V sensor output directly to an input. Is that allowed?</summary>
+<details><summary>5. The Murata 4.7 µF capacitor in the part-number drawing is rated 25 V (its <kbd>1E</kbd> field), and Murata defines rated voltage as the most that may be applied continuously. Can you use it across a 24 V supply, and what else from the previous chapter should worry you?</summary>
 
-No. The limit is 3.3 + 0.5 = 3.8 V, and 5 V is above it. The input protection circuitry may conduct and the part can be damaged or behave erratically. You would need a level shifter or a divider. A divider from the previous chapters would give, for example, 5 × 10 / (5.1 + 10) = 3.31 V with 5.1 kΩ and 10 kΩ, as long as the pin loads it lightly.
+The 25 V is a limit, and 24 V is under it, so it is allowed, but with only 1 V of margin for any spike when the supply switches on. The bigger worry is that X7R ceramics lose capacitance with a steady DC voltage across them, and the loss grows towards the rating (Murata's plotted 0.1 µF, 50 V example falls to roughly half at 50 V). Near 24 V expect far less than 4.7 µF. Choose a 50 V part, or check that exact part's DC-voltage curve and design with the lower value.
 </details>
 
 <details><summary>6. Two datasheets for a part you have not met differ on the maximum supply current: 12 mA in one and 9 mA in the other. What do you do?</summary>
@@ -319,17 +345,17 @@ No. The limit is 3.3 + 0.5 = 3.8 V, and 5 V is above it. The input protection ci
 First check that they describe the same part and the same conditions: the same revision, the same supply voltage, clock speed and temperature. Then find out which one is from the manufacturer of the part you will buy. If you cannot resolve it, design with the larger value (12 mA), contact the manufacturer, and check the errata and the revision history to see whether one is out of date.
 </details>
 
-<details><summary>7. A circuit needs a 2N3904 to give a current gain of at least 50 while carrying 100 mA. Does the datasheet guarantee it?</summary>
+<details><summary>7. A TLHR5400 red LED runs at 10 mA in a box at 50 °C. Which of these printed numbers still apply as printed: the 30 mA limit, the 3 V maximum forward voltage, the 1.6 mcd minimum brightness?</summary>
 
-No. At I<sub>C</sub> = 100 mA (V<sub>CE</sub> = 1.0 V) the guaranteed minimum is only 30. The 100 minimum applies at 10 mA. Either drive the base harder (design for a gain of 30 or less), or choose a part specified for that current.
+Only the 30 mA limit: its condition is air at most 65 °C, and 50 °C meets it, with 10 mA well inside. The 3 V maximum is stated at 20 mA and 25 °C, so it is not promised here; at less current an LED takes less voltage, so 3 V is still a sensible upper estimate for choosing the resistor. The 1.6 mcd is stated at the right current but at 25 °C, so at 50 °C it is not promised, and the typical graphs show the LED dimmer when hot.
 </details>
 
 ## Go deeper
 
-**Practise on the real documents.** Download the 2N3904 and ATmega328P datasheets (under Sources). For each, write down the pinout, three absolute maximums, three recommended conditions and one guaranteed value with its conditions, then compare with this chapter.
+**Practise on a real document.** Download the TLHR5400 datasheet (under Sources). Write down three absolute maximums, one guaranteed value with its conditions and one typical value, then find Fig. 1 and redo the 80 °C read.
 
 **Read the guide behind a vendor's format.** TI's report on standard-logic datasheets defines every parameter, section by section.
 
 **Buy and measure.** Measure a few 1 % and 5 % resistors of the same marked value and compare the spread with the tolerance, allowing for your multimeter's accuracy.
 
-**Where this goes next.** The power supply chapter starts by reading a regulator datasheet; the diode, transistor and microcontroller chapters each take one of these parts further.
+**Where this goes next.** The power supply chapter reads a regulator's limits. The diode, transistor and microcontroller chapters return to the 1N4148, 2N3904 and ATmega328P datasheets used in the previews here.

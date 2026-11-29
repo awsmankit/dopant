@@ -31,7 +31,7 @@ A circuit drawing shows what is connected. An **oscilloscope** (scope) draws wha
 
 ## The scope draws volts against time
 
-Each grid square is worth the volts and seconds printed under the screen. The **trigger** starts every sweep where the wave crosses a chosen level, which is what makes a repeating signal hold still.
+Each grid square is worth the volts and seconds printed under the screen. The **trigger** starts every sweep where the wave crosses a chosen level, which is what makes a repeating signal hold still. **AC coupling** hides the steady (DC) part of a signal and shows only the changes.
 
 ```figure
 id: scope-controls-trigger
@@ -81,7 +81,7 @@ Rise times combine approximately as √(t<sub>true</sub>² + t<sub>instrument</s
 
 ## The probe is part of the circuit
 
-A long ground clip is an inductor and the probe tip is a capacitor. A fast edge makes them ring, so ringing on the screen may come from the probe, not the circuit.
+Most probes are **10×**: they divide the signal by 10, and the scope must be set to match. A long ground clip is an inductor and the probe tip is a capacitor. A fast edge makes them ring, so ringing on the screen may come from the probe, not the circuit.
 
 ```figure
 id: probe-ground-lead
@@ -104,7 +104,7 @@ A **passive 10× probe** divides the signal by 10 and loads the circuit much les
 
 ## Digital signals are analog
 
-A logic input reads a voltage. The datasheet guarantees a 0 below one level and a 1 above another, with a gap between. **Noise margin** is how much ringing a signal can take.
+A logic input reads a voltage as a 0 (low, near 0 V) or a 1 (high, near the supply). The datasheet guarantees a 0 below one level and a 1 above another, with a gap between. A driver guarantees its low output is below V<sub>OL</sub> and its high above V<sub>OH</sub>. The distance between what the driver guarantees and what the input needs is the **noise margin**: how much ringing a signal can take.
 
 ```figure
 id: logic-levels-noise-margin
@@ -174,27 +174,27 @@ On the screen above: amplitude 5 div × 1 V = 5 V. Period 4 div × 500 ns = 2 µ
 The trigger level is above the top of the wave, so the wave never crosses it and the trigger never fires. In auto mode the scope draws anyway, starting each sweep at a random point, so the copies do not line up. Drag the level onto the wave, for example to 1.65 V, halfway up the edge, and check the trigger source is the channel you are looking at.
 </details>
 
-<details><summary>2. You must measure a 5 ns rise-time edge to within about 2 %. What scope rise time and bandwidth do you need, and what will a 200 MHz scope display?</summary>
+<details><summary>2. You must measure a 5 ns rise-time edge to within about 2 %. What scope rise time and bandwidth do you need? Rise times combine roughly as √(a² + b²): what will a 200 MHz scope display?</summary>
 
 The 5× rule asks for a scope rise time of 5 ns / 5 = 1 ns, so a bandwidth of about 0.35 / 1 ns = 350 MHz. A 200 MHz scope has a rise time of 0.35 / 200 MHz = 1.75 ns and displays √(5² + 1.75²) = √(25 + 3.06) = 5.30 ns, which is 6 % slow. It is not good enough for a 2 % measurement but is usable for a rough one.
 </details>
 
-<details><summary>3. A 5 MHz sine wave is sampled by an acquisition system at 6 MS/s. At what frequency does the sampled data appear to oscillate, and why?</summary>
+<details><summary>Challenge (uses More detail): 3. A 5 MHz sine wave is sampled by an acquisition system at 6 MS/s. At what frequency does the sampled data appear to oscillate, and why?</summary>
 
 At |5 − 6| = 1 MHz. The sample rate is below twice the signal frequency (it would need to exceed 10 MS/s), so the signal aliases: the samples are consistent with a 1 MHz sine wave as well as the real 5 MHz one. Increasing the sample rate or lowering the signal's frequency removes the problem. In practice a scope needs even more than twice the signal frequency: Tektronix recommends at least 2.5 times with sin(x)/x interpolation.
 </details>
 
-<details><summary>4. Why does a probe's long ground lead make a fast edge ring, and roughly at what frequency for 100 nH and 8 pF?</summary>
+<details><summary>4. Why does a probe's long ground lead make a fast edge ring? An inductance L and a capacitance C ring at f = 1 / (2π√(L × C)). Roughly what is f for a lead of L = 100 nH and a tip of C = 8 pF?</summary>
 
-The ground lead is an inductor and the probe tip has capacitance, so they form an LC circuit that is excited by the edge and oscillates at its resonant frequency, f = 1 / (2π√(LC)). With 100 nH and 8 pF: √(100e-9 × 8e-12) = √(8e-19) = 8.94e-10 s, so f = 1 / (2π × 8.94e-10) = 178 MHz. A shorter lead lowers L and moves the ring to a higher frequency, outside the instrument's bandwidth.
+The ground lead is an inductor and the probe tip has capacitance, so they form an LC circuit that is excited by the edge and oscillates at its resonant frequency, f = 1 / (2π√(LC)). With 100 nH and 8 pF: √(100 × 10<sup>−9</sup> × 8 × 10<sup>−12</sup>) = √(8 × 10<sup>−19</sup>) = 8.94 × 10<sup>−10</sup> s, so f = 1 / (2π × 8.94 × 10<sup>−10</sup>) = 178 MHz. A shorter lead lowers L and moves the ring to a higher frequency, outside the instrument's bandwidth.
 </details>
 
-<details><summary>5. A logic input has V<sub>IH</sub> = 0.6 V<sub>CC</sub> and V<sub>IL</sub> = 0.3 V<sub>CC</sub>. At V<sub>CC</sub> = 3.3 V, a driver guarantees V<sub>OH</sub> ≥ 2.9 V and V<sub>OL</sub> ≤ 0.4 V. Find the noise margins and say which is smaller.</summary>
+<details><summary>5. A logic input reads high above V<sub>IH</sub> = 0.6 V<sub>CC</sub> and low below V<sub>IL</sub> = 0.3 V<sub>CC</sub>, where V<sub>CC</sub> is its supply. At V<sub>CC</sub> = 3.3 V, a driver guarantees V<sub>OH</sub> ≥ 2.9 V and V<sub>OL</sub> ≤ 0.4 V. Find the noise margins and say which is smaller.</summary>
 
 V<sub>IH</sub> = 0.6 × 3.3 = 1.98 V and V<sub>IL</sub> = 0.3 × 3.3 = 0.99 V. High-level margin = 2.9 − 1.98 = 0.92 V. Low-level margin = 0.99 − 0.4 = 0.59 V. The low-level margin is smaller, so ringing or ground bounce of about 0.6 V toward the high side is the first thing that can cause a false read of a low. (The driver values here are made up for the exercise, not from a datasheet.)
 </details>
 
-<details><summary>6. Why does a scope with a 1 GHz bandwidth not simply let you measure any edge slower than 0.35 ns?</summary>
+<details><summary>Challenge (uses More detail): 6. Why does a scope with a 1 GHz bandwidth not simply let you measure any edge slower than 0.35 ns?</summary>
 
 The relationship rise time = 0.35 / bandwidth is the minimum rise time the instrument can pass, and the instrument's rise time adds to the signal's (approximately as the square root of the sum of squares). A 0.35 ns instrument viewing a 0.35 ns edge displays about √(0.35² + 0.35²) = 0.49 ns, 41 % too slow. Tektronix's 5× rule would need a rise time of 0.07 ns. Also, for scopes above 1 GHz the constant K is 0.40 to 0.45, not 0.35, so the true rise time of such scopes is somewhat larger than 0.35 / B.
 </details>

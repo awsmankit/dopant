@@ -4,7 +4,7 @@ summary: One method for reading any hardware drawing, the marks that repeat acro
 level: foundation
 minutes: 20
 format: lessons
-prerequisites: [big-picture]
+prerequisites: [microcontrollers-arduino, reading-schematics]
 needs:
   - pins and registers on a microcontroller | microcontrollers-arduino
   - reading a schematic | reading-schematics
@@ -81,7 +81,7 @@ A chip-select input marked active low selects the chip when you pull it to 0 V, 
 
 ## Names connect, letters identify
 
-On a schematic, two labels with the same name are connected, even with no wire between them. `D[7:0]` is eight wires drawn as one. The letter in `R12` or `U3` says what kind of part it is.
+On a schematic, two labels with the same name are connected, even with no wire between them. `D[7:0]` is eight wires drawn as one. An address bus of n wires (the wires that pick a memory location) can pick one of 2<sup>n</sup> locations. The letter in `R12` or `U3` says what kind of part it is.
 
 ```figure
 id: schematic-labels
@@ -221,7 +221,7 @@ Both reads come from the ATmega328P datasheet (Microchip DS40002061B), the chip 
 
 ## A headline number is a peak
 
-A peak is units × clock. Real work can reach a small fraction of it, so ask how each number was made before you compare chips.
+A peak is units × operations per unit per tick × clock. In AI chips the unit is a **MAC** (multiply-accumulate), counted as 2 operations. Real work can reach a small fraction of the peak, so ask how each number was made before you compare chips.
 
 ```figure
 id: tpu-peak-vs-measured
@@ -246,10 +246,10 @@ A document that answers none of these is marketing. One that answers all of them
 
 ## Common mistakes
 
-- **Reading a schematic as a layout.** Where a part sits on a schematic says nothing about the board. The connections are the information.
+- **Reading a schematic as a map of the board.** Where a part sits on a schematic says nothing about where it sits on the board. The connections are the information.
 - **Missing the polarity.** Read `RESET_n` as "high to reset" and the board resets forever, or never.
 - **Confusing m and M, b and B.** Off by a billion or by eight, and still plausible.
-- **Trusting box size.** In a block diagram, box size is a drawing decision. Only a floorplan or layout draws area to scale.
+- **Trusting box size.** In a block diagram, box size is a drawing decision. Only a floorplan (where blocks sit on a chip) or a board layout draws area to scale.
 - **Believing the first number.** The headline is the most flattering one. Find the table with the conditions and footnotes.
 
 ## Check yourself
@@ -259,9 +259,9 @@ A document that answers none of these is marketing. One that answers all of them
 The suffix `_n` marks an active-low signal, so asserted means low, at about 0 V. At 3.3 V the pin is de-asserted and no write happens. At 0 V the write is enabled (and takes place subject to the timing requirements for the other signals).
 </details>
 
-<details><summary>2. An address bus is drawn as `A[15:0]` and a data bus as `D[31:0]`. How many locations can be addressed, and how many bytes per location is the data bus?</summary>
+<details><summary>2. An address bus (the wires that pick a memory location) is drawn as `A[15:0]` and a data bus as `D[31:0]`. How many locations can be addressed, and how many bytes per location is the data bus?</summary>
 
-The range [15:0] is 16 signals, so 2<sup>16</sup> = 65,536 locations. The data bus is 32 bits wide, which is 32 / 8 = 4 bytes per transfer. The address bus alone does not say whether a location is a byte or a 32-bit word; that is in the memory map.
+The range [15:0] is 16 signals, so 2<sup>16</sup> = 65,536 locations. The data bus is 32 bits wide, which is 32 / 8 = 4 bytes per transfer. The address bus alone does not say whether a location is a byte or a 32-bit word (4 bytes); that is in the memory map, the document listing what sits at each address.
 </details>
 
 <details><summary>3. A vendor says its accelerator has a 128 × 128 array of MACs at 1 GHz and claims 32.8 TOPS, and a customer measures 8.2 TOPS on a real network. What was the vendor's calculation, and what is the utilisation?</summary>
@@ -276,7 +276,7 @@ The peak is 128 × 128 × 2 operations per MAC × 10<sup>9</sup> per second = 32
 
 <details><summary>5. You want to set bits 6 and 2 of a register at address 0x2A to 1, leaving the others alone. What mask do you write, and which document tells you the register's bit names?</summary>
 
-The mask is (1 << 6) + (1 << 2) = 64 + 4 = 68 = 0x44 (binary 0100 0100), and you combine it with the existing value using OR so other bits stay as they are. The register map (the Register Summary in a microcontroller datasheet) gives each bit's name and position.
+The mask is (1 << 6) + (1 << 2) = 64 + 4 = 68 = 0x44 (binary 0100 0100), and you combine it with the existing value using OR (`|=` in code), which turns on the mask's 1 bits and leaves every other bit as it was. The register map (the Register Summary in a microcontroller datasheet) gives each bit's name and position.
 </details>
 
 <details><summary>6. For each question, name the document you would open first: (a) Will my 3.3 V regulator's rating be exceeded by the loads? (b) Will this chip fit the footprint I drew? (c) Which wires connect the sensor to the microcontroller? (d) Is this signal sampled on the rising or falling clock edge?</summary>
@@ -292,4 +292,4 @@ The mask is (1 << 6) + (1 << 2) = 64 + 4 = 68 = 0x44 (binary 0100 0100), and you
 
 **Free tools.** KiCad opens schematics and board layouts; KLayout opens chip layouts (GDS).
 
-**Next:** reading schematics, after the electronics basics.
+**Next:** sensors and converters, where the microcontroller meets the analog world.

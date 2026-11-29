@@ -25,7 +25,7 @@ sources:
 
 ## Why this matters
 
-An AI accelerator is billions of MOSFETs switching billions of times a second. Its speed, power and heat start with how one transistor switches. On a board, the same part lets a microcontroller pin drive a relay, a motor or a fan.
+An AI accelerator is billions of MOSFETs switching billions of times a second. Its speed, power and heat start with how one transistor switches. On a board, the same part lets a microcontroller pin drive a relay (a switch worked by an electromagnet), a motor or a fan.
 
 ## What you will be able to do
 
@@ -35,7 +35,7 @@ An AI accelerator is billions of MOSFETs switching billions of times a second. I
 
 ## A small current steers a big one
 
-A BJT has three legs: base, collector and emitter. A small base current lets a collector current about β times larger flow. Push more base current than the load can use and the transistor **saturates**: it becomes a closed switch.
+A BJT has three legs: base, collector and emitter. A small base current lets a collector current about β times larger flow. β (beta) is the **current gain**; datasheets call the same number h<sub>FE</sub>. Push more base current than the load can use and the transistor **saturates**: it becomes a closed switch.
 
 ```figure
 id: bjt-output-characteristics
@@ -179,7 +179,7 @@ Gate leakage is tiny (100 nA maximum for the IRLZ44N), but the average gate curr
 
 ## Which side of the load, and the flyback diode
 
-A **low-side** n-channel switch sits between load and ground, so a pin drives it directly. A **high-side** p-channel switch turns off only when its gate reaches the supply. A coil needs a **flyback diode**.
+A **low-side** n-channel switch sits between load and ground, so a pin drives it directly. A **high-side** p-channel switch turns off only when its gate reaches the supply. A coil, such as a relay or motor, needs a **flyback diode** across it to carry its current at switch-off.
 
 ```figure
 id: low-high-side-switching
@@ -200,7 +200,7 @@ To drive LEDs that need more current than a pin should give, put a transistor in
 
 ## Two MOSFETs make a logic gate
 
-A p-channel pull-up and an n-channel pull-down with joined gates make the **CMOS inverter**. In either steady state one of them is off, so almost no current flows from supply to ground.
+A p-channel pull-up and an n-channel pull-down with joined gates make the **CMOS inverter**, the simplest logic gate: its output is the opposite of its input (high in, low out). In either steady state one of them is off, so almost no current flows from supply to ground.
 
 ```figure
 id: cmos-inverter
@@ -237,7 +237,7 @@ With assumed values: 1 fF at 0.8 V is 0.64 fJ per cycle; 10⁹ nodes at 1 GHz wi
 - **Threshold taken as "on".** Read R<sub>DS(on)</sub> at your real gate voltage.
 - **A floating gate or base.** Add a pull-down.
 - **No flyback diode on a coil.**
-- **Mixing up "saturation".** Fully on for a BJT; a current source for a MOSFET, whose switch works in triode.
+- **Mixing up "saturation".** For a BJT it means fully on. For a MOSFET it means acting as a current source; a fully-on MOSFET switch is in another region, called triode.
 
 <details class="more"><summary>More detail: four more traps</summary>
 
@@ -250,9 +250,9 @@ With assumed values: 1 fF at 0.8 V is 0.64 fJ per cycle; 10⁹ nodes at 1 GHz wi
 
 ## Check yourself
 
-<details><summary>1. A 2N3904 must switch 20 mA for an LED string from a 3.3 V pin that can drive 3 mA. Is a single 2N3904 workable, and what base resistor would you choose?</summary>
+<details><summary>1. A 2N3904 must switch 20 mA for an LED string from a 3.3 V pin that can drive 3 mA. Take its base-emitter drop as at most 0.85 V. Is a single 2N3904 workable, and what base resistor would you choose?</summary>
 
-Forced gain 10 needs I<sub>B</sub> = 20 / 10 = 2 mA, which is within the 3 mA. The datasheet gives V<sub>BE(sat)</sub> of 0.65 to 0.85 V at 10 mA (1 mA base), so take about 0.85 V as worst case: R<sub>B</sub> ≤ (3.3 − 0.85) / 2 mA = 1.2 kΩ, and the E24 value 1.1 kΩ gives (3.3 − 0.85) / 1.1k = 2.2 mA. It works. The 3.3 V is the minimum you can count on only if the pin's guaranteed output-high voltage is that high, so check the pin's datasheet at 2 mA.
+Forced gain 10 needs I<sub>B</sub> = 20 / 10 = 2 mA, which is within the 3 mA. The resistor takes the pin voltage minus the base-emitter drop (the datasheet gives 0.65 to 0.85 V at 10 mA with 1 mA of base current, so 0.85 V is the worst case): R<sub>B</sub> ≤ (3.3 − 0.85) / 2 mA = 1.2 kΩ, and the E24 value 1.1 kΩ gives (3.3 − 0.85) / 1.1k = 2.2 mA. It works. The 3.3 V is the minimum you can count on only if the pin's guaranteed output-high voltage is that high, so check the pin's datasheet at 2 mA.
 </details>
 
 <details><summary>2. Why is a 2N3904 with h<sub>FE</sub> = 200 given I<sub>B</sub> = 1 mA not guaranteed to carry 200 mA?</summary>
@@ -270,9 +270,9 @@ P = I² R = 8² × 0.025 = 1.6 W. The rise is 1.6 × 62 = 99 °C, so at 25 °C a
 t = Q / I = 30 nC / 50 mA = 600 ns. For 20 ns, I = 30 nC / 20 ns = 1.5 A. These are rough, since the current falls as the gate voltage rises, but they show why fast power switching needs a gate driver.
 </details>
 
-<details><summary>5. A CMOS gate node has C = 2 fF and V<sub>DD</sub> = 0.9 V, and toggles with activity 0.2 at 2 GHz. What is the dynamic power of that one node, and what happens to it if V<sub>DD</sub> is cut to 0.7 V at the same frequency?</summary>
+<details><summary>Challenge (uses More detail): 5. A CMOS gate node has C = 2 fF (2 × 10<sup>−15</sup> F) and V<sub>DD</sub> = 0.9 V, and toggles with activity 0.2 (it switches on 20 % of clock cycles) at 2 GHz. What is the dynamic power of that one node, and what happens to it if V<sub>DD</sub> is cut to 0.7 V at the same frequency?</summary>
 
-P = α C V² f = 0.2 × 2e-15 × 0.81 × 2e9 = 0.648 µW. At 0.7 V: 0.2 × 2e-15 × 0.49 × 2e9 = 0.392 µW, a ratio of (0.7 / 0.9)² = 0.605, so about 40 % less. (In real chips a lower voltage also slows the transistors, so the frequency usually falls too.)
+The power is P = α C V² f, where α (alpha) is the activity. P = 0.2 × 2 × 10<sup>−15</sup> × 0.81 × 2 × 10<sup>9</sup> = 0.648 µW. At 0.7 V: 0.2 × 2 × 10<sup>−15</sup> × 0.49 × 2 × 10<sup>9</sup> = 0.392 µW, a ratio of (0.7 / 0.9)² = 0.605, so about 40 % less. (In real chips a lower voltage also slows the transistors, so the frequency usually falls too.)
 </details>
 
 <details><summary>6. In a CMOS inverter with the input held at V<sub>DD</sub>, why is the supply current almost zero, and when is it not?</summary>

@@ -21,7 +21,7 @@ sources:
 
 ## Why this matters
 
-Every board and reference design comes with a schematic. Reading one tells you what a board does and whether your circuit matches it. It is also practice for chip work: synthesis turns Verilog into a netlist, the same list of parts and nets a schematic stores.
+Every board and reference design comes with a schematic. Reading one tells you what a board does and whether your circuit matches it. It is also practice for chip work: chip-design tools turn a design into a **netlist**, the same list of parts and connections a schematic stores. The last lesson writes one.
 
 ## What you will be able to do
 
@@ -100,7 +100,9 @@ teaches: The same name on global labels or power symbols is one net on every she
 
 ## Symbols: find which end is which
 
-What matters in a symbol is the end that differs: the diode's bar, the transistor's arrow, the capacitor's + mark. Beside each sit its name (`R4`) and value (`10K`).
+What matters in a symbol is the end that differs: the LED's bar (its cathode, the side current leaves by) or the capacitor's + mark. Beside each sit its name (`R4`) and value (`10K`). A letter can stand in for the decimal point: `4K7` is 4.7 kΩ and `2u2` is 2.2 µF.
+
+*Preview:* the sheet also holds parts taught later: [diodes](#/chapter/diodes-leds), [transistors and MOSFETs](#/chapter/transistors-bjt-mosfet), the [op-amp](#/chapter/op-amps-analog-basics) and the crystal, which sets a chip's clock ([microcontrollers](#/chapter/microcontrollers-arduino)). For now, learn the parts you know.
 
 ```figure
 id: symbol-sheet
@@ -171,6 +173,8 @@ On the Uno Rev3 schematic, step 1 finds `VIN` after a diode `D1` from the DC jac
 
 Most of a schematic is built from a few small blocks. Learn their shapes, and a big drawing breaks into named pieces around the main chip.
 
+Six use parts you know: the divider, RC filter, pull-up with a button, decoupling capacitor, LED with resistor and reset circuit. *Preview:* the transistor switch and level shifter belong to [the transistor chapter](#/chapter/transistors-bjt-mosfet), the crystal to [microcontrollers](#/chapter/microcontrollers-arduino). For now, learn only their shapes.
+
 ```figure
 id: subcircuit-gallery
 kind: interactive
@@ -236,15 +240,15 @@ The other common form lists each part with its nets, such as the SPICE-style lin
 - **Reading position as connection.** Only wires and names connect.
 - **Missing the dot.** A crossing without one is not a connection.
 - **Missing a name.** Matching global labels are one net; a typo (`SDA1`) makes two.
-- **Reversing polarity.** Check the cathode bar, the `+` mark and pin 1.
-- **Forgetting power.** Every IC's supply pins must reach a rail, even hidden ones.
-- **Floating inputs.** An unconnected input reads at random. Pull it high or low, or mark it no-connect.
+- **Reversing polarity.** Check the LED's bar, the capacitor's `+` mark and pin 1.
+- **Forgetting power.** Every chip's supply pins must reach a supply, even when the symbol does not draw them.
+- **Floating inputs.** An unconnected input reads at random. Tie it through a resistor to the supply (high) or ground (low), or, if unused on purpose, mark it with a no-connect cross.
 
 ## Check yourself
 
 <details><summary>1. In a schematic, a line labelled <kbd>SDA</kbd> leaves a microcontroller on sheet 1, and a line labelled <kbd>SDA</kbd> enters a sensor on sheet 2, with no wire between them. Are they connected? What if one is labelled <kbd>SDA</kbd> and the other <kbd>SDA1</kbd>?</summary>
 
-If the labels are global (or the sheets are connected through hierarchical pins), the two are on the same net, because the same name means the same net. If the label is local to its sheet, they are not connected, because local labels connect only within one sheet. `SDA` and `SDA1` are different names and so different nets, which is a common typo-class error that the design checker will not catch because both nets may have valid connections.
+If the labels are global, the two are on the same net, because the same name means the same net. If the labels are local, they are not connected, because a local label connects only on its own sheet. `SDA` and `SDA1` are different names and so different nets: one wrong character makes a new net, a common typo that a design checker may not catch when both nets have other connections.
 </details>
 
 <details><summary>2. A designer writes <kbd>4K7</kbd> next to R3 and <kbd>2u2</kbd> next to C5. What are the values, and how would the same parts be written on a drawing that uses prefixes with a decimal point?</summary>
@@ -257,19 +261,19 @@ If the labels are global (or the sheets are connected through hierarchical pins)
 The current is 5 V / 4.7 kΩ = 1.06 mA. The power in the resistor is 5 V × 1.06 mA = 5.3 mW, which is about 2.1 times the 2.5 mW with 10 kΩ. A lower pull-up gives a stiffer high level, with more current and power when the button is down.
 </details>
 
-<details><summary>4. An LED with a 2 V drop is driven from a 3.3 V pin through a resistor. You want about 5 mA. What resistor, and which E12 value is nearest? What current does that value give?</summary>
+<details><summary>4. An LED with a 2 V drop is driven from a 3.3 V pin through a resistor. You want about 5 mA. What resistor, and which standard value is nearest if the shop stocks 220 Ω and 270 Ω? What current does that value give?</summary>
 
-R = (3.3 V − 2 V) / 5 mA = 260 Ω. The E12 values near it are 220 Ω and 270 Ω, and 270 Ω is the nearest. The current is 1.3 V / 270 Ω = 4.8 mA. With 220 Ω it would be 5.9 mA. The 2 V drop is a rule of thumb, and the real current depends on the LED.
+R = (3.3 V − 2 V) / 5 mA = 260 Ω. Of 220 Ω and 270 Ω (two of the E12 standard values), 270 Ω is the nearest. The current is 1.3 V / 270 Ω = 4.8 mA. With 220 Ω it would be 5.9 mA. The 2 V drop is a rule of thumb, and the real current depends on the LED.
 </details>
 
-<details><summary>5. A schematic shows a bus labelled <kbd>ADDR[0..11]</kbd> in KiCad. How many nets does it contain, and what would the same bus be called in Verilog?</summary>
+<details><summary>5. In the sub-circuit gallery, a 10 kΩ resistor runs from a signal to +5V, and a button from the same signal to ground. What is this block called, and what voltage does the signal sit at with the button released and pressed?</summary>
 
-`[0..11]` is 12 nets, ADDR0 to ADDR11. In Verilog the same signals would be a 12-bit vector, `ADDR[11:0]`. The numbering order is a tool convention, and the connections are made by the net labels on the bus entries, not by the bus line.
+It is a pull-up with a button. Released, no current flows through the resistor, so there is no voltage across it and the signal sits at 5 V. Pressed, the button joins the signal to ground, so it reads 0 V, and the resistor carries 5 V / 10 kΩ = 0.5 mA. Without the resistor, the released signal would float and read at random.
 </details>
 
-<details><summary>6. The designator <kbd>U5B</kbd> appears on a schematic, and you cannot find a part <kbd>U5</kbd>. Is the drawing wrong?</summary>
+<details><summary>6. In the first drawing (R1 and an LED D1 in series from +5V to ground, and C1 from +5V to ground), how many nets are there, and which pins does each hold? Does dragging C1 to the far corner of the sheet change the answer?</summary>
 
-No. The `B` shows it is the second unit of a multi-unit part, and `U5A` is the first. On the Arduino Uno Rev3 schematic, U5A and U5B are the two op-amps in one LMV358 package. The package is one physical part with one footprint, and its supply pins may be drawn on one unit or in a separate one.
+Three nets: `+5V` holds C1.1 and R1.1; the unnamed net between the resistor and the LED holds R1.2 and D1.A; `GND` holds C1.2 and D1.K. Dragging C1 changes nothing, because a schematic records connections, not places: the wires re-route but every pin stays on the same net.
 </details>
 
 ## Go deeper

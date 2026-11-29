@@ -41,7 +41,7 @@ Every transistor in an AI accelerator is built from PN junctions, and every chip
 
 ## A one-way valve made of silicon
 
-Silicon is a **semiconductor**: it barely conducts until a few other atoms are mixed in. Add one kind and it is **n-type**, with spare electrons; add another and it is **p-type**, with gaps that act as positive charges. A diode joins p-type silicon (the **anode**) to n-type silicon (the **cathode**). Put + on the anode and the barrier between them shrinks, so current flows. Turn the battery round and the barrier widens: almost nothing flows.
+Silicon is a **semiconductor**: it barely conducts until a few other atoms are mixed in. Add one kind and it is **n-type**, with spare electrons; add another and it is **p-type**, with gaps that act as positive charges. A diode joins p-type silicon (the **anode**) to n-type silicon (the **cathode**). Electrons and gaps are both **carriers** of current. Put + on the anode and the barrier between them (the **depletion region**) shrinks, so current flows. Turn the battery round and the barrier widens: almost nothing flows.
 
 ```figure
 id: pn-junction-bias
@@ -102,7 +102,7 @@ Fitting 0.62 V at 1 mA and 0.72 V at 10 mA gives n = 0.10 V / 59.5 mV = 1.68 and
 
 ## Colour sets the forward voltage
 
-Bluer light carries more energy per photon, so a bluer LED needs more voltage. Each LED also varies from part to part, up to its datasheet maximum.
+Light comes in tiny packets called photons. Bluer light carries more energy per photon, so a bluer LED needs more voltage. Each LED also varies from part to part, up to its datasheet maximum.
 
 ```figure
 id: led-colour-vf
@@ -186,7 +186,7 @@ A **rectifier** is scaled for current and reverse voltage at the cost of speed: 
 
 ## A bridge turns AC into DC
 
-Four diodes steer both halves of an AC wave through the load in the same direction. Two diodes conduct at a time, so the output peaks two diode drops below the input.
+Four diodes steer both halves of an AC wave through the load in the same direction. Two diodes conduct at a time, so the output peaks two diode drops below the input. Each diode that is off must block about the input's peak voltage.
 
 ```figure
 id: bridge-rectifier
@@ -233,9 +233,9 @@ teaches: Clamp diodes hold a pin about one diode drop beyond a rail and carry th
 
 - **Treating 0.7 V as a law.** Use the datasheet V<sub>F</sub> at your current; the maximum for worst case.
 - **Sizing an LED resistor for typical V<sub>F</sub> only,** or leaving it out.
-- **A 1N4148 where amps flow,** or a slow 1N4007 where speed matters.
-- **Forgetting Schottky leakage:** up to 10 mA at 100 °C for the 1N5819.
-- **No flyback diode on a relay or motor coil.**
+- **A 1N4148 where amps flow,** or a slow 1N4007 rectifier where speed matters.
+- **Forgetting Schottky leakage.** This low-drop diode leaks: up to 10 mA at 100 °C for the 1N5819.
+- **No diode across a coil.** A motor or relay (a switch worked by an electromagnet) is a coil, which kicks a high voltage when switched off; a diode across it, a **flyback diode**, gives the current a path.
 - **Driving a chip pin past its absolute maximum.**
 - **Trusting one maker's sheet for another's part:** the two 1N4007 sheets differ.
 
@@ -251,22 +251,22 @@ About 0.62 V, from the datasheet curve. Current grows exponentially with voltage
 At 2.4 V: (5 − 2.4) / 220 = 11.8 mA. At 3 V: (5 − 3) / 220 = 9.1 mA. A part below typical would draw a little more, still far below 30 mA, so it is safe. The range is narrow because several volts sit across the resistor.
 </details>
 
-<details><summary>3. A diode bridge fed from a 24 V RMS winding uses 1N4007 diodes. What peak reaches the smoothing capacitor (assume V<sub>F</sub> = 1.0 V), and what reverse voltage must each diode withstand?</summary>
+<details><summary>3. A diode bridge is fed with 24 V RMS AC and uses 1N4007 diodes. What peak reaches the load (assume V<sub>F</sub> = 1.0 V), and what reverse voltage must each diode withstand?</summary>
 
-V<sub>peak</sub> = 24 × √2 = 33.94 V. The output peak is 33.94 − 2 × 1.0 = 31.94 V. Each diode blocks about the peak, 34 V, far below the 1N4007's 1000 V rating.
+V<sub>peak</sub> = 24 × √2 = 33.94 V. Two diodes conduct at a time, so the output peak is 33.94 − 2 × 1.0 = 31.94 V. Each diode blocks about the peak, 34 V, far below the 1N4007's 1000 V rating.
 </details>
 
-<details><summary>4. A relay coil draws 80 mA from 12 V. You add a 1N4148 across it as a flyback diode. Is the diode adequate, and what voltage appears at the transistor when the relay switches off?</summary>
+<details><summary>Challenge (uses More detail): 4. A relay coil (the electromagnet that works a relay's switch) draws 80 mA from 12 V. You add a 1N4148 across it as a flyback diode. Is the diode adequate, and what voltage appears at the transistor when the relay switches off?</summary>
 
 Yes: 80 mA is well within the 1N4148's 300 mA continuous rating, and the flyback current starts at 80 mA and decays. The switched end is clamped at the supply plus the diode's V<sub>F</sub> at 80 mA, about 12 V + 0.85 V = 12.85 V (reading between 0.72 V at 10 mA and 0.88 V at 100 mA). The transistor must be rated well above that.
 </details>
 
-<details><summary>5. Why can a Schottky diode not simply replace every 1N4007 in a mains rectifier?</summary>
+<details><summary>Challenge (uses More detail): 5. Why can a Schottky diode not simply replace every 1N4007 in a mains rectifier?</summary>
 
 Voltage rating and leakage. The 1N5819 is rated for 40 V reverse, and mains rectification needs hundreds of volts (the 1N4007 is rated 1000 V). High-voltage Schottky diodes exist, but their advantages shrink, and the 1N5819's leakage (up to 1.0 mA at 25 °C) is far above the 1N4007's 5 µA.
 </details>
 
-<details><summary>6. You design a Zener regulator for 5.1 V from 9 V with a 0 to 20 mA load, keeping at least 5 mA in the Zener at full load. Choose the resistor and check the Zener's worst-case power.</summary>
+<details><summary>Challenge (uses More detail): 6. You design a Zener regulator for 5.1 V from 9 V with a 0 to 20 mA load, keeping at least 5 mA in the Zener at full load. Choose the resistor and check the Zener's worst-case power.</summary>
 
 The resistor must supply 25 mA: R = (9 − 5.1) / 0.025 = 156 Ω; the next lower standard value, 150 Ω, gives 3.9 / 150 = 26 mA (6 mA left at full load). At no load the Zener carries all 26 mA: 5.1 × 0.026 = 133 mW, far below 1.3 W. The resistor dissipates 3.9² / 150 = 101 mW.
 </details>
