@@ -27,10 +27,8 @@ npm run figures              # rebuild docs/figure-worklist.md from the drawing 
 | `src/content/` | Text chapters, one Markdown file per chapter, plus the parser, renderer and quality gate (`validate.js`). |
 | `docs/` | `content-guide.md` (how to write a chapter), `chapter-briefs.md` (topics every chapter must cover), `facts-research.md` (verified part data), `figure-worklist.md` (generated drawing to-do list). |
 | `src/three/` | 3D scenes (React Three Fiber). Loaded lazily; layer text lives in plain data files so it also drives the keyboard-accessible list. |
-| `src/trial/` | Preview pages, reachable by URL hash (e.g. `#/3d-package`). |
 | `src/course/curriculum.js` | The full course plan (61 chapters in seven parts). |
 | `src/course/facts.js` | Every hard number with its source, marked as datasheet, physics or modelling assumption. |
-| `src/legacy/` | The first version of the site, kept as source material. Not rendered, and has known errors. |
 
 ## Accuracy rules
 
