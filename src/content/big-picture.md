@@ -1,6 +1,6 @@
 ---
-title: "From a PyTorch op to silicon: how AI chips are made, and by whom"
-summary: The map of everything under a line of PyTorch, who builds each part, and when a custom chip is worth it.
+title: "The big picture: from a battery to an AI chip"
+summary: What a chip is, what sits between an app and a transistor, who builds chips, and where this course takes you, with optional extras for AI engineers.
 level: foundation
 minutes: 15
 format: lessons
@@ -21,17 +21,28 @@ sources:
 
 ## Why this matters
 
-You know the top of the stack: a model that calls `y = x @ W`. This course is everything underneath it, down to the silicon. This chapter is the map.
+Your phone, your laptop and every AI model run on **chips**: small slices of silicon covered in tiny switches. This course starts with a battery and a light, and ends with designing a chip. This chapter is the map. Nothing here needs to stick yet.
 
 ## What you will be able to do
 
-- Name the layers between a PyTorch op and a transistor.
-- Say who builds a chip, and which jobs fit your skills.
-- Tell when a custom chip is worth building.
+- Say what a chip is and what is inside one.
+- Name who designs, makes and packages a chip.
+- Know which lessons to skip now if you do not write AI code.
 
-## One op, ten layers
+## A chip is billions of tiny switches
 
-Your matmul passes through about ten layers on its way to a transistor. Each one decides something the layer above never sees.
+Zoom into a graphics card and you find a package, then a slice of silicon, then a grid of **transistors**: switches turned on and off by electricity. A big chip has billions of them.
+
+```figure
+id: chip-zoom
+kind: interactive
+what: Four drawings that zoom into each other, a circuit board, the chip package on it, the silicon die inside, and a grid of transistors, with a glowing ring marking where the next zoom goes. Clicking the ring or Zoom in dives into that spot; a panel gives the real size of each view.
+teaches: A chip is a slice of silicon covered in billions of transistors, and each zoom level is a different part of the course.
+```
+
+## Every app passes through layers
+
+When an app or an AI model runs, its work passes down about ten layers, from software to silicon. Each layer hides the details of the one below. This course climbs them from the bottom up.
 
 ```figure
 id: stack-diagram
@@ -84,9 +95,9 @@ Durations vary a lot, so only sourced ones are given. Google's first TPU was "de
 
 </details>
 
-## Many jobs, and two already fit you
+## Many people build one chip
 
-A chip team has a dozen specialised roles. Architecture and compiler work use what an AI engineer already knows: workloads, profiling and kernels.
+A chip team has a dozen kinds of job, from designing the logic to keeping it cool. If you already write AI code, two of them (architecture and compilers) use skills you have.
 
 ```figure
 id: roles-overlap
@@ -136,9 +147,9 @@ The SIA and BCG report credits EDA with about 3 % of industry R&D in 2019, and E
 
 </details>
 
-## Follow one op down
+## For AI engineers: follow one op down
 
-Take one 4096 × 4096 layer. At batch 1 it does about one operation for every byte it reads, so memory speed decides everything. Drag the batch size and watch the limit change.
+*Optional: skip this if you do not write AI code yet; the AI part of the course comes back to it.* One 4096 × 4096 layer at batch 1 does about one operation per byte it reads, so memory speed decides everything. Drag the batch size.
 
 ```figure
 id: op-intensity-batch
@@ -157,9 +168,9 @@ teaches: The same operation is memory-bound at small batches and compute-bound a
 
 </details>
 
-## When a custom chip pays
+## Why companies build their own chips
 
-A custom chip costs a fortune once and then saves a little on every unit. It only wins past the volume where the two cost lines cross.
+Designing a chip costs a fortune once, then each copy saves a little money. It only pays off once enough copies are made: past the point where the two cost lines cross.
 
 ```figure
 id: nre-breakeven-plot
@@ -187,40 +198,55 @@ In 2013, the TPU paper says, Google projected that three minutes of voice search
 
 ## Check yourself
 
-<details><summary>1. A chip's matrix unit has 16,384 MACs running at 1 GHz. What is its peak in TOPS, counting each MAC as two operations? What else do you need to know before believing the number?</summary>
+<details><summary>1. What is a transistor, and roughly how many does a big chip have?</summary>
+
+A tiny switch that electricity turns on and off. A big modern chip has billions of them, about 50 nm apart, on a slice of silicon a few centimetres across.
+</details>
+
+<details><summary>2. Why can a bug found after tape-out not simply be fixed with an update, as software can?</summary>
+
+Tape-out sends the finished design to the factory, which makes masks and prints the chips. After that the chip is physical: a fix needs a new design, new masks and another trip through the factory, or a software workaround.
+</details>
+
+<details><summary>3. A company designs chips but owns no factory. What is it called, and who makes its chips?</summary>
+
+A fabless company. A foundry (such as TSMC) manufactures its chips, and a packaging company cuts, packages and tests them.
+</details>
+
+<details><summary>4. (For AI engineers) A chip's matrix unit has 16,384 MACs running at 1 GHz. What is its peak in TOPS, counting each MAC as two operations? What else do you need to know before believing the number?</summary>
 
 Peak = 16,384 × 2 × 1 × 10<sup>9</sup> = 32.8 × 10<sup>12</sup>, about 32.8 TOPS. You also need the precision of the operations (for example 8-bit integer), whether it is peak or sustained, whether sparsity is counted, and whether the memory can feed the unit.
 </details>
 
-<details><summary>2. At batch size 1 the layer in "Follow one op down" does about 1 operation per byte. A chip offers 100 TOPS and 1 TB/s of memory bandwidth. Is this layer limited by compute or by memory, and what rate does it achieve?</summary>
+<details><summary>5. (For AI engineers) At batch size 1 the layer in "Follow one op down" does about 1 operation per byte. A chip offers 100 TOPS and 1 TB/s of memory bandwidth. Is this layer limited by compute or by memory, and what rate does it achieve?</summary>
 
 At 1 operation per byte, 1 TB/s supplies only 10<sup>12</sup> operations per second: 1 TOPS, one hundredth of the peak. The layer is memory-bound, and bigger compute units would not help. At batch 128 (about 120 operations per byte) the 100 TOPS compute becomes the limit.
 </details>
 
-<details><summary>3. A team estimates NRE of $40 million and a saving of $80 per chip against buying standard parts. What volume breaks even, and what would make you distrust the answer?</summary>
+<details><summary>6. A team estimates the one-time design cost (called NRE, non-recurring engineering) at $40 million and a saving of $80 per chip against buying standard parts. What volume breaks even, and what would make you distrust the answer?</summary>
 
 Break-even = 40,000,000 ÷ 80 = 500,000 chips. Distrust it if the saving per chip is uncertain, if the NRE leaves out software and bring-up, if a failed tape-out would add a spin, or if the volume depends on one customer. The simple model also ignores the time value of money.
 </details>
 
-<details><summary>4. Which of these must happen strictly after another stage, and which can overlap: verification and RTL design; software enablement and fabrication; packaging and fabrication; tape-out and signoff?</summary>
+<details><summary>7. Which of these must happen strictly after another stage, and which can overlap: verification and RTL design; software enablement and fabrication; packaging and fabrication; tape-out and signoff?</summary>
 
 Verification overlaps with RTL design. Software enablement overlaps with fabrication, using simulators and FPGA prototypes. Packaging must come after fabrication, because the wafers have to exist. Tape-out comes strictly after signoff.
 </details>
 
-<details><summary>5. An advertisement says a new chip is "built on a 3 nm process, so its transistors are 3 nm". What is wrong with the reasoning?</summary>
+<details><summary>8. An advertisement says a new chip is "built on a 3 nm process, so its transistors are 3 nm". What is wrong with the reasoning?</summary>
 
 The node name has not matched a measurable feature size since about 1994; it is a generation label. Density and measured results tell you much more.
 </details>
 
-<details><summary>6. You have written custom CUDA kernels. Which two roles are the closest match, and what would you have to learn for each?</summary>
+<details><summary>9. (For AI engineers) You have written custom CUDA kernels. Which two roles are the closest match, and what would you have to learn for each?</summary>
 
 The compiler and kernel engineer, and the architect and performance modeller. For the first, the target's instruction set and memory hierarchy as a compiler sees them. For the second, how hardware choices cost area and power, and how to model designs that do not exist yet.
 </details>
 
 ## Go deeper
 
-**Read the TPU paper** (under Sources). It is short, readable now, and has a floorplan, a block diagram and a roofline plot.
+**AI engineers:** read the TPU paper (under Sources). It is short and has a floorplan, a block diagram and a roofline plot.
 
 **Plan your route** on the [roadmap](#/roadmap): seven stages, with time estimates for your pace.
 
-**Next chapter:** a field guide to the drawings and documents hardware engineers read every day.
+**Next chapter:** voltage, current and resistance, with a battery, a resistor and an LED you can drag.

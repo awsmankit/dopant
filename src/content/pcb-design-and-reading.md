@@ -5,6 +5,12 @@ level: intermediate
 minutes: 25
 format: lessons
 prerequisites: [reading-schematics, serial-buses-uart-i2c-spi, power-supplies-regulators]
+needs:
+  - reading a schematic | reading-schematics
+  - decoupling capacitors | power-supplies-regulators
+  - resistance and heat in a wire | voltage-current-resistance
+  - impedance | capacitors-inductors-rc
+  - footprints and pin 1 | reading-datasheets
 reviewed: 2026-11-29
 sources:
   - Printed circuit board (substrates, copper weight, layers, vias, mask, assembly) | https://en.wikipedia.org/wiki/Printed_circuit_board

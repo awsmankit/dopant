@@ -2,7 +2,7 @@
 // Shared pieces: Scope.jsx (oscilloscope-style display) and scopeModel.js.
 export const figures = {
   'square-wave-harmonics': {
-    chapter: 'signals-and-oscilloscope',
+    chapter: 'waves-and-frequency',
     title: 'Build a square wave from sine waves',
     load: () => import('./SquareWaveHarmonics.jsx'),
   },
@@ -72,7 +72,7 @@ export const figures = {
     load: () => import('./NrzVsPam4Eye.jsx'),
   },
   'waveform-gallery': {
-    chapter: 'signals-and-oscilloscope',
+    chapter: 'waves-and-frequency',
     title: 'Five waveforms and what each measurement means',
     load: () => import('./WaveformGallery.jsx'),
   },

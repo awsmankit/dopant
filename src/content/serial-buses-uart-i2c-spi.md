@@ -5,6 +5,12 @@ level: intermediate
 minutes: 20
 format: lessons
 prerequisites: [microcontrollers-arduino, signals-and-oscilloscope]
+needs:
+  - bits, bytes and hex | programming-from-zero
+  - pins and pull-up resistors | microcontrollers-arduino
+  - frequency and square waves | waves-and-frequency
+  - the RC charging curve | capacitors-rc-timing
+  - logic levels | signals-and-oscilloscope
 reviewed: 2026-11-29
 sources:
   - I²C-bus specification and user manual, UM10204 Rev. 7.0 (NXP, 2021; read from a mirror copy because the nxp.com link returns 404) | https://www.pololu.com/file/0J435/UM10204.pdf

@@ -1,6 +1,11 @@
 // Figures for the "Start here" part: the big picture of how AI chips are made.
 // Data and maths live in startModel.js (tested in startModel.test.js).
 export const figures = {
+  'chip-zoom': {
+    chapter: 'big-picture',
+    title: 'Zoom into a chip',
+    load: () => import('./ChipZoom.jsx'),
+  },
   'stack-diagram': {
     chapter: 'big-picture',
     title: 'One op, ten layers',

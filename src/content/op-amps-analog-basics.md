@@ -5,6 +5,11 @@ level: intermediate
 minutes: 30
 format: lessons
 prerequisites: [transistors-bjt-mosfet]
+needs:
+  - decibels and log axes | numbers-for-electronics
+  - frequency and sine waves | waves-and-frequency
+  - the voltage divider | series-parallel-dividers
+  - the RC filter | capacitors-inductors-rc
 reviewed: 2026-11-29
 sources:
   - TI LM358B / LM2904B family datasheet, SLOS068AB (revised October 2024) | https://www.ti.com/lit/ds/symlink/lm358.pdf
@@ -28,7 +33,7 @@ Sensors give millivolts, supplies must hold steady, and clocks must ignore noise
 
 ## An op-amp alone only compares
 
-An op-amp multiplies the difference between its inputs by about 140,000. A tenth of a millivolt already pushes the output to its limit.
+An **op-amp** (operational amplifier) is a chip with two inputs, + and −, and one output. It multiplies the difference between its inputs by about 140,000. A tenth of a millivolt already pushes the output to its limit.
 
 ```figure
 id: opamp-open-loop
@@ -75,7 +80,7 @@ teaches: Two resistors set the gain (1 + Rf/Rg); the output clips at the supply,
 
 ## Five circuits, two rules
 
-With the two rules, Ohm's law works out every common op-amp circuit. Pick one and drag the inputs: V− stays equal to V+ until the output hits the supply.
+With feedback, two rules hold: **no current flows into either input**, and **the output adjusts until both inputs are at the same voltage**. With them, Ohm's law works out every common op-amp circuit. Pick one and drag the inputs: V− stays equal to V+ until the output hits the supply.
 
 ```figure
 id: opamp-core-circuits

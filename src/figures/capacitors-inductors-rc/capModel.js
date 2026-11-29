@@ -1,5 +1,6 @@
-// Maths for the capacitors, inductors and RC chapter. Pure functions; tested in capModel.test.js
-// against the numbers printed in src/content/capacitors-inductors-rc.md.
+// Maths for the two capacitor chapters: capacitors-rc-timing (capacitor basics, RC charging, the
+// debouncer) and capacitors-inductors-rc (filters, inductors, real capacitors). Pure functions; tested
+// in capModel.test.js against the numbers printed in those chapters.
 
 // ---------- capacitor basics: Q = C V, E = ½ C V², I = C dV/dt ----------
 
@@ -28,6 +29,16 @@ export function voltageAt(knots, t) {
   }
   return knots[knots.length - 1][1];
 }
+
+// ---------- RC charging as closing a gap ----------
+
+/** Fraction of the starting gap still left after n time constants: e^-n (36.8 % after one). */
+export const gapLeft = (n) => Math.exp(-n);
+/** Capacitor voltage t seconds into a run from v0 toward vEnd with time constant tau. */
+export const rcVoltage = (t, tau, v0, vEnd) => vEnd + (v0 - vEnd) * Math.exp(-t / tau);
+/** The gap across the resistor sets the current (Ohm's law), and the current sets how fast C rises. */
+export const gapCurrent = (gap, r) => gap / r;
+export const riseRate = (i, c) => i / c; // volts per second
 
 // ---------- RC low-pass and high-pass filters ----------
 

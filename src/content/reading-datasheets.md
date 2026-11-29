@@ -5,6 +5,12 @@ level: foundation
 minutes: 20
 format: lessons
 prerequisites: [reading-schematics]
+needs:
+  - reading schematic symbols | reading-schematics
+  - reading a graph and a log axis | numbers-for-electronics
+  - percent and tolerance | numbers-for-electronics
+  - frequency and MHz | waves-and-frequency
+  - power = volts × amps, and it becomes heat | voltage-current-resistance
 reviewed: 2026-11-29
 sources:
   - Understanding and Interpreting Standard-Logic Data Sheets (Texas Instruments application report SZZA036C, 2016) | https://www.ti.com/lit/an/szza036c/szza036c.pdf

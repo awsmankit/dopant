@@ -6,7 +6,7 @@ import { linear } from '../kit/scales.js';
 import { ui } from '../kit/theme.js';
 import { Label, SchematicSvg } from '../electronics/schematic.jsx';
 import { volts, amps } from '../electronics/format.js';
-import { capEnergy, charge, segmentCurrents, voltageAt } from './capModel.js';
+import { charge, segmentCurrents, voltageAt } from './capModel.js';
 
 // Aha: a capacitor's current is set by how fast its voltage changes, not by the voltage itself.
 // Drag the voltage; the current below is C times the slope. Flat voltage, no current, even at 5 V.
@@ -25,7 +25,6 @@ const yi = linear([-2.2e-3, 2.2e-3], [366, 246]);
 const CAP_X = 72;
 
 const uC = (q) => `${Number((q * 1e6).toPrecision(3))} µC`;
-const uJ = (e) => (e >= 1e-3 ? `${Number((e * 1e3).toPrecision(3))} mJ` : `${Number((e * 1e6).toPrecision(3))} µJ`);
 
 export default function CapacitorCurrentSlope() {
   const svgRef = useRef(null);
@@ -47,14 +46,13 @@ export default function CapacitorCurrentSlope() {
       title="A capacitor's current follows the slope of its voltage"
       kind="interactive"
       hint="Drag the orange dots to reshape the voltage across the 10 µF capacitor, and watch the current below."
-      caption="Current flows only while the voltage changes: I = C × (how fast V changes). A steep change needs a big current; a flat line needs none, however high it is. The charge on the plates is Q = C × V."
-      description={`Voltage across a 10 µF capacitor over 100 ms, set at 0, 25, 50, 75 and 100 ms to ${vs.map((x) => `${x} V`).join(', ')}. Currents in the four stretches: ${segs.map((s) => amps(s.i)).join(', ')}. At ${(tc * 1e3).toFixed(0)} ms the capacitor is at ${volts(v)}, holds ${uC(q)} and ${uJ(capEnergy(C, v))}, and the current is ${amps(i)}.`}
+      caption="Current flows only while the voltage changes: current = C × (how fast V changes). A steep change needs a big current; a flat line needs none, however high it is. Shortcut: microfarads × volts per millisecond = milliamps, so 10 µF rising 0.1 V each millisecond takes 1 mA."
+      description={`Voltage across a 10 µF capacitor over 100 ms, set at 0, 25, 50, 75 and 100 ms to ${vs.map((x) => `${x} V`).join(', ')}. Currents in the four stretches: ${segs.map((s) => amps(s.i)).join(', ')}. At ${(tc * 1e3).toFixed(0)} ms the capacitor is at ${volts(v)}, holds ${uC(q)}, and the current is ${amps(i)}.`}
       controls={
         <>
           <Readout label={`At ${(tc * 1e3).toFixed(0)} ms: voltage`} value={volts(v)} />
-          <Readout label="Current I = C dV/dt" value={amps(i)} />
-          <Readout label="Charge Q = C V" value={uC(q)} />
-          <Readout label="Energy ½ C V²" value={uJ(capEnergy(C, v))} />
+          <Readout label="Current = C × slope" value={amps(i)} />
+          <Readout label="Charge Q = C × V" value={uC(q)} />
           <Button onClick={() => setVs(START)}>Reset</Button>
         </>
       }

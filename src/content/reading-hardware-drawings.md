@@ -5,6 +5,12 @@ level: foundation
 minutes: 20
 format: lessons
 prerequisites: [big-picture]
+needs:
+  - pins and registers on a microcontroller | microcontrollers-arduino
+  - reading a schematic | reading-schematics
+  - unit prefixes | numbers-for-electronics
+  - bits, bytes, hex and 1 << n | programming-from-zero
+  - what a peak TOPS figure is | big-picture
 reviewed: 2026-11-29
 sources:
   - In-Datacenter Performance Analysis of a Tensor Processing Unit (Jouppi et al., ISCA 2017) | https://arxiv.org/abs/1704.04760

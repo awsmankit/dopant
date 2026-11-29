@@ -1,75 +1,33 @@
 ---
-title: Signals, frequency and the oscilloscope
-summary: How to describe a signal by period, amplitude, RMS and rise time, why a fast edge carries high frequencies, and how to set up an oscilloscope, probe a circuit and read the screen without fooling yourself.
+title: "The oscilloscope: seeing real signals"
+summary: How to set up an oscilloscope, probe a circuit and read the screen without fooling yourself - volts and time per division, the trigger, the scope's own speed limit, probe ringing, and logic levels.
 level: foundation
-minutes: 25
+minutes: 20
 format: lessons
-prerequisites: [capacitors-inductors-rc]
+prerequisites: [capacitors-inductors-rc, waves-and-frequency]
+needs:
+  - period, frequency, duty cycle, average and RMS | waves-and-frequency
+  - rise time, and why sharp edges hold high frequencies | waves-and-frequency
+  - prefixes such as nano, micro and mega | numbers-for-electronics
+  - capacitors, inductors and self-resonance | capacitors-inductors-rc
+  - absolute maximum and guaranteed values | reading-datasheets
 reviewed: 2026-11-29
 sources:
   - Tektronix, XYZs of Oscilloscopes primer (03W-8605-8) | https://download.tek.com/document/XYZs-of-Oscilloscopes_Primer_03W-8605-8.pdf
   - Keysight, Optimizing oscilloscope measurement accuracy on high-performance systems with active probes (application note 5988-5021EN) | https://prc.keysight.com/Content/PDF_Files/5988-5021EN.pdf
   - Microchip ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B (2020), Table 30-1 | https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/DataSheets/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf
-  - Square wave (waveform) (Fourier series of an ideal square wave) | https://en.wikipedia.org/wiki/Square_wave_(waveform)
   - Root mean square (RMS of common waveforms) | https://en.wikipedia.org/wiki/Root_mean_square
 ---
 
 ## Why this matters
 
-A schematic shows what is connected. An oscilloscope shows what the voltages actually do, moment by moment. Memory buses and chip-to-chip links are judged on a scope, and a careless setup can make a good signal look broken, or a broken one look fine.
+A circuit drawing shows what is connected. An **oscilloscope** (scope) draws what the voltages actually do, moment by moment, as a graph of volts against time. It is how you check a clock, a data line or a power rail, and a careless setup can make a good signal look broken, or a broken one look fine.
 
 ## What you will be able to do
 
-- Describe a signal by its period, amplitude, mean, RMS, duty cycle and rise time.
-- Set up a scope and probe so the screen shows the real signal.
+- Set the scales and trigger so a wave holds still on the screen.
+- Set up a probe so the screen shows the real signal.
 - Read a scope screen and say whether a logic signal is safe.
-
-## Describe a wave in numbers
-
-**Period** is the time for one repeat; frequency is 1 / period. **Mean** is the average level, and **RMS** is the steady voltage that would heat a resistor the same. They differ whenever the signal is not constant.
-
-```figure
-id: waveform-gallery
-kind: interactive
-what: Five small scope screens on a common time axis of two 4 µs periods: a sine (1.5 V peak, with peak, peak to peak and an RMS line at 1.06 V; its peak can be dragged), a 0 to 3.3 V square wave with its 10 % to 90 % rise time bracketed, a 0 to 3.3 V pulse train whose falling edge can be dragged to change the duty cycle (25 % to start, with mean 0.825 V and RMS 1.65 V as dashed lines), a triangle (RMS = peak / √3) and a noisy DC level.
-teaches: What period, peak to peak, mean, RMS, duty cycle and rise time mean on a real waveform, and that mean and RMS separate as the duty cycle shrinks.
-```
-
-<details class="more"><summary>More detail: every measurement, with the formulas</summary>
-
-A **periodic** signal repeats the same pattern; a **single-shot** (transient) signal happens once.
-
-- **Period T** is the time for one full repetition. **Frequency f** = 1 / T, in hertz. An ATmega328P board with a 16 MHz crystal has a clock period of 1 / 16 MHz = 62.5 ns.
-- **Peak** is the largest distance from zero; **peak to peak (V<sub>pp</sub>)** is maximum minus minimum. A sine with 1.5 V peak has V<sub>pp</sub> = 3.0 V.
-- **Mean (DC value)** is the average over a period.
-- **RMS (root mean square)** is the square root of the mean of the squared voltage: the DC voltage that dissipates the same average power in a resistor. For a sine, RMS = peak / √2, so 1.5 / 1.414 = 1.06 V. A square wave symmetric about zero has RMS = peak; a triangle has peak / √3.
-- **Duty cycle** is the fraction of each period the signal is high: 1 µs high in every 4 µs is 25 %. For a 0 to V logic signal, mean = duty × V and RMS = V × √duty. At 3.3 V and 25 %: mean 0.825 V, RMS 1.65 V. A multimeter on DC reads the mean.
-- **Rise time** is the time from 10 % to 90 % of the step; fall time is the same going down. The Tektronix primer uses this convention, which ignores the rounded corners.
-
-A **square wave** has a 50 % duty cycle; a **pulse** train can have any. **Noise** is random fluctuation with no repeating pattern, present at some level on every real signal.
-
-</details>
-
-## A sharp edge is many sine waves
-
-A square wave is a sum of sine waves at odd multiples of its frequency. Its edges are only as sharp as the highest one it keeps, so edge speed, not clock rate, sets the frequencies a wire must carry.
-
-```figure
-id: square-wave-harmonics
-kind: interactive
-what: A scope screen showing a 1 MHz square wave being built from sine waves, beside a bar chart of the 1st, 3rd, 5th, 7th and 9th harmonic amplitudes (1.27, 0.42, 0.25, 0.18, 0.14 for the ideal square wave). The bar tops are dragged to set how much of each harmonic is added; the sum is drawn over the ideal square wave with its rise time and error read out. Buttons give the 1st only, 1st and 3rd, all five, and slow the target edge to 100 ns, which shows the high harmonics are barely needed.
-teaches: A square wave is a sum of odd sine harmonics, and steeper edges need more of the high-frequency ones.
-```
-
-<details class="more"><summary>More detail: the series, and the rise time and bandwidth rule</summary>
-
-An ideal square wave of amplitude 1 and frequency f is (4/π) × [sin(2πft) + sin(2π·3ft)/3 + sin(2π·5ft)/5 + …]: only odd harmonics, each 1/n of the fundamental's 4/π = 1.27. A 1 MHz square wave sent through a circuit that only passes frequencies below about 2 MHz keeps only its fundamental and comes out as a sine.
-
-Keysight's application note puts it directly: for digital signals "the spectral content is determined primarily by edge speeds, not the signal's repetition rate". It gives F = 0.5 / rise time as a conservative estimate, so a 2 ns edge has significant content up to about 250 MHz, even if it repeats at 1 kHz.
-
-The same rule runs the other way. A system with −3 dB bandwidth B (where a sine's measured amplitude has fallen to 70.7 %) has a minimum rise time of about **t<sub>r</sub> ≈ 0.35 / B** (Keysight). Tektronix writes B = K / t<sub>r</sub>, with K = 0.35 typical below 1 GHz and 0.40 to 0.45 above. It assumes a smooth, roughly Gaussian roll-off.
-
-</details>
 
 ## The scope draws volts against time
 
@@ -96,7 +54,7 @@ teaches: Volts/div and time/div give the screen its units, the trigger level mus
 
 ## A slow scope shows a slow edge
 
-Every scope has its own rise time, about 0.35 / bandwidth, and it adds to the signal's. To read an edge within about 2 %, the scope must be five times faster than the edge.
+A scope's **bandwidth** is the frequency at which a sine on its screen has shrunk to 70.7 % of its true size. Its own rise time is about 0.35 ÷ bandwidth, and it adds to the signal's. To read an edge within about 2 %, the scope must be five times faster than the edge.
 
 ```figure
 id: scope-bandwidth-edge
@@ -211,9 +169,9 @@ On the screen above: amplitude 5 div × 1 V = 5 V. Period 4 div × 500 ns = 2 µ
 
 ## Check yourself
 
-<details><summary>1. A signal is a 0 to 3.3 V pulse train with a period of 8 µs and a 1 µs high time. What are its frequency, duty cycle, mean value and RMS value?</summary>
+<details><summary>1. A 0 to 3.3 V square wave smears across the screen as several copies that do not line up, and the trigger arrow sits at 4 V. What is wrong, and how do you fix it?</summary>
 
-f = 1 / 8 µs = 125 kHz. Duty cycle = 1 / 8 = 12.5 %. Mean = 0.125 × 3.3 = 0.4125 V. RMS = 3.3 × √0.125 = 3.3 × 0.3536 = 1.17 V. The RMS value is much larger than the mean because the signal spends little time high but is at full voltage when it is.
+The trigger level is above the top of the wave, so the wave never crosses it and the trigger never fires. In auto mode the scope draws anyway, starting each sweep at a random point, so the copies do not line up. Drag the level onto the wave, for example to 1.65 V, halfway up the edge, and check the trigger source is the channel you are looking at.
 </details>
 
 <details><summary>2. You must measure a 5 ns rise-time edge to within about 2 %. What scope rise time and bandwidth do you need, and what will a 200 MHz scope display?</summary>

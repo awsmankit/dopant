@@ -5,6 +5,13 @@ level: intermediate
 minutes: 25
 format: lessons
 prerequisites: [pcb-design-and-reading, signals-and-oscilloscope]
+needs:
+  - using an oscilloscope and probe | signals-and-oscilloscope
+  - what a short circuit does | voltage-current-resistance
+  - decoupling capacitors | power-supplies-regulators
+  - logic levels | signals-and-oscilloscope
+  - what a clock signal is | waves-and-frequency
+  - a microcontroller and its pins | microcontrollers-arduino
 reviewed: 2026-11-29
 sources:
   - ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B (Microchip, 2020): clock fuses, serial programming, signature bytes, supply current | https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/DataSheets/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf

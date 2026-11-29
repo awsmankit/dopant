@@ -12,7 +12,8 @@
 //
 // `interactive: true` marks chapters that have a hands-on simulator page; every other chapter is a
 // text chapter in src/content/<id>.md. `planned: true` chapters are in the course plan but not written
-// yet: they show as "Coming soon" and the content checks skip them.
+// yet: they show as "Coming soon" and the content checks skip them. `optional: true` marks an advanced
+// chapter a learner can skip on a first pass.
 
 export const PARTS = [
   {
@@ -20,10 +21,9 @@ export const PARTS = [
     level: 'Where to begin',
     title: 'Start here',
     room: 'Overview',
-    goal: 'See the whole journey, and learn to read the documents every hardware engineer reads.',
+    goal: 'See the whole journey, from a battery to an AI chip, before you start.',
     chapters: [
-      { id: 'big-picture', title: 'From a PyTorch op to silicon: how AI chips are made, and by whom' },
-      { id: 'reading-hardware-drawings', title: 'A field guide to reading hardware drawings and documents' },
+      { id: 'big-picture', title: 'The big picture: from a battery to an AI chip' },
     ],
   },
   {
@@ -34,12 +34,15 @@ export const PARTS = [
     goal: 'Understand voltage, current and the parts every circuit is built from, and read a schematic.',
     chapters: [
       { id: 'voltage-current-resistance', title: 'Voltage, current and resistance', interactive: true },
+      { id: 'numbers-for-electronics', title: 'The numbers of electronics: units, powers of ten and graphs' },
       { id: 'series-parallel-dividers', title: 'Series, parallel and voltage dividers' },
+      { id: 'waves-and-frequency', title: 'Waves and frequency' },
+      { id: 'capacitors-rc-timing', title: 'Capacitors and RC timing' },
+      { id: 'capacitors-inductors-rc', title: 'Filters, inductors and real capacitors' },
       { id: 'reading-schematics', title: 'Reading schematics' },
       { id: 'reading-datasheets', title: 'Reading datasheets and part markings' },
-      { id: 'capacitors-inductors-rc', title: 'Capacitors, inductors and RC timing' },
       { id: 'power-supplies-regulators', title: 'Power supplies, regulators and decoupling' },
-      { id: 'signals-and-oscilloscope', title: 'Signals, frequency and the oscilloscope' },
+      { id: 'signals-and-oscilloscope', title: 'The oscilloscope: seeing real signals' },
       { id: 'diodes-leds', title: 'Semiconductors: diodes and LEDs' },
       { id: 'transistors-bjt-mosfet', title: 'Transistors: BJTs, MOSFETs and the switch' },
       { id: 'op-amps-analog-basics', title: 'Amplifiers, op-amps and analog basics' },
@@ -52,11 +55,13 @@ export const PARTS = [
     room: 'Bench',
     goal: 'Program a real chip, connect it to the world, and understand the board it lives on.',
     chapters: [
+      { id: 'programming-from-zero', title: 'Programming from zero: your first Arduino sketch' },
       { id: 'microcontrollers-arduino', title: 'Microcontrollers: programming a real chip (Arduino)' },
+      { id: 'reading-hardware-drawings', title: 'A field guide to reading hardware drawings and documents' },
       { id: 'sensors-adc-dac', title: 'Sensors and the analog world: ADCs and DACs' },
       { id: 'serial-buses-uart-i2c-spi', title: 'How chips talk: UART, I²C and SPI' },
       { id: 'pcb-design-and-reading', title: 'Printed circuit boards: reading and designing them' },
-      { id: 'high-speed-signal-integrity', title: 'High-speed boards: signal integrity, impedance and power integrity' },
+      { id: 'high-speed-signal-integrity', title: 'High-speed boards: signal integrity, impedance and power integrity', optional: true },
       { id: 'debugging-and-bring-up', title: 'Debugging hardware and bringing up a new board' },
     ],
   },
