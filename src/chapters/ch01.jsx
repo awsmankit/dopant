@@ -1,5 +1,6 @@
 import { E12_RANGE } from '../sim/resistors.js';
 import { SOURCES } from '../course/facts.js';
+import { chapterNumber } from '../course/curriculum.js';
 
 const distinct = (values) => new Set(values).size;
 
@@ -427,8 +428,8 @@ export const chapter = {
           </p>
           <h3 className="pad__subhead">Coming next</h3>
           <p>
-            Chapter 2 puts more than one part in the circuit: series and parallel, and the voltage
-            divider. That's how a sensor's reading becomes a voltage a chip can read.
+            <a href="#/chapter/series-parallel-dividers">Chapter {chapterNumber('series-parallel-dividers')}</a> puts more
+            than one part in the circuit: series and parallel, and the voltage divider. That's how a sensor's reading becomes a voltage a chip can read.
           </p>
         </>
       ),

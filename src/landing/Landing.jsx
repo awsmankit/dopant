@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ALL_CHAPTERS } from '../course/curriculum.js';
+import { ALL_CHAPTERS, chapterNumber } from '../course/curriculum.js';
 import { LAYERS as PACKAGE_LAYERS } from '../three/packageLayers.js';
 import { hasWebGL, useReducedMotion } from '../figures/kit/hooks.js';
 import { STAGES, mid } from '../roadmap/roadmapData.js';
@@ -175,7 +175,7 @@ export default function Landing({ completion, isAvailable }) {
         <h2 className="lp-final__title">
           Your first circuit is <em>one click away.</em>
         </h2>
-        <p>{done ? `You have finished ${done} of ${open.length} chapters. Next: ${next.title}.` : 'Chapter 1 maps the whole stack in six drawings you can play with. Chapter 3 puts a battery, a resistor and an LED in your hands.'}</p>
+        <p>{done ? `You have finished ${done} of ${open.length} chapters. Next: ${next.title}.` : `Chapter 1 maps the whole journey in drawings you can play with. Chapter ${chapterNumber('voltage-current-resistance')} puts a battery, a resistor and an LED in your hands.`}</p>
         <a className="lp-btn lp-btn--solid" href={startHref}>{startLabel}</a>
       </section>
     </div>

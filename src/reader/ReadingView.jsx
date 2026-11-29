@@ -3,6 +3,7 @@ import { loadTextChapter } from '../content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID } from '../course/curriculum.js';
 import FigureMount from '../figures/FigureMount.jsx';
 import { readProgress, writeProgress } from '../progress.js';
+import { GlossaryTips, markGlossary } from './Glossary.jsx';
 
 const LEVEL_LABEL = {
   foundation: 'Foundation',
@@ -123,6 +124,13 @@ export default function ReadingView({ id, isAvailable }) {
   const headingIds = state.id === id && data ? data.headings.map((h) => h.id) : [];
   const active = useActiveSection(headingIds);
   const tocRef = useRef(null);
+  const proseRef = useRef(null);
+
+  // Mark the first use of each glossary term once the chapter's HTML is on the page.
+  useEffect(() => {
+    if (!proseRef.current || state.id !== id || !state.data) return undefined;
+    return markGlossary(proseRef.current, id);
+  }, [state, id]);
 
   // Keep the highlighted entry visible when the sidebar itself is taller than the window.
   useEffect(() => {
@@ -192,9 +200,34 @@ export default function ReadingView({ id, isAvailable }) {
                   ))}
                 </li>
               )}
+              {entry.optional && <li><span className="badge badge--optional">Optional on a first pass</span></li>}
             </ul>
 
-            <div className="prose">
+            {data.meta.needs?.length > 0 && (
+              <aside className="needs" aria-labelledby="needs-title">
+                <p id="needs-title" className="needs__title">Before this chapter, you should know</p>
+                <ul>
+                  {data.meta.needs.map((raw) => {
+                    const [idea, ref] = raw.split('|').map((x) => x.trim());
+                    const target = CHAPTER_BY_ID[ref];
+                    const done = !!readProgress(ref).complete;
+                    return (
+                      <li key={raw} className={done ? 'is-done' : undefined}>
+                        <span className="needs__idea">{idea}</span>
+                        {target && (
+                          <a className="needs__where" href={chapterHref(ref)}>
+                            {done ? '✓ ' : ''}Chapter {target.number}: {target.title}
+                          </a>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <p className="needs__hint">Not sure about one? Open that chapter first; it is short.</p>
+              </aside>
+            )}
+
+            <div className="prose" ref={proseRef}>
               {segs.map((seg, i) => {
                 const endsLesson = lessons.includes(seg.section) && segs[i + 1]?.section !== seg.section;
                 return (
@@ -217,6 +250,8 @@ export default function ReadingView({ id, isAvailable }) {
                 );
               })}
             </div>
+
+            <GlossaryTips rootRef={proseRef} />
 
             <section className="reader__sources" aria-labelledby="sources-title">
               <h3 id="sources-title" className="pad__subhead">Sources</h3>

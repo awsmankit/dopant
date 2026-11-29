@@ -15,6 +15,7 @@ const INTERACTIVE = { 'voltage-current-resistance': ch01 };
 
 const PackageTrial = lazy(() => import('./trial/PackageTrial.jsx'));
 const RoadmapPage = lazy(() => import('./roadmap/RoadmapPage.jsx'));
+const GlossaryPage = lazy(() => import('./reader/Glossary.jsx').then((m) => ({ default: m.GlossaryPage })));
 const FigurePage = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigurePage })));
 const FigureGallery = lazy(() => import('./figures/FigurePages.jsx').then((m) => ({ default: m.FigureGallery })));
 const TRIAL_HASH = '#/3d-package';
@@ -31,6 +32,7 @@ function parseRoute(hash) {
   if (hash === '#/figures') return { type: 'figures' };
   if (hash === '#/progress') return { type: 'progress' };
   if (hash === '#/roadmap') return { type: 'roadmap' };
+  if (hash === '#/glossary') return { type: 'glossary' };
   const fig = hash.match(/^#\/figure\/([a-z0-9-]+)$/);
   if (fig) return { type: 'figure', id: fig[1] };
   const m = hash.match(/^#\/chapter\/([a-z0-9-]+)$/);
@@ -83,7 +85,7 @@ function CourseMap({ open, onClose, currentId, completion }) {
                     const number = CHAPTER_BY_ID[ch.id].number;
                     const available = isAvailable(ch.id);
                     const isCurrent = ch.id === currentId;
-                    const state = completion[ch.id] ? 'Complete' : isCurrent ? 'Open now' : statusOf(ch.id);
+                    const state = (completion[ch.id] ? 'Complete' : isCurrent ? 'Open now' : statusOf(ch.id)) + (ch.optional ? ' · optional' : '');
                     return (
                       <li key={ch.id}>
                         {available ? (
@@ -143,6 +145,10 @@ export default function App() {
           <Landing completion={completion} isAvailable={isAvailable} />
         ) : route.type === 'progress' ? (
           <ProgressPage progress={progress} isAvailable={isAvailable} />
+        ) : route.type === 'glossary' ? (
+          <Suspense fallback={<p className="stage__msg">Loading…</p>}>
+            <GlossaryPage />
+          </Suspense>
         ) : route.type === 'roadmap' ? (
           <Suspense fallback={<p className="stage__msg">Loading the roadmap…</p>}>
             <RoadmapPage progress={progress} isAvailable={isAvailable} />

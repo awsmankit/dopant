@@ -78,6 +78,9 @@ export default function SiteHeader({ route, entry, completion, isAvailable, onOp
         Roadmap
       </a>
       <PartsMenu currentPartId={inChapter ? entry.part.id : null} isAvailable={isAvailable} onNavigate={() => setMenuOpen(false)} />
+      <a className="hdr-link" href="#/glossary" aria-current={route.type === 'glossary' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
+        Glossary
+      </a>
       <a className="hdr-link" href="#/progress" aria-current={route.type === 'progress' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
         My progress
       </a>
