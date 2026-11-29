@@ -87,8 +87,11 @@ export function renderMarkdown(body) {
     renderer: {
       heading({ tokens, depth }) {
         const inner = this.parser.parseInline(tokens);
-        const text = inner.replace(/<[^>]+>/g, '');
-        const id = slugify(text);
+        const raw = inner.replace(/<[^>]+>/g, '');
+        // The id is made from the escaped text (unchanged, so saved lesson progress keeps working);
+        // the text shown in the sidebar is unescaped so quotes do not appear as &quot; or &#39;.
+        const id = slugify(raw);
+        const text = raw.replace(/&(quot|#39|amp|lt|gt);/g, (_, e) => ({ quot: '"', '#39': "'", amp: '&', lt: '<', gt: '>' })[e]);
         if (depth === 2) headings.push({ id, text, depth });
         return `<h${depth} id="${id}">${inner}</h${depth}>\n`;
       },

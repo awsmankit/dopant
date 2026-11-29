@@ -23,12 +23,12 @@ function words(text) {
 }
 
 export const LESSON_LIMITS = {
-  why: 100, // visible words in "Why this matters"
-  outcomes: 90, // visible words in "What you will be able to do"
-  run: 180, // visible words between two figures inside the lessons
-  mistakes: 220,
-  goDeeper: 220,
-  totalVisible: 1900, // everything a reader sees before "Check yourself"
+  why: 60, // visible words in "Why this matters"
+  outcomes: 50, // visible words in "What you will be able to do"
+  run: 90, // visible words between two figures inside the lessons
+  mistakes: 120,
+  goDeeper: 120,
+  totalVisible: 800, // everything a reader sees before "Check yourself"
   minLessons: 3,
   minTotalWords: 600, // including folds, so detail is moved, not deleted
 };
