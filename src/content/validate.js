@@ -69,6 +69,13 @@ export function validateChapter(id, raw, ctx) {
     if (at === -1) errors.push(`prerequisite "${pre}" is not a chapter id`);
     else if (at >= myIndex) errors.push(`prerequisite "${pre}" does not come before this chapter`);
   }
+  // Optional "Before this chapter" list: `- plain idea | chapter-id`, shown as a box at the top.
+  for (const raw of meta.needs ?? []) {
+    const [idea, ref] = String(raw).split('|').map((s) => s.trim());
+    if (!idea || !ref) errors.push(`needs item must be "plain idea | chapter-id": ${raw}`);
+    else if (ctx.order.indexOf(ref) === -1) errors.push(`needs item points at unknown chapter "${ref}"`);
+    else if (ctx.order.indexOf(ref) >= myIndex) errors.push(`needs item "${idea}" points at "${ref}", which does not come before this chapter`);
+  }
 
   const sources = (meta.sources ?? []).map(parseSource);
   if (sources.length < LIMITS.minSources) errors.push(`needs at least ${LIMITS.minSources} sources`);

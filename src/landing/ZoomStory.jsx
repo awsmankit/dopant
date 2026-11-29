@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 // - Reticle limit 26 mm × 33 mm: the largest field a lithography scanner exposes in one shot.
 // - Gate (contacted poly) pitch about 50 nm in 5 nm-class processes (TSMC N5 is reported at 51 nm).
 
-const STEPS = [
+export const STEPS = [
   {
     id: 'board',
     size: 'about 25 cm across',
@@ -46,7 +46,7 @@ const GREEN = '#1d5c3a';
 const TRACE = '#3f8f60';
 const GOLD = '#d8b04c';
 
-function Board() {
+export function Board() {
   return (
     <svg viewBox="0 0 400 400" aria-hidden="true">
       <rect x="24" y="70" width="352" height="250" rx="10" fill={GREEN} />
@@ -89,7 +89,7 @@ function Board() {
   );
 }
 
-function Package() {
+export function Package() {
   const hbm = [[78, 104], [78, 206], [282, 104], [282, 206]];
   return (
     <svg viewBox="0 0 400 400" aria-hidden="true">
@@ -128,7 +128,7 @@ function Package() {
   );
 }
 
-function Die() {
+export function Die() {
   const cores = [];
   for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) cores.push([84 + c * 40, 84 + r * 58 + (r > 1 ? 52 : 0)]);
   return (
@@ -167,7 +167,7 @@ function Die() {
   );
 }
 
-function Transistors() {
+export function Transistors() {
   const fins = [96, 128, 232, 264];
   const gates = [70, 120, 170, 220, 270, 320];
   return (
