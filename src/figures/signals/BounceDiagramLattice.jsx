@@ -68,7 +68,7 @@ export default function BounceDiagramLattice() {
             <Button key={r} onClick={() => setRs(r)} primary={rs === r}>{`Rs = ${r} Ω`}</Button>
           ))}
           <Readout label="Launched wave" value={`3.3 × 50 / (${rs} + 50) = ${launched(rs).toFixed(3)} V`} />
-          <Readout label="Source reflection ρs" value={rho.toFixed(3)} tone={Math.abs(rho) < 0.01 ? 'good' : undefined} />
+          <Readout label="Source reflection Γs" value={rho.toFixed(3)} tone={Math.abs(rho) < 0.01 ? 'good' : undefined} />
           <Readout label="Receiver peak" value={`${peak.toFixed(3)} V`} tone={peak > V_SRC + 0.01 ? 'bad' : 'good'} />
         </>
       }
