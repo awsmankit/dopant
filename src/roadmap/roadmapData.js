@@ -1,0 +1,458 @@
+// The learning roadmap: seven stages from software and AI into chip design, plus a robotics branch.
+//
+// Every stage points at the chapters that teach it (ids from src/course/curriculum.js), one live figure
+// to try (ids from the figure registries), the things to build, the kit and tools, and one real-world
+// example. Hours are honest study-time estimates for a working software engineer, as [low, high];
+// the timeline uses the midpoint. roadmapData.test.js checks every chapter and figure id.
+//
+// Facts used in the real-world examples:
+// - Apple A14 Bionic (2020): 11.8 billion transistors (Apple keynote, Sept 2020).
+// - ESP32-C3 uses a 32-bit RISC-V core (Espressif ESP32-C3 datasheet).
+// - Pentium FDIV (1994): five missing entries in the divider's lookup table; Intel took a
+//   US$475 million charge in January 1995.
+// - TPU v1: a 256 × 256 systolic array of 8-bit MACs, 65,536 in all (Jouppi et al., ISCA 2017).
+// - Flight-controller firmware such as Betaflight runs its PID loop at kilohertz rates (commonly 4–8 kHz).
+
+export const STAGES = [
+  {
+    id: 'overview',
+    n: 0,
+    short: 'Big picture',
+    title: 'See the whole stack',
+    color: '#8e1f6b',
+    hours: [20, 45],
+    motion: 'nand',
+    goal: 'Follow one instruction from transistors to a running program.',
+    real: {
+      title: 'The chip in your phone',
+      stat: { big: '10 billion+', small: 'transistors on one phone chip' },
+      text: 'Phone chips have carried more than ten billion transistors since 2020, arranged in the same layers you will climb down.',
+    },
+    build: [
+      'Finish Nand2Tetris part 1: a whole computer from NAND gates',
+      'Explain, gate by gate, how a CPU adds two numbers',
+    ],
+    kit: [{ name: 'Nothing to buy', note: 'all in the browser' }],
+    tools: ['Nand2Tetris hardware simulator'],
+    resources: [
+      { name: 'Nand2Tetris, part 1', url: 'https://www.nand2tetris.org' },
+      { name: 'Code, by Charles Petzold', note: 'book' },
+    ],
+    chapters: ['big-picture', 'reading-hardware-drawings'],
+    milestone: 'You can trace one instruction from transistors to software.',
+    figure: {
+      id: 'switch-level-gate-explorer',
+      kind: 'interactive',
+      what: 'Transistor switches wired into a logic gate. Toggle the inputs and watch which switches conduct.',
+      teaches: 'A logic gate is just transistors used as switches.',
+    },
+  },
+  {
+    id: 'electronics',
+    n: 1,
+    short: 'Electronics',
+    title: 'Electronics you can touch',
+    color: '#d9621f',
+    hours: [60, 100],
+    motion: 'current',
+    goal: 'Read a schematic, build it on a breadboard and measure it.',
+    real: {
+      title: 'Why every LED has a resistor beside it',
+      stat: { big: '20 mA', small: 'a typical current for a common 5 mm LED' },
+      text: 'An LED alone pulls as much current as the supply can give and burns out. The resistor sets the current.',
+    },
+    build: [
+      'Light an LED with a resistor you calculated',
+      'Read a button with a pull-up resistor',
+      'Read a sensor with a microcontroller',
+      'Switch a motor through a transistor',
+    ],
+    kit: [
+      { name: 'Breadboard and jumper wires', note: 'about $10' },
+      { name: 'Digital multimeter', note: 'about $15–30' },
+      { name: 'Parts kit: resistors, LEDs, capacitors, transistors', note: 'about $15' },
+      { name: 'ESP32 or Arduino Uno board', note: 'about $5–25' },
+    ],
+    tools: ['Falstad circuit simulator', 'Arduino IDE'],
+    resources: [
+      { name: 'Practical Electronics for Inventors', note: 'book' },
+      { name: 'Falstad circuit simulator', url: 'https://www.falstad.com/circuit/' },
+    ],
+    chapters: [
+      'voltage-current-resistance',
+      'series-parallel-dividers',
+      'reading-schematics',
+      'reading-datasheets',
+      'capacitors-inductors-rc',
+      'power-supplies-regulators',
+      'signals-and-oscilloscope',
+      'diodes-leds',
+      'transistors-bjt-mosfet',
+      'op-amps-analog-basics',
+      'microcontrollers-arduino',
+      'sensors-adc-dac',
+      'serial-buses-uart-i2c-spi',
+    ],
+    milestone: 'You build a circuit from its schematic and check it with the meter.',
+    figure: {
+      id: 'led-resistor-sweep',
+      kind: 'interactive',
+      what: 'An LED and resistor circuit; change the resistor and watch the current and brightness.',
+      teaches: 'The resistor, not the LED, sets the current.',
+    },
+  },
+  {
+    id: 'logic',
+    n: 2,
+    short: 'Logic + Verilog',
+    title: 'Digital logic and Verilog',
+    color: '#2457b5',
+    hours: [80, 120],
+    motion: 'parallel',
+    goal: 'Design hardware in Verilog and prove it works in simulation.',
+    shift: 'Verilog looks like code, but every line describes wires and gates that all work at the same moment.',
+    real: {
+      title: 'Traffic lights and keyboards',
+      stat: { big: '2 flip-flops', small: 'store which of its four states a simple traffic light is in' },
+      text: 'A traffic light controller and the debouncer behind each key are state machines: a few flip-flops and the rules for moving between states.',
+    },
+    build: [
+      'Solve every HDLBits problem',
+      'A traffic-light state machine, tested in simulation',
+      'A UART transmitter, checked on a waveform viewer',
+    ],
+    kit: [{ name: 'Nothing to buy yet', note: 'simulation only' }],
+    tools: ['Icarus Verilog or Verilator', 'GTKWave', 'HDLBits (in the browser)'],
+    resources: [
+      { name: 'Digital Design and Computer Architecture, RISC-V Edition (Harris & Harris)', note: 'book' },
+      { name: 'HDLBits', url: 'https://hdlbits.01xz.net/wiki/Main_Page' },
+    ],
+    chapters: [
+      'cmos-logic-gates',
+      'boolean-algebra-combinational',
+      'binary-arithmetic-number-formats',
+      'latches-flip-flops',
+      'clocks-and-timing',
+      'state-machines-counters',
+      'memory-sram-dram',
+      'verilog-systemverilog-basics',
+      'simulation-testbenches-waveforms',
+    ],
+    milestone: 'A state machine you wrote passes a testbench you wrote.',
+    figure: {
+      id: 'traffic-light-fsm',
+      kind: 'interactive',
+      what: 'A traffic-light state machine: its state diagram and the lights it drives, clock by clock.',
+      teaches: 'A state machine is a register that holds the state plus logic that picks the next one.',
+    },
+  },
+  {
+    id: 'arch',
+    n: 3,
+    short: 'CPU + FPGA',
+    title: 'Build a CPU on an FPGA',
+    color: '#2a6b43',
+    hours: [100, 150],
+    motion: 'pipeline',
+    goal: 'Write a RISC-V processor and run it on a real FPGA board.',
+    real: {
+      title: 'RISC-V ships in real products',
+      stat: { big: '~40', small: 'instructions in RV32I, the RISC-V base set' },
+      text: 'The ESP32-C3, a microcontroller used in many smart-home gadgets, runs on a RISC-V core: the same instruction set you will build.',
+    },
+    build: [
+      'A UART on the FPGA that talks to your laptop',
+      'A single-cycle RISC-V CPU',
+      'The same CPU, pipelined into five stages',
+      'A small C program running on your own CPU',
+    ],
+    kit: [
+      { name: 'Tang Nano 9K', note: 'under $30, open-source tools' },
+      { name: 'or iCEBreaker', note: 'open-source tools' },
+      { name: 'or Digilent Basys 3 / Arty A7', note: 'industry tools (Vivado)' },
+    ],
+    tools: ['Yosys + nextpnr', 'AMD Vivado', 'RISC-V GCC'],
+    resources: [
+      { name: 'MIT 6.004 Computation Structures', url: 'https://ocw.mit.edu/courses/6-004-computation-structures-spring-2017/' },
+      { name: 'Computer Organization and Design, RISC-V Edition (Patterson & Hennessy)', note: 'book' },
+    ],
+    chapters: [
+      'fpga-architecture-and-flow',
+      'instruction-sets-riscv',
+      'datapath-alu',
+      'build-a-cpu-verilog',
+      'pipelining-hazards',
+      'caches-memory-hierarchy',
+      'virtual-memory-interrupts-io-buses',
+      'modern-cpu-microarchitecture',
+      'multicore-coherence-consistency',
+      'performance-analysis',
+    ],
+    milestone: 'Your own CPU runs a program on real hardware.',
+    figure: {
+      id: 'fpga-fabric-diagram',
+      kind: 'interactive',
+      what: 'The inside of an FPGA: logic blocks, lookup tables and the routing between them.',
+      teaches: 'An FPGA is a grid of small configurable logic blocks joined by programmable wires.',
+    },
+  },
+  {
+    id: 'verify',
+    n: 4,
+    short: 'Verification',
+    title: 'Verification: find the bugs first',
+    color: '#b50f27',
+    hours: [60, 100],
+    motion: 'verify',
+    goal: 'Prove a design works before anyone pays to make it.',
+    real: {
+      title: 'The $475 million division bug',
+      stat: { big: '5', small: 'missing table entries behind the Pentium bug' },
+      text: "In 1994 five missing entries in a lookup table made some of the Pentium's divisions wrong. Intel set aside $475 million to replace chips.",
+    },
+    build: [
+      'A cocotb testbench for your CPU, in Python',
+      'A coverage report showing what you did and did not test',
+      'One property proven with formal verification',
+    ],
+    kit: [{ name: 'Nothing to buy', note: 'all free software' }],
+    tools: ['cocotb (Python)', 'Verilator', 'SystemVerilog + UVM', 'SymbiYosys (formal)'],
+    resources: [
+      { name: 'cocotb', url: 'https://www.cocotb.org' },
+      { name: 'Verification Academy', url: 'https://verificationacademy.com' },
+    ],
+    chapters: ['simulation-testbenches-waveforms', 'verification-uvm-formal'],
+    milestone: 'You find bugs on purpose, and can show what you tested.',
+    figure: {
+      id: 'blocking-vs-nonblocking-waveform',
+      kind: 'interactive',
+      what: 'The same Verilog written with blocking and non-blocking assignments, and the different waveforms they produce.',
+      teaches: 'One character of Verilog can change the hardware; simulation is how you catch it.',
+    },
+  },
+  {
+    id: 'ai',
+    n: 5,
+    short: 'AI hardware',
+    title: 'AI hardware',
+    color: '#b38600',
+    hours: [100, 150],
+    motion: 'systolic',
+    goal: 'Know why AI chips are shaped the way they are, and build a small one.',
+    edge: 'Your AI background is the advantage here.',
+    real: {
+      title: "Google's first TPU",
+      stat: { big: '65,536', small: 'multiply-add cells in TPU v1' },
+      text: 'Its core is a 256 × 256 grid of multiply-add cells, 65,536 in all, each passing numbers to its neighbours every clock.',
+    },
+    build: [
+      'A matrix-multiply kernel in CUDA, then in Triton',
+      'A systolic-array multiplier in Verilog, on your FPGA',
+      'A Python performance model of a small accelerator',
+      'A tiny MNIST network running on your own hardware',
+    ],
+    kit: [
+      { name: 'Your FPGA board', note: 'from stage 3' },
+      { name: 'An NVIDIA GPU', note: 'or rent one in the cloud' },
+    ],
+    tools: ['CUDA', 'Triton', 'PyTorch profiler', 'Nsight Compute'],
+    resources: [
+      { name: 'MIT 6.5940 Efficient ML', url: 'https://efficientml.ai' },
+      { name: 'Programming Massively Parallel Processors (Kirk & Hwu)', note: 'book' },
+      { name: 'Efficient Processing of Deep Neural Networks (Sze et al.)', note: 'book' },
+    ],
+    chapters: [
+      'gpu-architecture',
+      'ai-workloads-on-hardware',
+      'roofline-bottleneck-analysis',
+      'systolic-arrays-dataflow',
+      'numerics-for-ai',
+      'memory-systems-for-ai',
+      'interconnect-and-scale-out',
+      'power-thermals-efficiency',
+      'ai-compilers-and-software-stack',
+      'real-ai-chips-case-studies',
+      'designing-an-ai-accelerator',
+    ],
+    milestone: 'A project that joins AI and hardware: rare, and what employers look for.',
+    figure: {
+      id: 'roofline-anatomy',
+      kind: 'interactive',
+      what: 'A roofline chart: the compute ceiling, the memory-bandwidth slope and where a kernel sits.',
+      teaches: 'Most AI kernels are limited by memory, not by arithmetic.',
+    },
+  },
+  {
+    id: 'silicon',
+    n: 6,
+    short: 'To silicon',
+    title: 'From code to a real chip',
+    color: '#6a4a33',
+    hours: [80, 120],
+    motion: 'flow',
+    goal: 'Take a design through synthesis, layout and manufacture.',
+    real: {
+      title: 'Why big chips cost so much',
+      stat: { big: '300 mm', small: 'wafer diameter in the leading fabs' },
+      text: 'A wafer holds many dies and a few always have defects. The bigger the die, the bigger the share that fails.',
+    },
+    build: [
+      'Turn your design into a layout with OpenLane',
+      'Open your layout in KLayout and find each block',
+      'Send a small design to Tiny Tapeout and get a real chip back',
+    ],
+    kit: [{ name: 'A Tiny Tapeout slot', note: 'see tinytapeout.com for current prices' }],
+    tools: ['Yosys', 'OpenROAD / OpenLane', 'KLayout', 'SKY130 and IHP open PDKs'],
+    resources: [
+      { name: 'Tiny Tapeout', url: 'https://tinytapeout.com' },
+      { name: 'The OpenROAD project', url: 'https://theopenroadproject.org' },
+    ],
+    chapters: [
+      'chip-design-flow-overview',
+      'rtl-design-for-synthesis',
+      'synthesis-standard-cells',
+      'physical-design-reading-layouts',
+      'timing-closure-signoff',
+      'dft-test-yield',
+      'transistor-scaling-devices',
+      'manufacturing-lithography',
+      'advanced-packaging-chiplets',
+      'analog-mixed-signal-blocks',
+      'tapeout-economics-open-silicon',
+      'career-path-ai-chip-designer',
+    ],
+    milestone: 'A design of yours, made in real silicon.',
+    figure: {
+      id: 'wafer-bin-map',
+      kind: 'interactive',
+      what: 'A wafer covered in dies, with random defects; change the die size and defect density and count the good dies.',
+      teaches: 'Yield falls quickly as dies get bigger.',
+    },
+  },
+];
+
+// The optional branch. It runs alongside stages 3 to 5 using a share of the weekly hours.
+export const BRANCH = {
+  id: 'robotics',
+  n: 'R',
+  short: 'Robotics',
+  title: 'Robotics branch',
+  color: '#2e1f14',
+  hours: [80, 140],
+  from: 'arch',
+  share: 0.25,
+  motion: 'robot',
+  goal: 'Make things that sense, decide and move, with your own model on board.',
+  real: {
+    title: 'How a drone stays level',
+      stat: { big: '4–8 kHz', small: 'a common PID loop rate in racing-drone firmware' },
+    text: 'Its flight controller reads a motion sensor and corrects all four motors thousands of times a second, in a PID loop.',
+  },
+  build: [
+    'A line-following robot car',
+    'A PID loop that holds something steady',
+    'A robot running your own model on board',
+  ],
+  kit: [
+    { name: 'ESP32 or Raspberry Pi Pico', note: 'about $5–10' },
+    { name: 'Robot car chassis with motors and driver', note: 'about $20–40' },
+    { name: 'IMU motion sensor', note: 'about $5–15' },
+    { name: 'Later: Raspberry Pi 5 or Jetson Orin Nano', note: 'for on-board AI' },
+  ],
+  tools: ['FreeRTOS', 'ROS 2', 'Gazebo or Isaac Sim'],
+  resources: [
+    { name: 'Modern Robotics (Lynch & Park)', url: 'https://modernrobotics.northwestern.edu' },
+    { name: 'ROS 2 documentation', url: 'https://docs.ros.org' },
+  ],
+  chapters: [
+    'microcontrollers-arduino',
+    'sensors-adc-dac',
+    'serial-buses-uart-i2c-spi',
+    'choosing-a-board',
+    'power-for-projects',
+    'motors-and-drivers',
+    'project-line-follower',
+    'pid-control-loops',
+    'esp32-connected-devices',
+    'raspberry-pi-linux',
+    'how-drones-fly',
+    'ai-on-small-devices',
+  ],
+  milestone: 'A robot that senses, decides and acts, running a model you trained.',
+  figure: {
+    id: 'pwm-rc-dac-waveform',
+    kind: 'interactive',
+    what: 'A PWM signal and the smoothed voltage it makes after an RC filter.',
+    teaches: 'PWM is how a microcontroller sets a motor speed or an LED brightness with a digital pin.',
+  },
+};
+
+export const ALL_TRACKS = [...STAGES, BRANCH];
+export const TRACK_BY_ID = Object.fromEntries(ALL_TRACKS.map((s) => [s.id, s]));
+
+// Job paths, roughly easiest to hardest to move into from software and AI.
+export const ROLES = [
+  {
+    id: 'kernel',
+    title: 'ML compiler / kernel engineer',
+    why: 'Mostly software, at the hardware boundary',
+    examples: 'CUDA, Triton, MLIR, TVM',
+    stages: ['overview', 'arch', 'ai'],
+  },
+  {
+    id: 'perf',
+    title: 'Accelerator performance modelling',
+    why: 'Python simulators plus architecture',
+    examples: 'Cycle models, roofline studies',
+    stages: ['overview', 'logic', 'arch', 'ai'],
+  },
+  {
+    id: 'dv',
+    title: 'Design verification engineer',
+    why: 'Testing mindset; cocotb is Python',
+    examples: 'Largest group of chip jobs',
+    stages: ['overview', 'electronics', 'logic', 'arch', 'verify'],
+  },
+  {
+    id: 'fpga',
+    title: 'FPGA engineer',
+    why: 'Hands-on and in demand',
+    examples: 'Prototyping, trading, telecom',
+    stages: ['overview', 'electronics', 'logic', 'arch', 'ai'],
+  },
+  {
+    id: 'rtl',
+    title: 'RTL design engineer',
+    why: 'Core chip design',
+    examples: 'Writes the Verilog of the chip',
+    stages: ['overview', 'electronics', 'logic', 'arch', 'verify', 'ai', 'silicon'],
+  },
+  {
+    id: 'pd',
+    title: 'Physical design engineer',
+    why: 'Hardest switch; usually wants an EE degree too',
+    examples: 'Floorplan, place, route, timing',
+    stages: ['overview', 'electronics', 'logic', 'arch', 'verify', 'ai', 'silicon'],
+  },
+  {
+    id: 'robotics',
+    title: 'Robotics / embedded engineer',
+    why: 'Builds machines that move',
+    examples: 'Drones, warehouse robots, devices',
+    stages: ['overview', 'electronics', 'logic', 'robotics'],
+  },
+];
+
+// The abstraction stack drawn in the hero, top (what you already know) to bottom (silicon).
+export const LAYERS = [
+  { id: 'models', label: 'AI models and software', stage: null, known: true },
+  { id: 'kernels', label: 'Compilers and kernels', stage: 'ai' },
+  { id: 'accel', label: 'GPUs and accelerators', stage: 'ai' },
+  { id: 'cpu', label: 'Processors', stage: 'arch' },
+  { id: 'rtl', label: 'Verilog and verification', stage: 'verify' },
+  { id: 'gates', label: 'Logic gates and flip-flops', stage: 'logic' },
+  { id: 'circuits', label: 'Transistors and circuits', stage: 'electronics' },
+  { id: 'silicon', label: 'Silicon and manufacturing', stage: 'silicon' },
+];
+
+export const mid = ([lo, hi]) => (lo + hi) / 2;

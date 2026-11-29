@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { loadTextChapter } from '../content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID } from '../course/curriculum.js';
 import FigureMount from '../figures/FigureMount.jsx';
@@ -34,6 +34,48 @@ function LessonCheck({ title, done, onToggle, number, total }) {
       </button>
     </div>
   );
+}
+
+/**
+ * Scroll spy: the id of the section being read (the last heading that has passed under the header),
+ * and how far through the chapter's sections the reader is, 0 to 1.
+ */
+function useActiveSection(ids) {
+  const [active, setActive] = useState({ id: null, progress: 0 });
+  const key = ids.join('|');
+  useEffect(() => {
+    if (!ids.length) return undefined;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const header = document.querySelector('.site-header')?.getBoundingClientRect().bottom ?? 0;
+      const line = header + Math.min(160, window.innerHeight * 0.25);
+      let index = -1;
+      ids.forEach((hid, i) => {
+        const el = document.getElementById(hid);
+        if (el && el.getBoundingClientRect().top <= line) index = i;
+      });
+      // At the very bottom of the page, the last section is the one being read.
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
+      if (atEnd) index = ids.length - 1;
+      const id = index >= 0 ? ids[index] : null;
+      const progress = ids.length ? (index + 1) / ids.length : 0;
+      setActive((a) => (a.id === id && a.progress === progress ? a : { id, progress }));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return active;
 }
 
 export default function ReadingView({ id, isAvailable }) {
@@ -78,17 +120,36 @@ export default function ReadingView({ id, isAvailable }) {
 
   // Render the chapter, adding a lesson check after the last piece of each lesson.
   const segs = data?.segments ?? [];
+  const headingIds = state.id === id && data ? data.headings.map((h) => h.id) : [];
+  const active = useActiveSection(headingIds);
+  const tocRef = useRef(null);
+
+  // Keep the highlighted entry visible when the sidebar itself is taller than the window.
+  useEffect(() => {
+    const toc = tocRef.current;
+    const item = active.id && toc?.querySelector(`[data-toc="${active.id}"]`);
+    if (!toc || !item) return;
+    const top = item.offsetTop - toc.offsetTop;
+    if (top < toc.scrollTop + 40 || top > toc.scrollTop + toc.clientHeight - 60) {
+      toc.scrollTo({ top: Math.max(0, top - toc.clientHeight / 3), behavior: 'smooth' });
+    }
+  }, [active.id]);
+
   const titleOf = (sid) => data?.headings.find((h) => h.id === sid)?.text ?? '';
 
   return (
     <div className="reader">
       {data && data.headings.length > 0 && (
-        <nav className="reader__toc" aria-label="On this page">
+        <nav className="reader__toc" aria-label="On this page" ref={tocRef}>
           <p className="reader__toc-title">On this page</p>
-          <ol>
+          <ol style={{ '--read': `${active.progress * 100}%` }}>
             {data.headings.map((h) => (
-              <li key={h.id} className={lessons.includes(h.id) ? `is-lesson${ticked[h.id] ? ' is-done' : ''}` : undefined}>
-                <a href={`#/chapter/${id}`} onClick={(e) => { e.preventDefault(); document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
+              <li
+                key={h.id}
+                data-toc={h.id}
+                className={[lessons.includes(h.id) && 'is-lesson', lessons.includes(h.id) && ticked[h.id] && 'is-done', h.id === active.id && 'is-active'].filter(Boolean).join(' ') || undefined}
+              >
+                <a href={`#/chapter/${id}`} aria-current={h.id === active.id ? 'location' : undefined} onClick={(e) => { e.preventDefault(); document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>
                   {lessons.includes(h.id) && <span className="toc-tick" aria-hidden="true">{ticked[h.id] ? '✓' : ''}</span>}
                   {h.text}
                   {lessons.includes(h.id) && ticked[h.id] && <span className="sr-only"> (done)</span>}

@@ -28,6 +28,8 @@
   --danger-ink: #7a0f26;
   --sans: 'Atkinson Hyperlegible Next', system-ui, sans-serif;
   --mono: 'Atkinson Hyperlegible Mono', ui-monospace, monospace;
+  --serif: 'Instrument Serif', 'Iowan Old Style', Georgia, serif;
+  --label: 'IBM Plex Mono', ui-monospace, monospace;
   --topbar-h: 60px;
 }
 
@@ -510,9 +512,17 @@ button, input, select { font: inherit; }
 .reader__toc { position: sticky; top: calc(var(--topbar-h) + 20px); align-self: start; display: none; font-size: 0.875rem; }
 @media (min-width: 1100px) { .reader__toc { display: block; } }
 .reader__toc-title { margin: 0 0 8px; font-weight: 800; }
-.reader__toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; border-left: 2px solid #dfc59a; }
-.reader__toc a { display: block; padding: 4px 0 4px 12px; color: var(--ink-2); text-decoration: none; }
+.reader__toc { max-height: calc(100vh - var(--topbar-h) - 40px); overflow-y: auto; overscroll-behavior: contain; padding-right: 6px; }
+.reader__toc ol { position: relative; list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; border-left: 2px solid #dfc59a; }
+/* The read part of the line fills with copper as you go. */
+.reader__toc ol::before {
+  content: ''; position: absolute; left: -2px; top: 0; width: 2px; height: var(--read, 0%);
+  background: var(--accent); transition: height 300ms ease;
+}
+.reader__toc a { display: block; padding: 4px 0 4px 12px; color: var(--ink-2); text-decoration: none; border-radius: 0 6px 6px 0; transition: color 200ms, background 200ms; }
 .reader__toc a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.5); }
+.reader__toc li.is-active > a { color: var(--ink); font-weight: 700; background: rgba(217, 98, 31, 0.1); box-shadow: inset 3px 0 0 var(--accent); margin-left: -2px; padding-left: 14px; }
+@media (prefers-reduced-motion: reduce) { .reader__toc ol::before, .reader__toc a { transition: none; } }
 
 .reader__article { min-width: 0; }
 .reader__kicker { margin: 0 0 4px; color: var(--ink-2); font-size: 0.9rem; }
@@ -638,6 +648,35 @@ button, input, select { font: inherit; }
 .fk-readout--bad { border-color: var(--probe-red); background: #fbe7e2; }
 .fk-svg { display: block; width: 100%; height: auto; }
 .fk-svg text { font-family: var(--sans); }
+.fk-svg [role='button']:focus-visible rect { outline: none; stroke: var(--meter); stroke-width: 3; }
+.fk-svg [role='button']:focus { outline: none; }
+
+/* A detail panel under a figure: what the selected part is or does. */
+.fk-panel { margin: 10px 12px 4px; padding: 10px 14px; border-radius: 10px; background: #fffaf0; border-left: 5px solid var(--c, var(--accent)); font-size: 0.95rem; line-height: 1.5; }
+.fk-panel p { margin: 0; }
+.fk-panel p + p { margin-top: 4px; }
+.fk-panel__title { font-weight: 800; font-size: 1.02rem; }
+.fk-panel__meta { font-size: 0.85rem; color: var(--ink-2); }
+.fk-panel--ok { --c: var(--ok); }
+.fk-panel--bad { --c: var(--probe-red); background: #fbe7e2; }
+
+/* Roles board (big-picture chapter). */
+.fk-roles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 12px; }
+.fk-roles__col { display: flex; flex-direction: column; gap: 6px; }
+.fk-roles__head { margin: 0 0 2px; font-size: 0.78rem; font-weight: 800; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.fk-roles__bar { display: block; height: 6px; margin-bottom: 6px; border-radius: 3px; background: var(--tone); }
+.fk-roles__tile {
+  text-align: left; padding: 8px 10px; border-radius: 8px; border: 1.5px solid var(--tone); background: #fffaf0;
+  color: var(--ink); font-weight: 700; font-size: 0.88rem; line-height: 1.3; cursor: pointer;
+}
+.fk-roles__tile:hover { background: #fff; }
+.fk-roles__tile.is-on { background: var(--tone); color: #fff; }
+@media (max-width: 640px) { .fk-roles { grid-template-columns: 1fr 1fr; } }
+
+/* A dot that travels along an arrow (tape-out data in the industry flow). */
+.fk-travel { animation: fk-travel 2.4s ease-in-out infinite; transform: translate(var(--x0), var(--y)); }
+@keyframes fk-travel { 0% { transform: translate(var(--x0), var(--y)); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translate(var(--x1), var(--y)); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .fk-travel { animation: none; opacity: 0; } }
 
 .figure-spec { margin-top: 1.5em; padding: 10px 14px; border: 1.5px dashed var(--ink-2); border-radius: 8px; background: rgba(255, 255, 255, 0.5); }
 .figure-spec p { margin: 6px 0; }
