@@ -2,9 +2,10 @@
 title: Reading schematics
 summary: What a schematic shows and leaves out, the symbols and conventions, a five-step method for reading an unfamiliar one, the sub-circuits you will see everywhere, and how a schematic becomes a netlist.
 level: foundation
-minutes: 35
+minutes: 20
+format: lessons
 prerequisites: [series-parallel-dividers]
-reviewed: 2026-11-27
+reviewed: 2026-11-29
 sources:
   - KiCad 9.0 Schematic Editor manual (wires, junctions, labels, power symbols, buses, no-connect flags, hierarchy, ERC, netlists) | https://docs.kicad.org/9.0/en/eeschema/eeschema.html
   - Arduino UNO Rev3 schematic (A000066, file UNO-TH_Rev3e) | https://docs.arduino.cc/resources/schematics/A000066-schematics.pdf
@@ -16,66 +17,97 @@ sources:
 
 ## Why this matters
 
-A schematic is the standard way to say how a circuit is connected. Every board you meet, every reference design in a datasheet and every evaluation kit comes with one. If you can read schematics, you can look at an unfamiliar board and learn what it does, and you can check whether a circuit in a datasheet matches the one on your desk.
-
-The skill carries into chip design more directly than it might seem. A netlist, the machine-readable form of a schematic, is also what logic synthesis produces from your Verilog: a list of cells and the nets that join them. Reading a schematic is practice for reading a gate-level netlist of a billion cells. The chapter on synthesis and standard cells uses the same ideas of instances, pins and nets, at a different scale.
-
-Schematics also lead to specific mistakes: a wrong polarity, a missing pull-up, an unconnected power pin. Knowing the conventions is how you spot them before the board is built, and not after.
+Every board and reference design comes with a schematic. Reading one tells you what a board does and whether your circuit matches it. It is also practice for chip work: synthesis turns Verilog into a netlist, the same list of parts and nets a schematic stores.
 
 ## What you will be able to do
 
-- Say what a schematic does and does not tell you.
-- Tell a connected junction from a wire that merely crosses another.
-- Recognise the common symbols and read reference designators and values.
-- Read a net, a net label, a power symbol and a bus.
+- Tell what connects to what: wires, dots, names and power symbols.
 - Read an unfamiliar schematic with a five-step method.
-- Recognise nine common sub-circuits on sight.
-- Turn a small schematic into a netlist, and a netlist back into a schematic.
+- Spot common sub-circuits, and write a small circuit as a netlist.
 
-## Core ideas
+## A schematic shows connections, not places
 
-### What a schematic is, and is not
+A schematic says which pins are joined. It does not say where parts sit on the board. Drag the parts around: the drawing changes, the netlist does not.
 
-A **schematic** is a drawing of a circuit's electrical connections. It shows which pin of which part connects to which other pins, and the values of the parts. It does not show where the parts are on the board, how long the wires are, how big the parts are or how the signals are routed. A resistor drawn next to a chip may be on the other side of the board. Layout is the job of a different document (the PCB layout).
+```figure
+id: schematic-connectivity
+kind: interactive
+what: A small schematic on a sheet: R1 (330 Ω) and an LED D1 in series from a +5V symbol to a ground symbol, and C1 (100 nF) from +5V to ground. Every part and both symbols can be dragged anywhere; the wires re-route, wires of one net share a colour, and junction dots mark where a net branches. A panel shows the netlist (+5V: C1.1 R1.1; no name: D1.A R1.2; GND: C1.2 D1.K) and read-outs count the moves and the wire crossings. Buttons switch between a tidy layout (supply at the top, ground at the bottom) and a messy one with crossings.
+teaches: A schematic records connectivity only. Any arrangement of the same parts and wires is the same circuit; layout conventions only make it easier to read.
+```
 
-So you read a schematic for connectivity. The things you look at are the nets, which are the sets of points joined by wire, all at the same voltage. Two pins are connected if they are on the same net, whether a drawn wire joins them or a shared name does.
+<details class="more"><summary>More detail: what a schematic leaves out, and good layout</summary>
 
-### Wires, junctions and crossings
+A **schematic** shows which pin of which part connects to which other pins, and the values of the parts. It does not show where the parts are on the board, how long the wires are, how big the parts are or how the signals are routed. A resistor drawn next to a chip may be on the other side of the board. That is the job of a different document, the PCB layout.
 
-The commonest source of error in reading a schematic is deciding whether two crossing lines connect.
+So you read a schematic for its **nets**: sets of points joined together, all at the same voltage. Two pins are connected if they are on the same net, whether a drawn wire joins them or a shared name does.
 
-- A **junction dot** on a crossing means the wires are connected.
-- A crossing **without a dot** means they are not. They simply pass over each other.
-- A wire that ends on the side of another wire connects to it, and drawing tools put a dot there.
+Convention gives schematics a reading order: inputs on the left, outputs on the right, positive supplies at the top and ground at the bottom, so signals flow left to right and current flows downward. A well-drawn schematic groups parts by function (power, clock, USB, the main chip, connectors), labels every important net, and has a title block with name, revision and date.
 
-The KiCad manual says it directly: "Only wire ends create connections; if a wire crosses the middle of another wire, a connection will not be made", and junction dots are added automatically where a wire starts or ends on top of another wire. Older hand-drawn schematics sometimes use a small hop (a bump) at a crossing to show there is no connection, but the dot rule is the dependable one. If a drawing has crossings and no dots at all, look for a note about its convention in the legend or title block.
+Many real schematics break these rules. The Arduino Uno Rev3 schematic is a single A3 sheet with a grid reference around the border (columns 1 to 8, rows A to E). It places power circuitry at the top, the USB chip on the left, the main microcontroller in the middle and the headers on the right, and signals go in several directions. Use the convention as a starting guess. The border grid helps: a note such as "see 3D" means "look in column 3, row D".
+
+</details>
+
+## A dot connects, a crossing does not
+
+Two wires that cross are joined only if a dot sits on the crossing. A wire that ends on another always connects. Click the crossings to add or remove dots.
 
 ```figure
 id: junction-vs-crossing
-kind: schematic
-what: Three small drawings side by side. Left: two wires crossing at right angles with a filled dot at the crossing, labelled "connected". Middle: two wires crossing with no dot, labelled "not connected". Right: one wire ending on the middle of another with a dot, labelled "connected (T junction)". Under each, the net names that result (one net NET1 on the left and right, two nets NET1 and NET2 in the middle).
+kind: interactive
+what: Three small drawings side by side. Left: two wires crossing with a junction dot, one net NET1 (A, B, C, D). Middle: two wires crossing with no dot, two nets NET1 (A, B) and NET2 (C, D). Right: one wire ending on the middle of another, one net NET1 (A, B, C). Each crossing point can be clicked to add or remove its dot, and the net names and colours update; hovering a wire lights its whole net.
 teaches: The junction dot rule, and that a crossing alone never connects two wires.
 ```
 
-### Net labels, power symbols and buses
+<details class="more"><summary>More detail: tools and older drawings</summary>
 
-Drawing every wire makes a schematic unreadable, so tools let you name nets and connect them by name instead.
+The KiCad manual says it directly: "Only wire ends create connections; if a wire crosses the middle of another wire, a connection will not be made". Junction dots are added automatically where a wire starts or ends on top of another wire.
 
-**Net labels.** Two points with the same label are on the same net. Many tools distinguish a *local* label, which connects only within one sheet, from a *global* label, which connects everywhere in the design. In KiCad, a net can have only one name, and two different labels on the same net are an error that the design-rule checker reports.
+Older hand-drawn schematics sometimes use a small hop (a bump) at a crossing to show there is no connection, but the dot rule is the dependable one. If a drawing has crossings and no dots at all, look for a note about its convention in the legend or title block.
 
-**Power symbols.** Symbols for supply rails and ground, such as `+5V` and `GND`, work as global labels. In the KiCad manual, two power symbols with the same value connect to each other anywhere in the schematic. This is why a schematic has no wires back to a battery: every ground symbol is the same net.
+</details>
 
-**Ground symbols.** There are several kinds of ground, and the symbol and name say which. Signal (or circuit) ground is the 0 V reference of the circuit. Chassis ground is the metal enclosure, and earth ground is the building's protective earth. Shapes vary between tools and companies (a stack of shorter and shorter horizontal lines, a downward arrow, a rake of slanted lines), so rely on the name beside the symbol and the legend. The different grounds may or may not be joined on the board, and the schematic has to say so. For this course, "ground" is the 0 V reference unless noted.
+## Names connect, too
 
-**Buses.** A bus is a group of related nets drawn as one thick line. Tools write ranges differently, which catches people out: KiCad names a bus `DATA[0..7]`, while Verilog writes `DATA[7:0]`. In KiCad, bus entries (the 45-degree stubs) are graphical only. The connection is made by the net label on the stub, so `DATA3` on a stub joins the `DATA3` net and nothing else. Also in KiCad it is not possible to connect a pin directly to a bus.
+Pins can also be joined by name. Two labels with the same name are one net, and every ground symbol is the same ground. One wrong character makes a new net.
 
-**Hierarchical sheets.** Large designs are split into sheets. A sheet symbol stands for a whole sub-schematic, with pins that match labels inside it. In KiCad each sheet is its own file. Read the top sheet for the block structure, then open a sheet only when you need the detail.
+```figure
+id: net-labels-connect
+kind: interactive
+what: Two sheets side by side with no wire between them. Sheet 1 holds U1, a microcontroller; sheet 2 holds U2, a sensor. Each chip's VCC pin ends on a +3V3 power symbol, its GND pin on a ground symbol, and its SDA and SCL pins on labels. Clicking a label cycles it between a global label (flag shape), a local label (plain text on the wire) and a typo (SDA1). A netlist panel lists the nets; nets with only one pin turn red.
+teaches: The same name on global labels or power symbols is one net on every sheet; a local label connects only on its own sheet, and a misspelt name is a separate net.
+```
 
-**No-connect markers.** A small cross on a pin means the pin is intentionally left unconnected. Without it, an unconnected pin is likely a mistake, and the checker complains.
+<details class="more"><summary>More detail: labels, ground, buses and sheets</summary>
 
-### Symbols
+**Net labels.** Two points with the same label are on the same net. Many tools distinguish a *local* label, which connects only within one sheet, from a *global* label, which connects everywhere in the design. In KiCad a net can have only one name, and two different labels on the same net are an error that the checker reports.
 
-The symbols are standardised, but by more than one standard. Wikipedia names IEC 60617 as the current international standard, and says IEEE 315 (also known as ANSI Y32.2) was inactivated without replacement in 2019, so you will see drawings in both styles. The best-known difference is the resistor: a zig-zag in the US style and a plain rectangle in the IEC style. Read the value next to it and the reference designator, and the style does not matter.
+**Power symbols.** Symbols such as `+5V` and `GND` work as global labels: in KiCad, two power symbols with the same value connect anywhere in the schematic. That is why a schematic has no wires back to a battery.
+
+**Ground symbols.** Signal (or circuit) ground is the 0 V reference of the circuit. Chassis ground is the metal enclosure, and earth ground is the building's protective earth. Shapes vary between tools and companies, so rely on the name beside the symbol and the legend. The different grounds may or may not be joined on the board, and the schematic has to say so. In this course, "ground" is the 0 V reference unless noted.
+
+**Buses.** A bus is a group of related nets drawn as one thick line. KiCad names a bus `DATA[0..7]`, while Verilog writes `DATA[7:0]`. In KiCad, bus entries (the 45-degree stubs) are graphical only: the label on the stub makes the connection, so `DATA3` joins the `DATA3` net and nothing else. A pin cannot connect directly to a bus.
+
+**Hierarchical sheets.** A sheet symbol stands for a whole sub-schematic, with pins that match labels inside it. In KiCad each sheet is its own file. Read the top sheet for the block structure, then open a sheet when you need the detail.
+
+**No-connect markers.** A small cross on a pin means it is left unconnected on purpose. Without one, an unconnected pin is likely a mistake, and the checker complains.
+
+</details>
+
+## Symbols: find which end is which
+
+What matters in a symbol is the end that differs: the diode's bar, the transistor's arrow, the capacitor's + mark. Beside each sit its name (`R4`) and value (`10K`).
+
+```figure
+id: symbol-sheet
+kind: interactive
+what: A grid of 21 symbol tiles: resistor (US zig-zag and IEC rectangle), capacitor and polarised capacitor, inductor, diode, LED, Zener, NPN and PNP transistors, N-channel and P-channel MOSFETs, op-amp, switch, crystal, connector, fuse, signal, chassis and earth ground, and a supply rail. Pin names that are easy to confuse are in blue (anode and cathode, base collector and emitter, gate drain and source). Hovering or tapping a tile enlarges it and lights up in orange the part of the symbol that tells its ends apart.
+teaches: A single page of symbols to compare against when reading, with the pin names that are easy to confuse.
+```
+
+<details class="more"><summary>More detail: symbols, designators, values, pins</summary>
+
+The symbols are standardised by more than one standard. Wikipedia names IEC 60617 as the current international standard, and says IEEE 315 (also known as ANSI Y32.2) was inactivated without replacement in 2019, so you will see both styles. The best-known difference is the resistor: a zig-zag in the US style, a plain rectangle in the IEC style.
 
 | Part | What the symbol looks like | What to check |
 |---|---|---|
@@ -96,53 +128,53 @@ The symbols are standardised, but by more than one standard. Wikipedia names IEC
 | Ground | One of several symbols (signal, chassis, earth) | Which net it ties to |
 | Supply rail | An arrow or bar with a name, such as `+3V3` | The voltage |
 
-The later chapters on diodes, transistors and amplifiers explain what each part does. Here you only need to recognise them, and to know which end is which when the symbol has two different ends.
+**Reference designators.** Every part has a letter and a number such as `R4`, `C7`, `U2`, `D1`. Common practice: R resistor, C capacitor, L inductor, D diode, Q transistor, U integrated circuit, J connector, SW switch, F fuse, X or Y crystal. Wikipedia notes that practice does not always follow the standards.
 
-```figure
-id: symbol-sheet
-kind: table-visual
-what: A reference sheet drawing each symbol from the table twice where the styles differ: resistor (US zig-zag and IEC rectangle), capacitor and polarised capacitor, inductor, diode, LED, Zener, NPN and PNP (emitter arrows highlighted), N-channel and P-channel MOSFET, op-amp with + and - labelled, switch, crystal, connector, fuse, and three ground symbols (signal, chassis, earth). Each symbol has its pins labelled (anode and cathode, base collector and emitter, gate drain and source).
-teaches: A single page of symbols to compare against when reading, with the pin names that are easy to confuse.
-```
+**Multi-unit parts** get a trailing letter. On the Uno Rev3 schematic the op-amp chip is drawn as two units, `U5A` and `U5B`, and a resistor network as `RN1A`, `RN1B` and so on. Units can sit far apart, so use the designator to find them all.
 
-### Reference designators, values and pin numbers
+**Values.** A letter often stands in for the decimal point: `4K7` is 4.7 kΩ and `2u2` is 2.2 µF. n is nano, u or µ is micro, p is pico.
 
-Every part has a **reference designator**, a letter and a number such as `R4`, `C7`, `U2`, `D1`. The letters follow common practice (R for resistor, C for capacitor, L for inductor, D for diode, Q for transistor, U for an integrated circuit, J for a connector, SW for a switch, F for a fuse, X or Y for a crystal), and Wikipedia notes that practice does not always follow the standards. The number makes each one unique.
+**IC pin numbers** match the physical package. On the ATmega328P's 28-pin DIP, pin 1 is PC6 (which carries the reset function), pins 7 and 8 are VCC and GND, pins 9 and 10 the crystal connections, and pin 20 is AVCC. The pin positions on a symbol usually follow function, not the package.
 
-A part that is several parts in one package gets a trailing letter. On the Arduino Uno Rev3 schematic, the op-amp chip is drawn as two units, `U5A` and `U5B`, and a resistor network as `RN1A`, `RN1B` and so on. The KiCad manual says the same: a symbol with multiple units has a reference designator with a trailing letter for the unit. A multi-unit part may have a unit drawn far from the others, so use the designator to find them all.
+**Hidden power pins.** Many symbols leave out the supply pins, or draw them as a separate unit. The KiCad manual advises against invisible power pins, because the connection happens without being drawn. A chip with no visible supply pins is not necessarily unpowered, nor necessarily powered: check the symbol's pin list, and on a real board check the supply pins with a meter.
 
-**Values** are written beside the designator: `10K`, `100n`, `47u`, `22p`, `330R`. A letter often stands in for the decimal point, so `4K7` is 4.7 kΩ and `2u2` is 2.2 µF. Prefixes are the same as in every drawing: n is nano, u or µ is micro, p is pico.
+</details>
 
-**IC pin numbers.** An integrated circuit symbol is a box with pins on its sides, each with a number and a name. The numbers match the physical package. On the ATmega328P, for example, the 28-pin dual in-line package has pin 1 as PC6 (which carries the reset function), pins 7 and 8 as VCC and GND, pins 9 and 10 as the crystal connections, and pin 20 as AVCC. Pin 1 on the package is marked with a notch or a dot; the next chapter covers how to find it on a real part. The pin positions on the symbol often do not match the package. Designers group pins by function, so power is on one side and the I/O ports on another.
+## Read any schematic in five steps
 
-**Hidden power pins.** Many symbols leave out the supply pins, or draw them as a separate unit, to keep the drawing neat. The KiCad manual advises against invisible power pins, because the connection to a global net happens without being drawn. If an IC in a drawing has no visible VCC and GND, look for a separate power unit, or assume the tool has connected them for you. A chip whose supply pins are not visible is therefore not necessarily unpowered, and it is not necessarily powered either. Check the symbol's pin list and the tool's power-pin settings, and on a real board check the supply pins with a meter.
-
-### What a good schematic looks like
-
-Convention gives schematics a reading order: inputs on the left, outputs on the right, positive supplies at the top and ground at the bottom, so the signal flows left to right and current flows downward. A well-drawn schematic groups parts by function, one block per task (power, clock, USB, the main chip, connectors), labels every important net, and puts a title block with name, revision and date in a corner.
-
-Many real schematics break these rules. The Uno Rev3 schematic is a single A3 sheet with a grid reference around the border (columns 1 to 8, rows A to E), and it places power circuitry at the top, the USB chip on the left, the main microcontroller in the middle and the headers on the right. Signals go in several directions. Use the convention as a starting guess, and let the arrows and names correct you. The border grid is useful in its own right: a note such as "see 3D" means "look in column 3, row D".
+Find power and ground, the inputs and outputs, the main chip, the small sub-circuits; then trace one signal end to end. It works even on the crowded Arduino Uno sheet.
 
 ```figure
 id: uno-schematic-annotated
-kind: photo-annotated
-what: The Arduino Uno Rev3 schematic (Arduino file UNO-TH_Rev3e, A3, one sheet) with coloured overlays and numbered callouts matching the five-step method below. Callout 1 outlines the power section (DC jack and diode, the regulators U1 and U2, the +5V, +3V3, VIN and GND symbols). Callout 2 marks the inputs (USB connector on the left, DC jack, the reset switch) and the outputs (the header rows on the right). Callout 3 outlines the main IC, the ATmega328P (ZU4), and the USB chip (U3). Callout 4 outlines the sub-circuits: the clock resonator, the reset circuit, the LED indicator resistors, the decoupling capacitors. Callout 5 traces one signal from a header pin to the microcontroller pin.
+kind: interactive
+what: A simplified redraw of the Arduino Uno Rev3 schematic (UNO-TH_Rev3e, one A3 sheet) with its border grid (columns 1 to 8, rows A to E). Numbered circles 1 to 5 sit on the regions each step looks at: the power section (DC jack, D1, regulators U1 and U2, +5V and +3V3), the inputs and outputs (USB connector, headers), the two ICs (ZU4, ATMEGA328P-PU, and U3, ATMEGA16U2-MU), the sub-circuits (resonator, crystal, reset, decoupling, LED indicators), and the signal IO13 traced to pin 19 (PB5). Clicking a circle or step button lights that region and explains it.
 teaches: How the five steps divide a real schematic into regions, and how a crowded drawing yields to the method.
 ```
 
-## How to read an unfamiliar schematic
+<details class="more"><summary>More detail: the Uno read-through</summary>
 
-Use this method every time. It takes a few minutes and usually gives you the whole story.
+1. **Find power and ground.** Locate the supply rails (`+5V`, `+3V3`, `VIN`, `GND`) and trace where they come from: a connector, a battery, a regulator.
+2. **Find the inputs and outputs.** Connectors, switches and sensors on one side; LEDs, motors and output headers on the other.
+3. **Find the main IC.** The biggest box, or the one most pins attach to. Read its part number, then open its datasheet.
+4. **Identify the sub-circuits.** Group the small parts into blocks you recognise (the next lesson lists them).
+5. **Trace one signal end to end.** Follow an input through every part until it leaves, and write down each part and net you cross.
 
-1. **Find power and ground.** Locate the supply rails (`+5V`, `+3V3`, `VIN`, `GND`) and trace where they come from: a connector, a battery, a regulator. Knowing the voltages tells you what the circuit can do.
-2. **Find the inputs and outputs.** These are connectors, switches, sensors on one side and LEDs, motors, output headers on the other. Name each one.
-3. **Find the main IC or ICs.** Look for the biggest box or the one most pins attach to. Read its part number, then open its datasheet (the next chapter covers how).
-4. **Identify the sub-circuits.** Group the small parts into blocks you recognise: a divider, a filter, a pull-up, a decoupling capacitor, a crystal circuit. The next section lists them.
-5. **Trace one signal end to end.** Pick an input, follow it through every part until it leaves, and write down each part and net you cross. Doing this once makes the rest of the drawing make sense.
+On the Uno Rev3 schematic, step 1 finds `VIN` after a diode `D1` from the DC jack, a regulator `U1` whose output is the `+5V` rail, and a second regulator `U2` producing `+3V3`. Step 2 finds the USB connector, the DC jack and the reset switch on the input side, and the header sockets for digital pins 0 to 13 and analog sockets `AD0` to `AD5` on the output side. Step 3 finds `ZU4` (ATMEGA328P-PU), the main controller, and `U3` (ATMEGA16U2-MU), which handles USB. Step 4 finds the 16 MHz resonator at the 328P's clock pins, the reset switch with a pull-up on the reset pin, and 100 nF capacitors by the supply pins. Step 5 can follow a header pin such as `IO13` to pin 19 of the 328P, which is PB5 in the datasheet.
 
-On the Uno Rev3 schematic, for example, step 1 finds `VIN` after a diode `D1` from the DC jack, a regulator `U1` whose output is the `+5V` rail, and a second regulator `U2` producing `+3V3`. Step 2 finds the USB connector, the DC jack and the reset switch on the input side, and the header sockets for digital pins 0 to 13 and the analog sockets `AD0` to `AD5` on the output side. Step 3 finds two ICs, `ZU4` (ATMEGA328P-PU) and `U3` (ATMEGA16U2-MU). The part numbers tell you the 328P is the main controller and the 16U2 handles the USB connection. Step 4 finds the 16 MHz resonator at the 328P's clock pins, the reset switch with a pull-up on the reset pin, and 100 nF capacitors by the supply pins. Step 5 can follow a header pin such as `IO13` to pin 19 of the 328P, which is PB5 in the datasheet's naming.
+</details>
 
-## Sub-circuits to recognise on sight
+## Nine small circuits you will see everywhere
+
+Most of a schematic is built from a few small blocks. Learn their shapes, and a big drawing breaks into named pieces around the main chip.
+
+```figure
+id: subcircuit-gallery
+kind: interactive
+what: A gallery of nine small schematics, each labelled: voltage divider (R1 over R2, output from the middle), RC filter (R in series, C to ground), pull-up with a button (10 kΩ to +5V, button to ground), decoupling capacitor (100 nF from VCC to GND beside an IC), LED with series resistor, NPN transistor switch (base resistor, load to +5V), crystal with two 22 pF capacitors on XTAL1 and XTAL2, reset circuit (10 kΩ pull-up, button to ground) and a MOSFET level shifter between 3V3 and 5V. Hovering a tile explains its tell; a "Test yourself" mode hides the names.
+teaches: The nine shapes by sight, so a large schematic can be broken into blocks at a glance.
+```
+
+<details class="more"><summary>More detail: what each one does</summary>
 
 | Sub-circuit | How it looks on a schematic | What it does |
 |---|---|---|
@@ -156,34 +188,32 @@ On the Uno Rev3 schematic, for example, step 1 finds `VIN` after a diode `D1` fr
 | Reset circuit | A pull-up resistor on the reset pin, a push button to ground, often a capacitor | Holds the chip out of reset until the button is pressed |
 | Level shifter | A dedicated IC, or a transistor (in the simple form, with a pull-up on each side), between two parts that use different supply voltages | Lets a 3.3 V part and a 5 V part talk |
 
-On the Uno Rev3 schematic, the USB chip has a crystal-type clock circuit with two 22 pF capacitors and a 1 MΩ resistor around a 16 MHz crystal, and the main chip uses a three-terminal ceramic resonator labelled `CSTCE16M0V53-R0 16MHZ` in place of a crystal and two capacitors. Both are clock circuits, drawn differently.
+On the Uno Rev3 schematic, the USB chip has a crystal circuit with two 22 pF capacitors and a 1 MΩ resistor around a 16 MHz crystal, while the main chip uses a three-terminal ceramic resonator labelled `CSTCE16M0V53-R0 16MHZ` in place of a crystal and two capacitors. Both are clock circuits, drawn differently.
+
+</details>
+
+## Read one in full, then write its netlist
+
+A button with a pull-up and an LED with its resistor. Read it in five steps, then see it as a netlist, the text a board tool reads.
 
 ```figure
-id: subcircuit-gallery
-kind: schematic
-what: A gallery of nine small schematics, one per row of the table: divider (R1 over R2, output in the middle), RC filter (R in series, C to ground), pull-up (R from pin to +5V) with a button to ground, decoupling (100 nF from VCC to GND beside a four-pin IC symbol), LED with series resistor (pin to R to LED to GND), NPN transistor switch (base resistor, load to +5V, emitter to GND), crystal with two 22 pF capacitors to GND on XTAL1 and XTAL2, reset circuit (10 kΩ pull-up to +5V, button to GND), and a two-rail level shifter with a MOSFET and two pull-ups. Each is labelled with its name.
-teaches: The nine shapes by sight, so a large schematic can be broken into blocks at a glance.
+id: led-button-schematic
+kind: interactive
+what: The LED and button circuit with a 5V rail at the top and GND at the bottom. Left: R2 (10 kΩ) from 5V to net BTN, which goes to pin D2 of the board U1, and SW1 from BTN to GND. Right: pin D13 drives net LED_DRV into R1 (330 Ω), then net LED_A into the anode of the LED D1, cathode to GND, with 9.1 mA marked. A probe can be dragged onto any wire to light its whole net and read its voltage; SW1 can be clicked to press it (D2 reads 0, R2 carries 0.5 mA). Buttons walk the five reading steps, and a panel shows the same circuit as a five-net netlist.
+teaches: How a small real circuit is read from rails to inputs to outputs, with pull-up and series resistor identified, and how the drawing maps to a netlist.
 ```
 
-## Worked example: an LED and a button
+<details class="more"><summary>More detail: the numbers and the netlist</summary>
 
-This is the kind of schematic you will draw for your first microcontroller project, and a good one to read in full.
+The parts: `U1`, the board, with pins `5V`, `GND`, `D2` (an input) and `D13` (an output); `R2`, 10 kΩ from `5V` to `D2`; `SW1`, a push-button from `D2` to `GND`; `R1`, 330 Ω from `D13` to the LED's anode; `D1`, an LED with its cathode to `GND`.
 
-A 5 V Arduino-style board `U1` has a push-button `SW1` and an LED `D1`. The parts are:
+**The button.** With `SW1` open, no current flows in `R2`, so `D2` sits at 5 V (apart from tiny input leakage). With `SW1` closed, `D2` is at 0 V, and `R2` carries 5 V / 10 kΩ = 0.5 mA, which dissipates 5 V × 0.5 mA = 2.5 mW. The button is **active low**: pressed reads 0, released reads 1.
 
-- `U1`: the board, with pins `5V`, `GND`, `D2` (an input) and `D13` (an output).
-- `R2`: 10 kΩ from `5V` to `D2`.
-- `SW1`: a push-button between `D2` and `GND`.
-- `R1`: 330 Ω from `D13` to the LED's anode.
-- `D1`: an LED, anode to `R1`, cathode to `GND`.
+**The LED.** For a red LED a common rule of thumb is a drop of about 2 V (the real drop depends on colour and current). The current is (5 V − 2 V) / 330 Ω = 9.1 mA. For 10 mA you would need 3 V / 10 mA = 300 Ω, and the nearest standard value is 330 Ω. That is below the 20 mA the Arduino Uno's tech specs list as the recommended DC current per I/O pin.
 
-**Reading it.** Step 1: the rails are `5V` and `GND`, both supplied by `U1` (power comes from the board). Step 2: the input is `SW1` and the output is `D1`. Step 3: the main part is `U1`. Step 4: `R2` with `SW1` is a pull-up and button, and `R1` with `D1` is an LED with series resistor. Step 5: follow the button signal. When `SW1` is open, no current flows in `R2`, so `D2` sits at `5V` (apart from the tiny input leakage). When `SW1` is closed, `D2` is connected to `GND` and sees 0 V, and `R2` carries 5 V / 10 kΩ = 0.5 mA, which dissipates 5 V × 0.5 mA = 2.5 mW. So the button is **active low**: pressed reads 0, released reads 1. That is a convention you will see everywhere.
+**The internal pull-up.** The ATmega328P's internal pull-ups could replace `R2`; the datasheet gives 20 kΩ minimum and 50 kΩ maximum (DS40002061B, Table 30-1). A press would then carry between 5 V / 50 kΩ = 0.10 mA and 5 V / 20 kΩ = 0.25 mA. The external 10 kΩ gives a better-defined high, but uses five times the current of a 50 kΩ pull-up.
 
-**The LED.** The resistor sets the current. For a red LED, a common rule of thumb is a drop of about 2 V (the LED's real drop depends on its colour and current, as the diode chapter explains). The current is (5 V − 2 V) / 330 Ω = 9.1 mA. The resistor for a target of 10 mA would be 3 V / 10 mA = 300 Ω, and the nearest standard value is 330 Ω. The current is below the 20 mA that the Arduino Uno's tech specs list as the recommended DC current per I/O pin, so the output pin can drive it directly.
-
-**The internal pull-up.** The ATmega328P has internal pull-up resistors that can replace `R2`, with a datasheet value of 20 kΩ minimum and 50 kΩ maximum (DS40002061B, Table 30-1). Pressing the button would then carry 5 V / 20 kΩ = 0.25 mA at most and 5 V / 50 kΩ = 0.10 mA at least. The external 10 kΩ gives a stiffer, better-defined high but wastes five times the current of a 50 kΩ pull-up.
-
-**The netlist.** A schematic is stored in a machine-readable form. A netlist, in its simplest form, lists the components and the nodes they connect to, in the words of Wikipedia. For this circuit, with each net listed along with the pins on it:
+**The netlist.** A netlist, in its simplest form, lists the components and the nodes they connect to. Here each net is listed with its pins, as `part.pin`:
 
 ```text
 net 5V       : U1.5V   R2.1
@@ -193,25 +223,18 @@ net LED_DRV  : U1.D13  R1.1
 net LED_A    : R1.2    D1.A
 ```
 
-Each line is a net (a set of pins at one voltage), and each entry is `part.pin`. This is a net-based form of netlist. The other common form lists each part with its nets, such as the SPICE style `R1 LED_DRV LED_A 330`, and both carry the same information. A board-layout tool reads exactly this to know which pads to join with copper. The check is mechanical: no net has only one pin (that would be an unconnected wire), no pin is missing from the list, and every part appears. Count the entries to check: `U1` appears four times and each of the four other parts twice, so 4 + 4 × 2 = 12 pin entries across five nets (2 + 3 + 3 + 2 + 2 = 12), and the two totals agree.
+The other common form lists each part with its nets, such as the SPICE-style line `R1 LED_DRV LED_A 330`; both carry the same information. To check one: no net may have only one pin, and every pin must appear once. `U1` appears four times and the four other parts twice each, so 4 + 4 × 2 = 12 entries, and the five nets hold 2 + 3 + 3 + 2 + 2 = 12.
 
-```figure
-id: led-button-schematic
-kind: schematic
-what: The LED and button circuit drawn in standard style. At the top a 5V rail, at the bottom GND. Left branch: R2 (10 kΩ) from 5V down to a node labelled BTN, which goes to U1 pin D2 on a box labelled U1 at the centre, and SW1 from BTN down to GND. Right branch: U1 pin D13 to R1 (330 Ω) to the anode of D1 (LED), cathode to GND. Arrows mark the 0.5 mA through R2 when the button is pressed and the 9.1 mA through the LED. Each net is labelled BTN, LED_DRV and LED_A.
-teaches: How a small real circuit is read from rails to inputs to outputs, with pull-up and series resistor identified.
-```
+</details>
 
 ## Common mistakes
 
-- **Reading position as connection.** Two parts drawn close together are not connected unless a wire or a net name joins them.
-- **Missing the junction dot.** A crossing without a dot is not a connection.
-- **Missing a connection by name.** Two labels with the same name are one net, even on different sheets (global) and even with no wire between them. The reverse is also true: a typo (`SDA` and `SDA1`) makes two nets where you wanted one.
-- **Reversing polarity.** A diode, an LED, an electrolytic capacitor and an IC all have orientation. Check the cathode bar, the `+` mark and pin 1.
-- **Forgetting power.** A circuit that works on paper but has an IC without a supply, or without a ground, does nothing. Check that every IC's supply pins are on a rail.
-- **Floating inputs.** An input pin connected to nothing reads an unpredictable value. An unused pin should be pulled high or low or marked no-connect, as the datasheet says.
-- **Trusting the layout of the drawing.** A schematic has to be read for connections. A neat-looking one can be wrong.
-- **Assuming a symbol means one thing.** Resistor and capacitor styles differ, and designators vary by company. Use the value and the context.
+- **Reading position as connection.** Only wires and names connect.
+- **Missing the dot.** A crossing without one is not a connection.
+- **Missing a name.** Matching global labels are one net; a typo (`SDA1`) makes two.
+- **Reversing polarity.** Check the cathode bar, the `+` mark and pin 1.
+- **Forgetting power.** Every IC's supply pins must reach a rail, even hidden ones.
+- **Floating inputs.** An unconnected input reads at random. Pull it high or low, or mark it no-connect.
 
 ## Check yourself
 
@@ -247,10 +270,10 @@ No. The `B` shows it is the second unit of a multi-unit part, and `U5A` is the f
 
 ## Go deeper
 
-**Draw it yourself.** Install KiCad, which is free and open source, and redraw the LED and button circuit. Run the design-rule check, then export the netlist and open the file in a text editor to see the nets. Then change the circuit (remove the pull-up, leave a pin unconnected) and read the errors it reports. The errors tell you what the tool considers a mistake.
+**Draw it yourself.** Redraw the LED and button circuit in KiCad (free). Run the electrical rules check, export the netlist and read it. Then leave a pin unconnected and read the errors.
 
-**Read a real schematic.** Download the Arduino Uno Rev3 schematic linked in Sources. Apply the five steps without looking at any other document, and see how much of the board you can explain. Then check your reading against the datasheet of one IC on it.
+**Read a real one.** Download the Arduino Uno Rev3 schematic (under Sources) and apply the five steps before reading anything else.
 
-**Build it.** Wire the LED and button circuit on a breadboard to a real Arduino Uno with a 330 Ω resistor, a 10 kΩ resistor and a push-button. The microcontroller chapter shows the code that reads the pin and drives the LED.
+**Build it** on a breadboard with an Arduino Uno, a 330 Ω resistor, a 10 kΩ resistor and a push-button.
 
-**Where this goes next.** The next chapter, on datasheets and part markings, teaches you to read the documents behind the part numbers on a schematic. Later, the chapter on printed circuit boards covers how a schematic becomes a layout, and the logic and synthesis chapters meet netlists of gates.
+**Next chapter:** datasheets and part markings, the documents behind the part numbers on a schematic.

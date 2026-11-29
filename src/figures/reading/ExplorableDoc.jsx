@@ -23,7 +23,9 @@ export function ExplorableDoc({ ex, items, intro, children, below, panelWidth = 
     <ExplorerContext.Provider value={{ ex, items }}>
       <div ref={ref} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch' }}>
         <div style={{ flex: `1 1 ${minDrawing}px`, minWidth: 0, padding: '8px 8px 4px' }}>
-          {scrollMin ? (
+          {/* Only scroll when stacked (phones). Beside the panel the drawing already has minDrawing px,
+              and a larger scrollMin there would crop its right edge on desktop. */}
+          {scrollMin && stacked ? (
             <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
               <div style={{ minWidth: scrollMin }}>{children}</div>
             </div>
