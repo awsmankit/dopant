@@ -5,6 +5,12 @@ level: foundation
 minutes: 25
 format: lessons
 prerequisites: [signals-and-oscilloscope, reading-datasheets, series-parallel-dividers]
+needs:
+  - why an LED needs a resistor | voltage-current-resistance
+  - exponential growth and log axes | numbers-for-electronics
+  - RMS and peak voltage | waves-and-frequency
+  - reading a datasheet graph | reading-datasheets
+  - an inductor resists a change in current | capacitors-inductors-rc
 reviewed: 2026-11-29
 sources:
   - Vishay 1N4148 small-signal fast switching diode datasheet (document 81857, Rev 1.6, 2024) | https://www.vishay.com/docs/81857/1n4148.pdf
@@ -35,7 +41,7 @@ Every transistor in an AI accelerator is built from PN junctions, and every chip
 
 ## A one-way valve made of silicon
 
-A diode joins p-type silicon (the **anode**) to n-type silicon (the **cathode**). Put + on the anode and the barrier between them shrinks, so current flows. Turn the battery round and the barrier widens: almost nothing flows.
+Silicon is a **semiconductor**: it barely conducts until a few other atoms are mixed in. Add one kind and it is **n-type**, with spare electrons; add another and it is **p-type**, with gaps that act as positive charges. A diode joins p-type silicon (the **anode**) to n-type silicon (the **cathode**). Put + on the anode and the barrier between them shrinks, so current flows. Turn the battery round and the barrier widens: almost nothing flows.
 
 ```figure
 id: pn-junction-bias

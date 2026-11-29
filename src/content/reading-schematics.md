@@ -5,6 +5,10 @@ level: foundation
 minutes: 20
 format: lessons
 prerequisites: [series-parallel-dividers]
+needs:
+  - series and parallel, and what a node is | series-parallel-dividers
+  - what a resistor and an LED do | voltage-current-resistance
+  - what a capacitor is | capacitors-rc-timing
 reviewed: 2026-11-29
 sources:
   - KiCad 9.0 Schematic Editor manual (wires, junctions, labels, power symbols, buses, no-connect flags, hierarchy, ERC, netlists) | https://docs.kicad.org/9.0/en/eeschema/eeschema.html

@@ -1,121 +1,70 @@
 ---
-title: Capacitors, inductors and RC timing
-summary: How capacitors and inductors store energy, how an RC circuit charges and filters, what real capacitors and inductors do that the ideal ones do not, and where all of it appears in AI hardware.
+title: Filters, inductors and real capacitors
+summary: How a resistor and a capacitor make a filter with a cut-off frequency, why an inductor resists a change in current, and what real capacitors do that perfect ones do not.
 level: foundation
-minutes: 20
+minutes: 15
 format: lessons
-prerequisites: [series-parallel-dividers]
+prerequisites: [capacitors-rc-timing, waves-and-frequency]
+needs:
+  - what a capacitor is, and the time constant τ = R × C | capacitors-rc-timing
+  - frequency, hertz and sine waves | waves-and-frequency
+  - decibels as ratios, and reading a log axis | numbers-for-electronics
+  - the voltage divider | series-parallel-dividers
 reviewed: 2026-11-29
 sources:
-  - University Physics Volume 2, section 10.5, RC circuits (OpenStax) | https://openstax.org/books/university-physics-volume-2/pages/10-5-rc-circuits
+  - University Physics Volume 2, section 15.2, simple AC circuits (capacitive and inductive reactance) (OpenStax) | https://openstax.org/books/university-physics-volume-2/pages/15-2-simple-ac-circuits
   - University Physics Volume 2, section 14.4, RL circuits (OpenStax) | https://openstax.org/books/university-physics-volume-2/pages/14-4-rl-circuits
-  - University Physics Volume 2, section 8.3, energy stored in a capacitor (OpenStax) | https://openstax.org/books/university-physics-volume-2/pages/8-3-energy-stored-in-a-capacitor
   - RC circuit (transfer functions and cutoff frequency) | https://en.wikipedia.org/wiki/RC_circuit
   - GRM31CR71E475KA88 chip monolithic ceramic capacitor reference sheet, including the notice on DC voltage, AC voltage and aging (Murata, 2016) | https://pim.murata.com/asset/pim4/ceramicCapacitorSMD/GRM31CR71E475KA88-01-EN_PDF_CERAMICCAPACITORSMD
   - Aluminum Electrolytic Capacitors introduction, doc 28356 (Vishay, 2026) | https://www.vishay.com/docs/28356/alucapsintrobcc.pdf
   - Derating Tantalum Capacitors white paper (Vishay) | https://www.vishay.com/docs/40292/deratantcapsdeponcathsys.pdf
   - Solid Tantalum Capacitors Frequently Asked Questions, doc 40110 (Vishay, 2026) | https://www.vishay.com/docs/40110/faq.pdf
   - Getting Started, an Introduction to Inductor Specifications, doc 1287 (Coilcraft, 2020) | https://www.coilcraft.com/getmedia/ac56eabb-8678-4ca2-9604-c609886d68c1/doc1287_inductor_specifications.pdf
-  - A Guide to Debouncing (Jack Ganssle; copy hosted by the University of Utah) | https://my.eng.utah.edu/~cs5780/debouncing.pdf
-  - Dynamic random-access memory (cell structure and refresh) | https://en.wikipedia.org/wiki/Dynamic_random-access_memory
 ---
 
 ## Why this matters
 
-Resistors respond only to the present. Capacitors and inductors store energy, so they give a circuit memory: timing, filtering and smoothing. A DRAM bit is charge on a tiny capacitor, and the capacitors beside an accelerator hold its supply steady while its current changes in nanoseconds.
+A capacitor needs time to charge, so a resistor and a capacitor together let slow signals through and shrink fast ones. That is a filter, the everyday way to clean noise off a signal. A coil, the inductor, does the same for current. And real capacitors are not the perfect parts of the last chapter.
 
 ## What you will be able to do
 
-- Predict a capacitor's current from its voltage, and an inductor's voltage from its current.
-- Work out an RC time constant and a filter's cutoff frequency.
-- Choose a real capacitor, knowing what each type does badly.
+- Say what impedance is, and why a capacitor's falls as frequency rises.
+- Work out an RC filter's cut-off frequency and read its plot.
+- Predict an inductor's current, and choose a real capacitor knowing its flaws.
 
-## A capacitor stores charge
+## A capacitor passes fast signals
 
-A capacitor is two plates with an insulator between. It holds charge Q = C × V, but current flows only while its voltage **changes**: I = C × (how fast V changes). Steady voltage, no current.
+Feed a capacitor a sine wave and its voltage keeps changing, so current keeps flowing in and out. The faster the wave, the more current. So its **impedance**, how much a part resists alternating current at a given frequency, in ohms, falls as frequency rises: **1 / (2π f C)**. Here π (pi) ≈ 3.14 and f is the frequency in hertz. Ten times the frequency, a tenth of the ohms.
 
 ```figure
-id: capacitor-current-slope
+id: capacitor-impedance
 kind: interactive
-what: A 10 µF capacitor drawn as two plates with + and − charges, beside two plots over 0 to 100 ms. Top, the voltage across it, set by five draggable dots at 0, 25, 50, 75 and 100 ms (starting at 0, 2.5, 5, 5 and 0 V). Below, the current into it as bars, one per stretch, equal to 10 µF times the slope (1 mA, 1 mA, 0 and −2 mA at the start). A draggable time cursor reads the voltage, current, charge Q = CV and energy ½CV² at that moment.
-teaches: A capacitor's current is set by how fast its voltage changes, not by the voltage itself, and the charge it holds is C times V.
+what: Impedance (1 Ω to 10 MΩ) against frequency (10 Hz to 100 kHz), both on log axes where each grid step is ten times. A flat blue line for a 1.6 kΩ resistor and a falling straight line for a capacitor, chosen by clicking 10 nF, 100 nF or 1 µF (the other two drawn faintly). The crossing is marked in green with its frequency (995 Hz for 100 nF). A draggable dot on the capacitor's line reads its impedance; read-outs give the frequency, the impedance, the resistor's 1.6 kΩ and the share of the signal a low-pass filter of the two would pass.
+teaches: A resistor's ohms do not depend on frequency, a capacitor's impedance falls ten times for every ten times in frequency, and the two are equal at the RC pair's cut-off frequency.
 ```
 
-<details class="more"><summary>More detail: the three formulas, series and parallel, decoupling and DRAM</summary>
+<details class="more"><summary>More detail: reactance, the inductor's version, and numbers</summary>
 
-**Capacitance** C, in farads (F), is charge stored per volt: Q = C V. A 10 µF capacitor at 5 V holds 10 × 10<sup>−6</sup> × 5 = 50 µC.
+OpenStax (section 15.2) writes the capacitor's opposition as the **capacitive reactance** X<sub>C</sub> = 1 / (ω C) and the inductor's as the **inductive reactance** X<sub>L</sub> = ω L, where ω = 2π f is the angular frequency. Reactance is the part of impedance that comes from storing energy; a resistor's resistance is the other part, and impedance combines both (with a phase, which is why ohms of resistance and ohms of reactance do not simply add).
 
-**Energy** is E = ½ C V², stored in the electric field between the plates. A 100 µF capacitor at 5 V holds ½ × 100 × 10<sup>−6</sup> × 5² = 1.25 mJ. Doubling the voltage quadruples the energy; the same V² appears later in a digital chip's dynamic power, C V² f.
-
-**Current** is I = C dV/dt:
-
-- Constant voltage, no current: at steady DC a capacitor is an open circuit.
-- A fast change needs a large current: a fast edge sees a capacitor as nearly a short circuit.
-- Changing the voltage takes charge, which takes time at a finite current. A capacitor resists changes in voltage.
-
-Charging 10 µF with a constant 1 mA raises it at 1 mA / 10 µF = 100 V/s, so 5 V takes 50 ms (the drawing's starting shape).
-
-**Series and parallel combine the opposite way to resistors.** In parallel the plate areas add: 10 µF and 22 µF make 32 µF. In series 1/C<sub>total</sub> = 1/C<sub>1</sub> + 1/C<sub>2</sub>, smaller than the smallest part: 10 µF and 22 µF make 6.875 µF, and 100 nF with 10 µF makes 99 nF. In series the voltage divides **inversely** to capacitance: across 20 V, the 10 µF takes 20 × 22 / 32 = 13.75 V and the 22 µF takes 6.25 V. Stacking capacitors to raise a voltage rating works only if they are matched and balanced.
-
-**Decoupling.** A chip's current changes in nanoseconds; its regulator and wiring cannot respond that fast, so a capacitor beside the chip supplies the charge. As an illustration, a chip drawing 0.5 A more for 20 ns from only a 100 nF capacitor droops ΔV = I Δt / C = 0.5 × 20 × 10<sup>−9</sup> / 10<sup>−7</sup> = 0.1 V. The path's inductance matters as much: a 100 A step in 100 ns through 1 nH gives L dI/dt = 10<sup>−9</sup> × 100 / 10<sup>−7</sup> = 1 V. The chapter on power supplies, regulators and decoupling develops this.
-
-**Memory.** A DRAM cell is one transistor and one tiny capacitor (1T1C); the charge is the bit. It leaks, so rows are refreshed: manufacturers typically specify every row every 64 ms or less (JEDEC), so 8,192 rows means one row about every 64 ms / 8192 = 7.8 µs on average.
+For 100 nF: at 100 Hz, 1 / (2π × 100 × 10<sup>−7</sup>) = 15.9 kΩ; at 1 kHz, 1,592 Ω; at 10 kHz, 159 Ω. An ideal inductor goes the other way: its impedance rises in step with frequency, so it passes slow signals and blocks fast ones.
 
 </details>
 
-## Through a resistor, it charges on a curve
+## The RC filter
 
-Charge a capacitor through a resistor and the voltage rises fast, then slows as it nears the supply. After one **time constant** τ = R × C it has covered 63.2 % of the way; after five, 99.3 %.
-
-```figure
-id: rc-charge-plot
-kind: interactive
-what: A circuit with a 5 V battery, a clickable two-way switch (charge or discharge), a resistor R and a capacitor C to ground, beside a plot of capacitor voltage against time from 0 to 6 time constants. Clicking the switch draws the charging or discharging curve live; dashed lines mark 63.2 % and 99.3 %, with 3.16 V and 1.84 V labelled at one time constant. Knobs beside R (1 kΩ to 1 MΩ) and C (1 nF to 100 µF) change τ = RC, and the time labels under the axis stretch while the curve keeps its shape. A draggable probe on the curve reads the time and the percentage.
-teaches: The shape of an RC response, that one time constant is 63.2 percent, and that R and C only set the time scale.
-```
-
-<details class="more"><summary>More detail: the equation, settling time, and the software view</summary>
-
-Kirchhoff's voltage law gives V = i R + v<sub>C</sub> and the capacitor gives i = C dv<sub>C</sub>/dt, so dv<sub>C</sub>/dt = (V − v<sub>C</sub>) / (R C): the voltage moves toward V at a rate proportional to the gap left. The solution is **v<sub>C</sub>(t) = V (1 − e<sup>−t/τ</sup>)** when charging from 0 and **v<sub>C</sub>(t) = V<sub>0</sub> e<sup>−t/τ</sup>** when discharging, with **τ = R C** (OpenStax, section 10.5). With 10 kΩ and 100 nF, τ = 10<sup>4</sup> × 10<sup>−7</sup> = 1 ms.
-
-| Time | Charging: fraction of final value | Discharging: fraction remaining |
-|---|---|---|
-| 0.5 τ | 39.3 % | 60.7 % |
-| 1 τ | 63.2 % | 36.8 % |
-| 2 τ | 86.5 % | 13.5 % |
-| 3 τ | 95.0 % | 5.0 % |
-| 4 τ | 98.2 % | 1.8 % |
-| 5 τ | 99.3 % | 0.67 % |
-
-**How long to settle?** To get within a fraction ε of the final value, wait τ ln(1/ε): 1 % takes 4.6 τ, 0.1 % takes 6.9 τ. "Five time constants" is a 99.3 % rule of thumb. Settling within half a step of a 10-bit converter (1/2048) needs ln(2048) = 7.6 τ, and 12 bits needs 9.0 τ, which is why an ADC's source resistance and sampling capacitor matter. To reach a fraction x, t = −τ ln(1 − x): with τ = 1 ms, a node charging toward 5 V reaches 3 V after −1 ms × ln(0.4) = 0.92 ms.
-
-**A software view.** Stepped in time with dt much smaller than τ, the equation is v<sub>n+1</sub> = v<sub>n</sub> + (V − v<sub>n</sub>) × dt / τ: an exponential moving average with smoothing factor dt / τ.
-
-```python
-tau = 1e-3; dt = 1e-5; v = 0.0
-for n in range(100):
-    v += (5.0 - v) * dt / tau
-print(v)   # 3.17 V after 1 ms; the exact value is 5 * (1 - e**-1) = 3.16 V
-```
-
-The small difference is the time-stepping error, and it shrinks with dt. An RC low-pass filter is the hardware version of an exponential moving average.
-
-</details>
-
-## The same pair is a filter
-
-Take the output across the capacitor and slow signals pass while fast ones shrink: a **low-pass filter**. Swap R and C for a **high-pass**. The dividing line is the cutoff, f<sub>c</sub> = 1 / (2π R C).
+Put R first and take the output across C. Slow signals pass; fast ones shrink, because C's impedance gets small. This is a **low-pass filter**; swap R and C for a **high-pass**. The dividing line is the **cut-off frequency** f<sub>c</sub> = 1 / (2π R C), where C's impedance equals R. There the output is about 70.7 % of the input voltage, written −3 dB (decibels).
 
 ```figure
 id: rc-filter-bode
 kind: interactive
-what: An RC filter schematic (1.6 kΩ and 100 nF, cutoff 995 Hz) that swaps between low-pass and high-pass when clicked, with a knob on C (10 nF to 1 µF). Beside it, gain in dB (0 to −45) against frequency on a log axis from 10 Hz to 100 kHz, with the −3 dB point at the cutoff marked and the other filter type drawn faintly. A draggable dot on the curve sets the signal frequency; below the schematic, an input sine (dashed) and the output sine, shrunk by the gain and shifted by the phase, show what the filter does at that frequency.
-teaches: At the cutoff the output is 0.707 of the input (−3 dB), and far beyond it each ten times in frequency costs ten times in amplitude (20 dB per decade).
+what: An RC filter schematic (1.6 kΩ and 100 nF, cut-off 995 Hz) that swaps between low-pass and high-pass when clicked, with a knob on C (10 nF to 1 µF). Beside it, gain in dB (0 to −45) against frequency on a log axis from 10 Hz to 100 kHz, with the −3 dB point at the cut-off marked and the other filter type drawn faintly. A draggable dot on the curve sets the signal frequency and reads the output as a percentage and in dB; below the schematic, an input sine (dashed) and the output sine, shrunk by the gain and shifted in time, show what the filter does at that frequency.
+teaches: At the cut-off the output is 70.7 percent of the input (−3 dB), and far beyond it each ten times in frequency costs ten times in amplitude (20 dB per decade).
 ```
 
 <details class="more"><summary>More detail: gain, decibels, worked examples and loading</summary>
 
-The low-pass gain is 1 / √(1 + (f / f<sub>c</sub>)²). At f<sub>c</sub> it is 1/√2 = 0.707, half the power, the **−3 dB point** (decibels are 20 log<sub>10</sub> of an amplitude ratio, and 20 log<sub>10</sub>(0.707) = −3.01 dB); the phase lag there is 45°. The Wikipedia article on RC circuits gives these transfer functions.
+The low-pass gain is 1 / √(1 + (f / f<sub>c</sub>)²). At f<sub>c</sub> it is 1/√2 = 0.707, half the power, the **−3 dB point** (decibels are 20 log<sub>10</sub> of an amplitude ratio, and 20 log<sub>10</sub>(0.707) = −3.01 dB). The output is also shifted in time: the **phase lag** there is 45°, an eighth of a cycle. The Wikipedia article on RC circuits gives these transfer functions.
 
 | f / f<sub>c</sub> | Low-pass gain | In dB | Phase |
 |---|---|---|---|
@@ -128,15 +77,19 @@ The low-pass gain is 1 / √(1 + (f / f<sub>c</sub>)²). At f<sub>c</sub> it is 
 
 **Example.** To keep a 1 kHz signal and attenuate 10 kHz noise, take R = 1.6 kΩ (an E24 value) and C = 100 nF: f<sub>c</sub> = 1 / (2π × 1600 × 10<sup>−7</sup>) = 995 Hz. The noise drops to about 0.1 (−20 dB), but the 1 kHz signal is also at 0.707 (−3 dB). A first-order filter cannot cleanly separate signals only a decade apart.
 
-**Loading changes the filter.** A load R<sub>L</sub> across the capacitor makes the filter's resistance R ∥ R<sub>L</sub> and the DC gain R<sub>L</sub> / (R + R<sub>L</sub>). With 10 kΩ on the filter above, the DC gain is 10 / 11.6 = 0.862 and the cutoff rises to 1 / (2π × 1379 × 10<sup>−7</sup>) = 1154 Hz.
+**Choosing C for a cut-off.** Rearranged, C = 1 / (2π f<sub>c</sub> R). For about 340 Hz from 4.7 kΩ: C = 1 / (2π × 340 × 4700) = 99.6 nF; the nearest E12 value is 100 nF, giving 1 / (2π × 4700 × 10<sup>−7</sup>) = 338.6 Hz. With a ±10 % capacitor the cut-off varies by about ±10 % too, and more if the part is X7R used with a DC voltage across it.
+
+**Loading changes the filter.** A load R<sub>L</sub> across the capacitor makes the filter's resistance R ∥ R<sub>L</sub> and the DC gain R<sub>L</sub> / (R + R<sub>L</sub>). With 10 kΩ on the filter above, the DC gain is 10 / 11.6 = 0.862 and the cut-off rises to 1 / (2π × 1379 × 10<sup>−7</sup>) = 1154 Hz.
 
 **High-pass example.** A 1 µF coupling capacitor into a 10 kΩ input gives f<sub>c</sub> = 1 / (2π × 10<sup>4</sup> × 10<sup>−6</sup>) = 15.9 Hz: signals above about 16 Hz pass, and a DC offset is blocked.
 
+**The time view.** The same filter, given a step instead of a sine, charges with τ = R C, as in the last chapter; f<sub>c</sub> = 1 / (2π τ). With τ = 0.16 ms (1.6 kΩ × 100 nF), f<sub>c</sub> = 995 Hz.
+
 </details>
 
-## An inductor resists a change in current
+## Inductors resist change
 
-An inductor is a coil. Its rule is the capacitor's with voltage and current swapped: V = L × (how fast I changes). Its current cannot jump, so it rises with τ = L / R.
+An **inductor** is a coil of wire. Current through it builds a magnetic field, and a changing field pushes back. Its rule is the capacitor's with voltage and current swapped: **V = L × (how fast I changes)**. L, the **inductance**, is in henries (H). So its current cannot jump: it rises toward V / R with the time constant **τ = L / R**.
 
 ```figure
 id: rl-current-step
@@ -147,7 +100,7 @@ teaches: An inductor's current cannot jump; its voltage jumps instead, and the c
 
 <details class="more"><summary>More detail: the formulas, the spike, and saturation</summary>
 
-Current through the coil makes a magnetic field, and a changing field induces a voltage that opposes the change: **V = L dI/dt**, inductance L in henries (OpenStax, section 14.4, writes it −L dI/dt, the minus sign marking the opposition).
+A changing magnetic field induces a voltage that opposes the change: **V = L dI/dt**, inductance L in henries (OpenStax, section 14.4, writes it −L dI/dt, the minus sign marking the opposition).
 
 - Constant current, zero voltage: at steady DC an ideal inductor is a short circuit (a real one has its wire's resistance).
 - A fast change of current makes a large voltage.
@@ -155,13 +108,15 @@ Current through the coil makes a magnetic field, and a changing field induces a 
 
 A 10 µH inductor whose current rises 1 A in 10 µs has 10 × 10<sup>−6</sup> × (1 / 10 × 10<sup>−6</sup>) = 1 V across it. The energy is **E = ½ L I²**: 10 µH at 2 A holds 20 µJ. The **RL time constant** is **τ = L / R**: 100 mH with 50 Ω gives 0.1 / 50 = 2 ms, and the current reaches 63 % of its final value in that time. Inductors in series add, and in parallel combine like resistors (if their fields do not interact).
 
-**Saturation.** Above a certain current the core cannot take more field and the inductance falls. Coilcraft's guide explains the two current ratings: **I<sub>rms</sub>**, set by a stated temperature rise from I² × DCR heating, and **I<sub>sat</sub>**, the current at which inductance has dropped by a stated amount (typically 10 %, 20 % or 30 %; compare parts only at the same drop). A ferrite core stays nearly flat until a knee and then falls fast; powdered iron falls gradually. The usable current is the lower of the two ratings.
+**Even a wire has inductance.** The path that feeds a chip has some. A 100 A step in 100 ns through 1 nH gives L dI/dt = 10<sup>−9</sup> × 100 / 10<sup>−7</sup> = 1 V, which is why decoupling capacitors sit right beside the chip.
+
+**Saturation.** Above a certain current the core cannot take more field and the inductance falls. Coilcraft's guide explains the two current ratings: **I<sub>rms</sub>**, set by a stated temperature rise from I² × DCR heating (DCR is the coil's DC resistance), and **I<sub>sat</sub>**, the current at which inductance has dropped by a stated amount (typically 10 %, 20 % or 30 %; compare parts only at the same drop). A ferrite core stays nearly flat until a knee and then falls fast; powdered iron falls gradually. The usable current is the lower of the two ratings.
 
 </details>
 
-## Real parts are not ideal
+## Real capacitors are not ideal
 
-A real capacitor also has a little resistance (**ESR**) and inductance (**ESL**) in series. Above its **self-resonant frequency** it behaves as an inductor, so a bigger capacitor is not always a better one.
+A real capacitor also has a little resistance, the **ESR** (equivalent series resistance), and a little inductance, the **ESL** (equivalent series inductance), from its leads and plates. Above its **self-resonant frequency** the ESL wins and the part acts as an inductor, so a bigger capacitor does not help there. Common X7R ceramics also lose capacitance with a steady (DC) voltage across them.
 
 ```figure
 id: real-capacitor-model
@@ -192,79 +147,53 @@ teaches: Every real capacitor becomes inductive above its self-resonant frequenc
 
 </details>
 
-## Worked example: debouncing a button
-
-A button's contacts bounce for a few milliseconds. An RC on the input is too slow to follow them, so a Schmitt-trigger input (separate rising and falling thresholds) sees one press and one release.
-
-```figure
-id: debounce-waveform
-kind: interactive
-what: The debounce circuit (R1 = 10 kΩ from 5 V to node A, C = 1 µF from A to ground, the button with R2 = 1 kΩ from A to ground, A into a Schmitt-trigger input) beside three traces over 0 to 50 ms. Top, the button contacts, bouncing at the press (3 ms) and the release (22 ms), with a draggable handle that sets the bounce length (0.5 to 6.2 ms). Middle, the voltage at A with dashed thresholds at 3.0 V rising and 1.5 V falling. Bottom, what the input reports, green with one edge each way, red when extra edges get through. A notched knob on C sets 0.1 to 4.7 µF; read-outs give the press and release delays and the number of extra edges.
-teaches: An RC filter turns a bouncing switch into one clean edge each way, the press is seen faster than the release, and too small a capacitor lets bounces through.
-```
-
-<details class="more"><summary>More detail: the measurements, and the numbers step by step</summary>
-
-In Jack Ganssle's measurements of 18 switches, pressed 300 times each, 16 averaged 1.557 ms of bouncing with a maximum of 6.2 ms; one bounced for up to 157 ms on opening and one once took 11.3 ms to close. He suggests a debounce period of 20 to 50 ms. The thresholds below (3.0 V rising, 1.5 V falling) are assumed; a real gate's are in its datasheet.
-
-1. **Released.** C charges through R1 toward 5 V with τ = 10 kΩ × 1 µF = 10 ms.
-2. **Pressed.** A heads for 5 × 1 / (10 + 1) = 0.45 V through 10 kΩ ∥ 1 kΩ = 909 Ω, so τ = 0.909 ms. From 5 V it reaches 1.5 V after 0.909 ms × ln((5 − 0.45) / (1.5 − 0.45)) = 1.3 ms.
-3. **A bounce while pressed.** If the contacts open for 1 ms just after A reaches 1.5 V, C recharges through R1 alone to 5 − (5 − 1.5) e<sup>−1/10</sup> = 1.83 V, far below 3.0 V: no change.
-4. **Released.** From 0.45 V, A reaches 3.0 V after 10 ms × ln((5 − 0.45) / (5 − 3)) = 8.2 ms after the contacts last open (a little sooner if the release bounce has already lifted A).
-
-This handles Ganssle's 6.2 ms maximum but not his conservative 20 ms, nor the outliers. 2.2 µF gives τ = 22 ms and an 18 ms release delay; a 157 ms switch needs software debouncing or a better switch. R2 stops C dumping its charge through the contacts in a spike, and Ganssle advises a Schmitt-trigger input because an ordinary one can dither while a slow voltage crosses between logic levels. The timing does not need an accurate capacitance, so X7R is fine here.
-
-</details>
-
 ## Common mistakes
 
-- **Trusting the label.** X7R ceramics lose capacitance with DC bias, temperature and age. Use C0G where the value matters.
-- **Reversing or over-volting a polarised capacitor.** Derate tantalum to about half its rating.
+- **Trusting the label.** X7R ceramics lose capacitance with DC voltage, temperature and age. Use C0G, a stable ceramic type, where the value matters.
+- **Reversing or over-volting a polarised capacitor.** Electrolytic and tantalum parts have a + and a − lead. Derate tantalum to about half its rating.
 - **Forgetting ESL.** Above self-resonance, a capacitor is an inductor.
-- **"Five time constants" as a law.** It is 99.3 %; work out the accuracy you need.
-- **Forgetting the load** on an RC filter. It moves the cutoff and the gain.
-- **A slow RC node into an ordinary logic input.** Use a Schmitt trigger.
-- **Cutting an inductor's current suddenly.** It makes a spike; give it a path.
-- **Ignoring I<sub>sat</sub>.** Past it, inductance collapses.
+- **Forgetting the load** on an RC filter. It moves the cut-off and the gain.
+- **Cutting an inductor's current suddenly.** Its voltage spikes; give the current a path.
+- **Ignoring the saturation current.** Past it, an inductor's inductance collapses.
 
 ## Check yourself
 
-<details><summary>1. A 47 µF capacitor is charged by a constant 2 mA. How long does it take to rise by 3 V, and how much energy is stored in it at that point if it started at 0 V?</summary>
+<details><summary>1. A low-pass filter has R = 1.6 kΩ and C = 100 nF. What is its cut-off frequency? A 2 V sine at that frequency goes in: how big is the output?</summary>
 
-The rate is I / C = 2 × 10<sup>−3</sup> / 47 × 10<sup>−6</sup> = 42.6 V/s, so 3 V takes 3 / 42.6 = 70.5 ms. The energy is ½ C V² = ½ × 47 × 10<sup>−6</sup> × 9 = 211.5 µJ. The charge supplied is I t = 2 mA × 70.5 ms = 141 µC, which equals C V = 47 µF × 3 V = 141 µC.
+f<sub>c</sub> = 1 / (2π × 1600 × 0.0000001) = 1 / 0.001005 = 995 Hz. At the cut-off the output is about 70.7 % of the input: 0.707 × 2 V = 1.41 V, which is −3 dB.
 </details>
 
-<details><summary>2. An RC circuit has R = 47 kΩ and C = 10 nF, driven by a 3.3 V step. What is the time constant? When does the capacitor reach 2 V?</summary>
+<details><summary>2. What is the impedance of a 100 nF capacitor at 1 kHz? At 10 kHz?</summary>
 
-τ = 47,000 × 10 × 10<sup>−9</sup> = 0.47 ms. The fraction is x = 2 / 3.3 = 0.606, so t = −τ ln(1 − x) = −0.47 ms × ln(0.394) = 0.47 × 0.931 = 0.44 ms. That is just under one time constant, which matches the 63 % point being 2.08 V.
+At 1 kHz: 1 / (2π × 1000 × 0.0000001) = 1,592 Ω, about 1.6 kΩ. At 10 kHz, ten times the frequency, it is a tenth: 159 Ω. Impedance means how much the part resists alternating current at that frequency, in ohms.
 </details>
 
-<details><summary>3. You want a low-pass filter with a cutoff of about 340 Hz from a 4.7 kΩ resistor. What capacitor, and which standard E12 value is closest? What is the actual cutoff with it?</summary>
+<details><summary>3. A low-pass filter uses 4.7 kΩ and 100 nF. What is its cut-off? Does a 50 Hz signal pass, and does a 10 kHz one?</summary>
 
-C = 1 / (2π f<sub>c</sub> R) = 1 / (2π × 340 × 4700) = 99.6 nF. The nearest E12 value is 100 nF. The cutoff is then 1 / (2π × 4700 × 10<sup>−7</sup>) = 338.6 Hz. With a ±10 % capacitor the cutoff varies by about ±10 % too, and more if the part is X7R used with a DC bias.
+f<sub>c</sub> = 1 / (2π × 4700 × 0.0000001) = 338.6 Hz. 50 Hz is well below the cut-off, so it passes almost unchanged. 10 kHz is about 30 times above it, so it is shrunk a lot (to about 3 %).
 </details>
 
-<details><summary>4. A 10 µF, 6.3 V X7R ceramic is used on a 5 V rail. What can go wrong with the capacitance, and what would you check in the datasheet?</summary>
+<details><summary>4. A 10 mH coil with 20 Ω of total resistance is connected to 12 V. What is the time constant, the final current, and the current after one time constant?</summary>
 
-At 5 V the applied voltage is 79 % of the rating, where high-dielectric-constant ceramics can lose a large fraction of their capacitance (Murata's notice says the change grows with voltage even below the rated voltage, and shows one example at about half at rated voltage, though the size depends on case size and rating). Check the manufacturer's DC bias curve for the exact part number, or use a higher voltage rating or a larger case, and design with the lower capacitance.
+τ = L / R = 0.01 H / 20 Ω = 0.5 ms. The final current is V / R = 12 / 20 = 0.6 A (once the current is steady the coil drops no voltage, so only the resistance limits it). After 0.5 ms it is 63 % of 0.6 A, about 0.38 A.
 </details>
 
-<details><summary>5. A 10 mH coil with 20 Ω of total resistance is connected to a 12 V source. What is the time constant, the final current, and the energy stored at the end?</summary>
+<details><summary>5. A 10 µF, 6.3 V X7R ceramic capacitor is used on a 5 V supply. What can go wrong, and what should you check?</summary>
 
-τ = L / R = 0.01 / 20 = 0.5 ms. The final current is V / R = 12 / 20 = 0.6 A (an ideal inductor is a short at DC, so only the resistance limits it). The energy is ½ L I² = ½ × 0.01 × 0.36 = 1.8 mJ. After 0.5 ms the current is 63 % of 0.6 A, or 0.38 A.
+X7R ceramics lose capacitance when a steady voltage is across them, and 5 V is close to the 6.3 V rating, so the part may give much less than 10 µF. Check the maker's curve of capacitance against DC voltage for that exact part, or use a higher voltage rating or a larger case, and design with the lower value.
 </details>
 
-<details><summary>6. In the debouncer, why is the press detected in 1.3 ms while the release takes 8.2 ms? What happens if R<sub>2</sub> is raised to 10 kΩ?</summary>
+<details><summary>6. Why can a 10 µF capacitor be no better than a 100 nF one at 100 MHz?</summary>
 
-On a press the capacitor discharges through R<sub>1</sub> in parallel with R<sub>2</sub> (909 Ω), so τ = 0.909 ms. On a release it charges through R<sub>1</sub> alone, with τ = 10 ms, toward a threshold that is a longer way off. With R<sub>2</sub> = 10 kΩ the pressed node settles at 5 × 10 / (10 + 10) = 2.5 V, above the 1.5 V falling threshold, so the press is never detected. The circuit values and the gate's thresholds must be chosen together.
+At that frequency both are above their self-resonant frequency, so both act as inductors: their impedance is set by their ESL, not their capacitance. A bigger capacitor helps only below self-resonance.
 </details>
 
 ## Go deeper
 
-**Measure a time constant.** Drive 10 kΩ and 100 nF with a square wave, watch the capacitor on an oscilloscope, and check that 63 % takes 1 ms. Then try an X7R and an electrolytic of the same label.
+**See a filter.** Feed a 10 kHz square wave through 1.6 kΩ and 100 nF and watch the output on an oscilloscope: the sharp edges round off.
 
 **Download a DC bias curve** for an X7R part you own (Murata, TDK and Samsung publish them) and compare 0 V with 5 V.
 
-**Read** the OpenStax sections and Ganssle's "A Guide to Debouncing" (under Sources), and the early chapters of *The Art of Electronics* by Horowitz and Hill.
+**Read** OpenStax sections 14.4 and 15.2 (under Sources), and the early chapters of *The Art of Electronics* by Horowitz and Hill.
 
-**Next:** power supplies, regulators and decoupling, where capacitors become local energy stores and inductors drive switching converters.
+**Next:** reading schematics, then power supplies, where capacitors become local energy stores and inductors drive switching converters.

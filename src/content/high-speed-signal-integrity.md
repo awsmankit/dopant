@@ -5,6 +5,10 @@ level: advanced
 minutes: 35
 format: lessons
 prerequisites: [pcb-design-and-reading, signals-and-oscilloscope]
+needs:
+  - rise time and bandwidth | signals-and-oscilloscope
+  - impedance | capacitors-inductors-rc
+  - layers and traces of a board | pcb-design-and-reading
 reviewed: 2026-11-29
 sources:
   - Wakerly, Transmission Lines, Reflections, and Termination (supplement to Digital Design Principles and Practices, 4th ed.) | https://web.cecs.pdx.edu/~greenwd/xmsnLine_notes.pdf

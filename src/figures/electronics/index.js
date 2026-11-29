@@ -25,7 +25,7 @@ export const figures = {
     load: () => import('./MixedNetworkSchematic.jsx'),
   },
   'rc-charge-plot': {
-    chapter: 'capacitors-inductors-rc',
+    chapter: 'capacitors-rc-timing',
     title: 'Charging a capacitor through a resistor',
     load: () => import('./RcChargePlot.jsx'),
   },

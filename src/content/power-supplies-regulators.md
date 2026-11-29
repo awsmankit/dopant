@@ -5,6 +5,11 @@ level: foundation
 minutes: 20
 format: lessons
 prerequisites: [capacitors-inductors-rc, reading-datasheets]
+needs:
+  - what a capacitor stores | capacitors-rc-timing
+  - that an inductor resists a change in current | capacitors-inductors-rc
+  - power = volts × amps, and that it becomes heat | voltage-current-resistance
+  - finding a limit in a datasheet | reading-datasheets
 reviewed: 2026-11-29
 sources:
   - TI SLVA072, Technical review of low dropout voltage regulator operation and performance (Bang S. Lee, 1999) | https://www.ti.com/lit/pdf/slva072

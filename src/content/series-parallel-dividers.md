@@ -5,6 +5,10 @@ level: foundation
 minutes: 25
 format: lessons
 prerequisites: [voltage-current-resistance]
+needs:
+  - Ohm's law: V = I × R | voltage-current-resistance
+  - prefixes such as k, M and m | numbers-for-electronics
+  - reciprocals, 1 ÷ R | numbers-for-electronics
 reviewed: 2026-11-27
 sources:
   - Voltage divider (derivation, loading, and limits) | https://en.wikipedia.org/wiki/Voltage_divider
@@ -53,7 +57,7 @@ Power is P = I² × R. Since the current is the same in every part, the **larger
 
 In **parallel**, parts are connected across the same two wires, side by side. Each one gets the **full battery voltage**. The current now has several paths, so it **splits**: the smallest resistor takes the biggest share.
 
-Here is the surprise: together, parallel parts let through more current than any one of them alone, so they act like a resistor **smaller than the smallest one**.
+Here is the surprise: together, parallel parts let through more current than any one of them alone, so they act like a resistor **smaller than the smallest one**. For two resistors, R<sub>total</sub> = R<sub>1</sub> × R<sub>2</sub> ÷ (R<sub>1</sub> + R<sub>2</sub>) (R<sub>1</sub> means resistor 1). Two equal resistors make half of one.
 
 ```figure
 id: parallel-branches-split

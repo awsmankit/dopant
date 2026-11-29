@@ -5,6 +5,13 @@ level: intermediate
 minutes: 30
 format: lessons
 prerequisites: [diodes-leds, power-supplies-regulators]
+needs:
+  - p-type and n-type silicon | diodes-leds
+  - a capacitor stores charge, Q = C × V | capacitors-rc-timing
+  - power turns into heat | voltage-current-resistance
+  - a diode and its forward voltage | diodes-leds
+  - an inductor's voltage spike | capacitors-inductors-rc
+  - guaranteed and typical values | reading-datasheets
 reviewed: 2026-11-29
 sources:
   - onsemi 2N3903/2N3904 general-purpose NPN transistor datasheet (publication 2N3903/D, Rev 9, 2021) | https://www.onsemi.com/pdf/datasheet/2n3903-d.pdf

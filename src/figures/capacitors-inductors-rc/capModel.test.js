@@ -4,6 +4,8 @@ import {
   bouncePattern,
   capCurrent,
   capEnergy,
+  gapCurrent,
+  gapLeft,
   charge,
   coilVoltage,
   cutoff,
@@ -16,6 +18,8 @@ import {
   lowPassPhase,
   nodeTarget,
   realCapImpedance,
+  rcVoltage,
+  riseRate,
   rlCurrent,
   rlTau,
   segmentCurrents,
@@ -128,4 +132,32 @@ test('debounce simulation gives one clean edge each way with 1 µF', () => {
   // with a tenth of the capacitance, long bounces leak through as extra edges
   const small = simulateDebounce(bouncePattern({ bounce: 6e-3 }), { ...DEBOUNCE, c: 0.1e-6 });
   assert.ok(small.edges.length > 2, `expected extra edges, got ${small.edges.length}`);
+});
+
+test('RC charging closes the same fraction of the gap every time constant', () => {
+  near(1 - gapLeft(1), 0.632, 0.0005, '63.2 % after one tau');
+  near(1 - gapLeft(5), 0.993, 0.0005, '99.3 % after five');
+  near(gapLeft(2), 0.135, 0.0005);
+  near(gapLeft(3), 0.050, 0.0005);
+  near(10e3 * 100e-9, 1e-3, 1e-15, '10 kΩ × 100 nF = 1 ms (kΩ × µF = ms)');
+  near(rcVoltage(1e-3, 1e-3, 0, 5), 3.16, 0.005, '3.16 V after one tau');
+  near(rcVoltage(1e-3, 1e-3, 5, 0), 1.84, 0.005, 'discharging: 1.84 V left');
+  near(rcVoltage(5e-3, 1e-3, 0, 5), 4.97, 0.005, '4.97 V after five');
+  near(rcVoltage(1e-3, 1e-3, 1, 5), 3.53, 0.005, 'from 1 V toward 5 V: 63 % of a 4 V gap');
+  // the gap drives the current, the current sets the speed
+  near(gapCurrent(5, 10e3), 0.5e-3, 1e-15, '5 V across 10 kΩ = 0.5 mA');
+  near(riseRate(gapCurrent(5, 10e3), 100e-9), 5000, 1e-9, '5 V per ms at the start');
+  near(gapCurrent(5 - rcVoltage(1e-3, 1e-3, 0, 5), 10e3), 0.184e-3, 0.0005e-3, '0.184 mA after one tau');
+  // shortcut: µF × (V per ms) = mA
+  near(capCurrent(10e-6, 1, 10e-3), 1e-3, 1e-15, '10 µF rising 1 V in 10 ms: 1 mA');
+  near(charge(10e-6, 3), 30e-6, 1e-15, '10 µF at 3 V holds 30 µC');
+  near(charge(4.7e-6, 2), 9.4e-6, 1e-15);
+});
+
+test("a capacitor's impedance falls as frequency rises, and equals R at the cut-off", () => {
+  near(idealCapImpedance(cutoff(1600, 100e-9), 100e-9), 1600, 1e-9);
+  near(idealCapImpedance(1e3, 100e-9), 1592, 0.5, '100 nF at 1 kHz');
+  near(idealCapImpedance(1e4, 100e-9), 159.2, 0.05, 'ten times the frequency, a tenth of the ohms');
+  near(idealCapImpedance(100, 100e-9), 15915, 1, '100 nF at 100 Hz');
+  near(lowPassGain(1e4, cutoff(1600, 100e-9)), 0.0990, 0.0005, 'about 10 % at 10 kHz');
 });

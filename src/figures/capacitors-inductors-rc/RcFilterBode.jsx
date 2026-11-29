@@ -68,14 +68,14 @@ export default function RcFilterBode() {
       title="An RC pair as a filter"
       kind="interactive"
       hint="Drag the orange dot along the curve to change the frequency. Click the circuit to swap R and C."
-      caption={`${tag}: at the cutoff fc = 1 / (2π R C) = ${hz(fc)} the output is 0.707 of the input (−3 dB). Far ${high ? 'below' : 'above'} it, each ten times ${high ? 'lower' : 'higher'} in frequency cuts the output ten times (20 dB per decade). A first-order filter is gentle.`}
-      description={`${tag} filter, R = ${ohms(R)}, C = ${farads(c)}, cutoff ${hz(fc)}. At ${hz(f)} the output is ${g.toFixed(3)} of the input (${db.toFixed(2)} dB) and ${ph < 0 ? 'lags' : 'leads'} by ${Math.abs(ph).toFixed(1)} degrees.`}
+      caption={`${tag}: at the cut-off fc = 1 / (2π R C) = ${hz(fc)} the output is 70.7 % of the input voltage (−3 dB). Far ${high ? 'below' : 'above'} it, each ten times ${high ? 'lower' : 'higher'} in frequency cuts the output ten times (20 dB per decade). A first-order filter is gentle.`}
+      description={`${tag} filter, R = ${ohms(R)}, C = ${farads(c)}, cut-off ${hz(fc)}. At ${hz(f)} the output is ${g.toFixed(3)} of the input (${db.toFixed(2)} dB) and ${ph < 0 ? 'lags' : 'leads'} by ${Math.abs(ph).toFixed(1)} degrees.`}
       controls={
         <>
-          <Readout label="Cutoff fc" value={hz(fc)} />
+          <Readout label="Cut-off fc" value={hz(fc)} />
           <Readout label="Frequency" value={hz(f)} />
-          <Readout label="Output / input" value={`${g.toFixed(3)} (${db.toFixed(1)} dB)`} />
-          <Readout label="Phase" value={`${ph.toFixed(1)}°`} />
+          <Readout label="Output / input" value={`${(g * 100).toFixed(1)} % (${db.toFixed(1)} dB)`} />
+          <Readout label="Shift (phase)" value={`${ph.toFixed(1)}°`} />
         </>
       }
     >
@@ -120,7 +120,7 @@ export default function RcFilterBode() {
             max={1e-6}
             onChange={setC}
             label="Capacitance C"
-            valueText={`${farads(c)}, cutoff ${hz(fc)}`}
+            valueText={`${farads(c)}, cut-off ${hz(fc)}`}
           />
 
           <Label x={SX0} y={236} size={12} color={ui.ink} weight={700}>at {hz(f)}:</Label>

@@ -5,6 +5,14 @@ level: intermediate
 minutes: 25
 format: lessons
 prerequisites: [microcontrollers-arduino, op-amps-analog-basics]
+needs:
+  - the voltage divider | series-parallel-dividers
+  - an op-amp's gain | op-amps-analog-basics
+  - binary numbers and bits | programming-from-zero
+  - frequency and period | waves-and-frequency
+  - the RC time constant | capacitors-rc-timing
+  - a low-pass filter | capacitors-inductors-rc
+  - PWM, a fast on-off signal | microcontrollers-arduino
 reviewed: 2026-11-29
 sources:
   - ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B (Microchip, 2020), section 24 and Table 29-15 | https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/DataSheets/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf

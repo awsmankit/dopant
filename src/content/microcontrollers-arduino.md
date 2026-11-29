@@ -4,7 +4,14 @@ summary: What a microcontroller is, how the Arduino Uno's ATmega328P is organise
 level: foundation
 minutes: 25
 format: lessons
-prerequisites: [diodes-leds, reading-datasheets]
+prerequisites: [programming-from-zero, reading-datasheets]
+needs:
+  - functions, variables and if/else | programming-from-zero
+  - binary, hex and bits in a register | programming-from-zero
+  - an LED with its resistor | diodes-leds
+  - square waves and duty cycle | waves-and-frequency
+  - absolute maximum against recommended values | reading-datasheets
+  - switch bounce and debouncing | capacitors-rc-timing
 reviewed: 2026-11-29
 sources:
   - ATmega48A/PA/88A/PA/168A/PA/328/P datasheet DS40002061B (Microchip, 2020) | https://ww1.microchip.com/downloads/aemDocuments/documents/MCU08/ProductDocuments/DataSheets/ATmega48A-PA-88A-PA-168A-PA-328-P-DS-DS40002061B.pdf
@@ -232,7 +239,7 @@ A hardware RC filter, from the capacitors chapter, is the other common fix.
 
 ## One setup, then a loop that never ends
 
-A sketch has two functions. `setup()` runs once after reset; `loop()` then runs again and again. `digitalWrite` sets a pin HIGH or LOW in microseconds, and `delay(500)` waits.
+A sketch has two functions. `setup()` runs once after reset; `loop()` then runs again and again. `digitalWrite` sets a pin HIGH or LOW in microseconds, and `delay(500)` waits 500 milliseconds.
 
 ```figure
 id: blink-sketch-trace
@@ -297,7 +304,7 @@ In `wiring.c`, `delay()` is a loop that watches `micros()`. The time comes from 
 - **Long ISRs, or a shared variable without `volatile`.** Set a flag; work in `loop()`.
 - **Wiring pins 0 and 1.** They carry uploads from the USB chip.
 - **Changing timer 0.** It keeps `millis()` and `delay()`.
-- **Treating `analogWrite` as a steady voltage.** It is a fast square wave.
+- **Treating `analogWrite` as a steady voltage.** It is **PWM** (pulse-width modulation): a fast on-off square wave whose on-share sets the average.
 
 ## Check yourself
 
