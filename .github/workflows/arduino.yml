@@ -1,0 +1,43 @@
+# Compiles every Arduino sketch in the chapters (npm run check:arduino) on GitHub's Linux machines,
+# where Arduino's Uno toolchain runs as shipped. A separate workflow, so it never blocks or cancels
+# the Pages deploy; its result shows on the Actions tab and beside each commit.
+
+name: Compile the chapters' Arduino code
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arduino-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arduino:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Cache board support and libraries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.arduino15
+            ~/Arduino/libraries
+          key: arduino-avr-1.8.8-esp32-4.0.0-servo-mqtt-v1
+      - name: Install board support and libraries
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr@1.8.8 esp32:esp32@4.0.0
+          arduino-cli lib install Servo ArduinoMqttClient
+      - run: npm run check:arduino
