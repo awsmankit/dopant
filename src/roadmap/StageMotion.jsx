@@ -330,6 +330,50 @@ function Flow({ color }) {
   );
 }
 
+/* Boards: one byte leaving a microcontroller's UART pin, bit by bit. 'A' is 0x41, sent least
+   significant bit first between a low start bit and a high stop bit. */
+function Serial({ color }) {
+  const ref = useRef(null);
+  const clip = useMarker().replace('arrow', 'clip');
+  const bits = [0, 1, 0, 0, 0, 0, 0, 1, 0, 1]; // start, 0x41 LSB first, stop
+  const names = ['S', '1', '0', '0', '0', '0', '0', '1', '0', 'P'];
+  const step = useTicker(ref, bits.length + 2, 520, bits.length + 1);
+  const x0 = 30;
+  const bw = 26;
+  const yHi = 54;
+  const yLo = 92;
+  let d = `M8 ${yHi} H${x0}`;
+  bits.forEach((b, i) => {
+    d += ` V${b ? yHi : yLo} H${x0 + (i + 1) * bw}`;
+  });
+  d += ` V${yHi} H312`;
+  const sent = Math.min(step, bits.length);
+  const caption =
+    step === 0 ? 'The line rests high'
+      : step === 1 ? 'Start bit: the line drops low'
+        : step <= 9 ? `Data bit ${step - 2}: ${bits[step - 1]}`
+          : step === 10 ? 'Stop bit: back high'
+            : "0100 0001 received: the letter 'A'";
+  return (
+    <svg ref={ref} viewBox="0 0 320 170" role="img" aria-label="A microcontroller sends the letter A over a UART wire: a low start bit, eight data bits least significant first, then a high stop bit.">
+      <text x="8" y="22" fontSize="11.5" fontWeight="700" fill={INK}>TX pin</text>
+      <text x="312" y="22" textAnchor="end" fontSize="11.5" fontWeight="700" fill={INK}>your computer</text>
+      {bits.map((_, i) => (
+        <rect key={i} x={x0 + i * bw} y={yHi - 8} width={bw} height={yLo - yHi + 16} fill={i < sent ? color : 'none'} opacity="0.14" />
+      ))}
+      <path d={d} fill="none" stroke={GRID} strokeWidth="2.5" />
+      <clipPath id={clip}>
+        <rect x="0" y="0" width={step > bits.length ? 320 : x0 + sent * bw} height="170" style={{ transition: 'width 400ms linear' }} />
+      </clipPath>
+      <path d={d} fill="none" stroke={color} strokeWidth="2.5" clipPath={`url(#${clip})`} />
+      {names.map((n, i) => (
+        <text key={i} x={x0 + i * bw + bw / 2} y="116" textAnchor="middle" fontSize="11" fontFamily="var(--mono)" fontWeight="700" fill={i < sent ? INK : '#b89b78'}>{n}</text>
+      ))}
+      <text x="160" y="150" textAnchor="middle" fontSize="12" fontWeight="700" fill={INK}>{caption}</text>
+    </svg>
+  );
+}
+
 /* Robotics: sense, think, act, round and round; a PID response settling on its target. */
 function Robot({ color }) {
   const nodes = [
@@ -359,7 +403,7 @@ function Robot({ color }) {
   );
 }
 
-const MOTIONS = { nand: Nand, current: Current, parallel: Parallel, pipeline: Pipeline, verify: Verify, systolic: Systolic, flow: Flow, robot: Robot };
+const MOTIONS = { nand: Nand, current: Current, serial: Serial, parallel: Parallel, pipeline: Pipeline, verify: Verify, systolic: Systolic, flow: Flow, robot: Robot };
 
 export default function StageMotion({ kind, color }) {
   const M = MOTIONS[kind];

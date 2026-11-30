@@ -3,7 +3,7 @@ import { DragHandle } from '../figures/kit/drag.jsx';
 import { useNarrow } from '../figures/ai/useNarrow.js';
 import { WEEKS_PER_MONTH, hoursForWeeks, monthLabel } from './schedule.js';
 
-// A Gantt chart of the plan. The learner drags the finish line: the chart works out how many hours a
+// A Gantt chart of the plan, one row per part (parts already done show "done"). The learner drags the finish line: the chart works out how many hours a
 // week that finish date needs, and every bar re-flows. Arrow keys on the handle do the same.
 
 const INK = '#2e1f14';
@@ -13,7 +13,7 @@ const ACCENT = '#d9621f';
 export const MIN_HPW = 5;
 export const MAX_HPW = 40;
 
-export default function Timeline({ tracks, schedule, skipped, hoursPerWeek, onHours, start, onPick }) {
+export default function Timeline({ tracks, schedule, hoursPerWeek, onHours, start, onPick }) {
   const svgRef = useRef(null);
   const narrow = useNarrow(640);
   const W = narrow ? 420 : 920;
@@ -25,13 +25,14 @@ export default function Timeline({ tracks, schedule, skipped, hoursPerWeek, onHo
 
   // The axis length depends only on the plan (not on the pace), so it holds still while dragging.
   const maxWeeks = schedule.totalHours / MIN_HPW;
-  const step = narrow ? 12 : 6;
+  const months = maxWeeks / WEEKS_PER_MONTH;
+  const step = (months <= 5 ? 1 : months <= 10 ? 2 : months <= 18 ? 3 : 6) * (narrow ? 2 : 1);
   const axisMonths = Math.max(step, Math.ceil(maxWeeks / WEEKS_PER_MONTH / step) * step);
   const x = (weeks) => L + ((W - L - R) * weeks) / (axisMonths * WEEKS_PER_MONTH);
   const weeksAt = (px) => ((px - L) / (W - L - R)) * axisMonths * WEEKS_PER_MONTH;
 
   const rowsById = Object.fromEntries(schedule.rows.map((r) => [r.id, r]));
-  const shown = tracks.filter((t) => rowsById[t.id] || skipped.has(t.id));
+  const shown = tracks.filter((t) => rowsById[t.id]);
   const H = TOP + shown.length * ROW + 46;
   const finish = schedule.totalWeeks;
   const fx = x(finish);
@@ -61,15 +62,14 @@ export default function Timeline({ tracks, schedule, skipped, hoursPerWeek, onHo
       {shown.map((t, i) => {
         const y = TOP + i * ROW;
         const r = rowsById[t.id];
-        const skip = !r;
         return (
-          <g key={t.id} className={`rm-tl-row${skip ? ' is-skipped' : ''}`} onClick={() => onPick(t.id)} style={{ cursor: 'pointer' }}>
-            <text x={L - 10} y={y + ROW / 2 + 4} textAnchor="end" fontSize={fs} fontWeight="700" fill={skip ? '#b89b78' : INK}>
-              <tspan fill={skip ? '#b89b78' : t.color} fontFamily="var(--mono)">{t.n} </tspan>
+          <g key={t.id} className="rm-tl-row" onClick={() => onPick(t.id)} style={{ cursor: 'pointer' }}>
+            <text x={L - 10} y={y + ROW / 2 + 4} textAnchor="end" fontSize={fs} fontWeight="700" fill={INK}>
+              <tspan fill={t.color} fontFamily="var(--mono)">{t.n} </tspan>
               {t.short}
             </text>
-            {skip ? (
-              <text x={L + 6} y={y + ROW / 2 + 4} fontSize={fs - 2} fill="#b89b78">not needed for this role</text>
+            {r.done ? (
+              <text x={x(r.start) + 6} y={y + ROW / 2 + 4} fontSize={fs - 2} fontWeight="700" fill="#2a6b43">done</text>
             ) : (
               <>
                 <rect

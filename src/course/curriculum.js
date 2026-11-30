@@ -9,6 +9,8 @@
 //   maps them all.
 // - Verilog and FPGAs come before the CPU, so the CPU is real code that runs on real hardware.
 // - Each part ends with something the learner can build or run outside the browser.
+// - `canNow` is the milestone a learner reaches when they finish the part, and `project` the thing
+//   they can build to prove it; both show on the last chapter of the part and on the progress page.
 //
 // `interactive: true` marks chapters that have a hands-on simulator page; every other chapter is a
 // text chapter in src/content/<id>.md. `planned: true` chapters are in the course plan but not written
@@ -22,6 +24,8 @@ export const PARTS = [
     title: 'Start here',
     room: 'Overview',
     goal: 'See the whole journey, from a battery to an AI chip, before you start.',
+    canNow: 'Explain, one layer at a time, how the push of a battery ends up running an AI model.',
+    project: 'Sketch the stack from a battery to a chatbot on one page, with one real part named at each layer.',
     chapters: [
       { id: 'big-picture', title: 'The big picture: from a battery to an AI chip' },
     ],
@@ -32,6 +36,8 @@ export const PARTS = [
     title: 'Electronics',
     room: 'Bench',
     goal: 'Understand voltage, current and the parts every circuit is built from, and read a schematic.',
+    canNow: 'Read a simple schematic, choose a resistor for an LED, and measure voltage and current with a multimeter.',
+    project: 'Build an LED, switch and resistor circuit on a breadboard and check every value with a multimeter.',
     chapters: [
       { id: 'voltage-current-resistance', title: 'Voltage, current and resistance', interactive: true },
       { id: 'numbers-for-electronics', title: 'The numbers of electronics: units, powers of ten and graphs' },
@@ -54,6 +60,8 @@ export const PARTS = [
     title: 'Boards and microcontrollers',
     room: 'Bench',
     goal: 'Program a real chip, connect it to the world, and understand the board it lives on.',
+    canNow: 'Program an Arduino, read sensors, talk to other chips over UART, I²C and SPI, and debug a board that does not work.',
+    project: 'A thermometer: read a sensor over I²C and print the temperature to your computer.',
     chapters: [
       { id: 'programming-from-zero', title: 'Programming from zero: your first Arduino sketch' },
       { id: 'microcontrollers-arduino', title: 'Microcontrollers: programming a real chip (Arduino)' },
@@ -71,6 +79,8 @@ export const PARTS = [
     title: 'Build real things',
     room: 'Bench',
     goal: 'Put boards, motors, sensors and code together into things that move, connect to the internet and run AI.',
+    canNow: 'Choose a board, power it safely, drive motors, tune a control loop and put a small model on a device.',
+    project: 'Build the line-following robot car and tune its steering.',
     chapters: [
       { id: 'choosing-a-board', title: 'Choosing a board: Arduino, ESP32, Raspberry Pi Pico, Raspberry Pi' },
       { id: 'power-for-projects', title: 'Power for projects: batteries, LiPo safety and a power budget' },
@@ -89,6 +99,8 @@ export const PARTS = [
     title: 'Digital logic',
     room: 'Logic Lab',
     goal: 'Build every digital block from gates, describe it in Verilog and run it on an FPGA.',
+    canNow: 'Design counters and state machines in Verilog, test them in simulation and run them on an FPGA.',
+    project: 'A traffic-light controller in Verilog, checked in simulation and running on an FPGA board.',
     chapters: [
       { id: 'cmos-logic-gates', title: 'Logic gates built from transistors (CMOS)' },
       { id: 'boolean-algebra-combinational', title: 'Boolean algebra and combinational building blocks' },
@@ -108,6 +120,8 @@ export const PARTS = [
     title: 'Computer architecture: build a CPU',
     room: 'Logic Lab',
     goal: 'Understand and build a processor, then see how real CPUs go faster.',
+    canNow: 'Read RISC-V assembly, build a small CPU in Verilog, and explain how pipelines and caches make real CPUs fast.',
+    project: 'Your own RISC-V CPU in Verilog that runs a program in simulation.',
     chapters: [
       { id: 'instruction-sets-riscv', title: 'Instruction sets and assembly (RISC-V)' },
       { id: 'datapath-alu', title: 'The datapath and the ALU' },
@@ -126,6 +140,8 @@ export const PARTS = [
     title: 'Parallel and AI hardware',
     room: 'Logic Lab',
     goal: 'Connect neural-network workloads to hardware, and learn how accelerators are designed.',
+    canNow: "Place a workload on a roofline, size a systolic array, and estimate an accelerator's speed and power.",
+    project: 'A sizing sheet for a small AI accelerator: from the workload to the array, memory, bandwidth and power.',
     chapters: [
       { id: 'gpu-architecture', title: 'GPUs: thousands of threads, one instruction' },
       { id: 'ai-workloads-on-hardware', title: 'What neural networks ask of hardware: GEMM, convolution and attention' },
@@ -146,6 +162,8 @@ export const PARTS = [
     title: 'From design to silicon',
     room: 'Zoom',
     goal: 'Follow a design from RTL to a manufactured, packaged, tested chip.',
+    canNow: 'Take a design from RTL through synthesis, layout and sign-off, and know what it takes to tape out a chip.',
+    project: 'Harden a small design with the open-source flow and submit it to a Tiny Tapeout shuttle.',
     chapters: [
       { id: 'chip-design-flow-overview', title: 'The chip design flow, from RTL to GDSII' },
       { id: 'rtl-design-for-synthesis', title: 'RTL design that synthesizes well' },

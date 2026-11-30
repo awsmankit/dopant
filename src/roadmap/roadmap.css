@@ -1,4 +1,4 @@
-/* Roadmap page. Same paper, ink and orange as the rest of Dopant; each stage carries its own colour as --c. */
+/* Roadmap page. Same paper, ink and orange as the rest of Dopant; each part carries its own colour as --c. */
 
 .rm {
   background: var(--paper);
@@ -37,6 +37,8 @@
 .rm-stats dt { font-size: 0.78rem; font-weight: 700; color: var(--ink-2); }
 .rm-stats dd { margin: 0; font-size: 1.35rem; font-weight: 800; line-height: 1.2; }
 .rm-stats small { font-size: 0.75rem; font-weight: 700; color: var(--ink-2); }
+.rm-stats .rm-stats__first { border-color: var(--accent); background: #fdebd3; }
+.rm-stats__first dd { color: var(--link); }
 
 .rm-hero__stack { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 14px; align-items: center; }
 .rm-stack3d {
@@ -44,23 +46,26 @@
   border: 1.5px solid var(--ink); background: #ead0a5; box-shadow: 0 3px 0 rgba(46, 31, 20, 0.18);
 }
 .rm-stack3d:empty { display: none; }
-.rm-layers { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+/* Part 1 sits at the bottom of the stack, so the list beside it reads upwards too (DOM order stays 1 to 8). */
+.rm-layers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column-reverse; gap: 4px; }
 .rm-layer {
   width: 100%; display: grid; grid-template-columns: 12px 1fr; column-gap: 8px; align-items: center; text-align: left;
   padding: 5px 8px; border: 1.5px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); cursor: pointer;
 }
 .rm-layer:hover { background: rgba(46, 31, 20, 0.06); }
 .rm-layer.is-active { border-color: var(--c); background: #fff9ee; }
+.rm-layer.is-here { background: #fff9ee; }
 .rm-layer__swatch { grid-row: span 2; width: 12px; height: 28px; border-radius: 3px; background: var(--c); }
 .rm-layer__name { font-size: 0.88rem; font-weight: 700; line-height: 1.2; }
 .rm-layer__stage { font-size: 0.75rem; color: var(--ink-2); }
+.rm-layer__stage strong { color: var(--link); }
 
 @media (max-width: 1060px) {
   .rm-hero { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
   .rm-hero__stack { grid-template-columns: 1fr; }
-  .rm-layers { grid-template-columns: 1fr 1fr; }
+  .rm-layers { display: grid; grid-template-columns: 1fr 1fr; }
   .rm-stack3d { aspect-ratio: 1 / 1; }
 }
 
@@ -110,9 +115,7 @@
   display: grid; place-items: center; font: 800 1.15rem var(--mono); color: #fff;
   background: var(--c); border: 4px solid var(--paper); box-shadow: 0 0 0 2px var(--c);
 }
-.rm-stage--branch .rm-stage__pad { background: var(--paper); color: var(--c); border-style: dashed; border-color: var(--c); box-shadow: none; }
-.rm-stage.is-skipped { opacity: 0.55; }
-.rm-stage.is-skipped:hover, .rm-stage.is-skipped:focus-within { opacity: 1; }
+.rm-stage.is-here .rm-stage__body { box-shadow: 0 0 0 3px var(--c), 0 3px 0 rgba(46, 31, 20, 0.18); }
 
 .rm-stage__body {
   min-width: 0; padding: 18px clamp(14px, 2.4vw, 26px) 16px; border-radius: 16px;
@@ -120,7 +123,8 @@
   box-shadow: 0 3px 0 rgba(46, 31, 20, 0.18);
 }
 .rm-stage__head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
-.rm-stage__meta { margin: 0; font-size: 0.82rem; font-weight: 700; color: var(--c); filter: brightness(0.85); }
+.rm-stage__meta { margin: 0; font-size: 0.82rem; font-weight: 700; color: var(--ink-2); }
+.rm-here { display: inline-block; margin-left: 8px; padding: 0 8px; border-radius: 999px; background: var(--c); color: #fff; }
 .rm-stage__title { margin: 2px 0 2px; font-size: clamp(1.3rem, 2.4vw, 1.7rem); font-weight: 800; letter-spacing: -0.015em; }
 .rm-stage__goal { margin: 0; color: var(--ink-2); }
 .rm-ring { flex: none; width: 58px; height: 58px; }
@@ -146,6 +150,7 @@
 .rm-build label { display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; cursor: pointer; font-size: 0.93rem; line-height: 1.4; }
 .rm-build input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--c); }
 .rm-build input:checked + span { text-decoration: line-through; text-decoration-color: var(--c); color: var(--ink-2); }
+.rm-build__project { padding-bottom: 6px; border-bottom: 1px dashed rgba(46, 31, 20, 0.3); }
 
 .rm-kit { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
 .rm-kit li { display: flex; flex-direction: column; font-size: 0.93rem; line-height: 1.3; }
@@ -200,18 +205,15 @@
 .rm-roles { padding: 6px; overflow-x: auto; }
 .rm-roles__list { list-style: none; margin: 0; padding: 0; }
 .rm-roles__row {
-  width: 100%; min-width: 560px; display: grid; grid-template-columns: minmax(200px, 1fr) repeat(8, 34px) 64px;
-  align-items: center; gap: 2px; padding: 8px 10px; border: 1.5px solid transparent; border-radius: 10px;
-  background: transparent; color: var(--ink); text-align: left; cursor: pointer;
+  width: 100%; min-width: 520px; display: grid; grid-template-columns: minmax(200px, 1fr) repeat(8, 34px);
+  align-items: center; gap: 2px; padding: 8px 10px; border-radius: 10px; color: var(--ink);
 }
-button.rm-roles__row:hover { background: rgba(46, 31, 20, 0.06); }
-.rm-roles__row.is-on { border-color: var(--accent); background: #fdebd3; }
-.rm-roles__row--head { cursor: default; padding-top: 4px; padding-bottom: 4px; font: 800 0.8rem var(--sans); color: var(--ink-2); }
+.rm-roles__list .rm-roles__row + .rm-roles__row { border-top: 1px solid rgba(46, 31, 20, 0.1); border-radius: 0; }
+.rm-roles__row--head { padding-top: 4px; padding-bottom: 4px; font: 800 0.8rem var(--sans); color: var(--ink-2); }
 .rm-roles__row--head .rm-roles__stage { font-family: var(--mono); font-size: 0.95rem; }
 .rm-roles__job { display: flex; flex-direction: column; line-height: 1.3; }
 .rm-roles__job small { color: var(--ink-2); font-size: 0.82rem; }
 .rm-roles__stage { display: grid; place-items: center; }
-.rm-roles__time { text-align: right; font-weight: 800; white-space: nowrap; }
 .rm-pip { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid #d6bb93; }
 .rm-pip.is-need { background: var(--c); border-color: var(--c); }
 
@@ -227,7 +229,7 @@ button.rm-roles__row:hover { background: rgba(46, 31, 20, 0.06); }
 
 @media (max-width: 640px) {
   .rm-roles { overflow: visible; }
-  .rm-roles__row { min-width: 0; grid-template-columns: repeat(8, minmax(0, 1fr)) 52px; row-gap: 6px; padding: 8px 6px; }
+  .rm-roles__row { min-width: 0; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 6px; padding: 8px 6px; }
   .rm-roles__job { grid-column: 1 / -1; }
   .rm-roles__row--head > span:first-child { display: none; }
 }
