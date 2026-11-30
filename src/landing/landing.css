@@ -88,21 +88,28 @@
   position: relative; aspect-ratio: 1; border-radius: 28px; overflow: hidden; background: #141a24;
   box-shadow: 0 40px 80px -40px rgba(46, 31, 20, 0.55), 0 0 0 1px rgba(46, 31, 20, 0.08);
 }
+/* Each layer's opacity timing (--zs-fade, --zs-wait) is set per zoom direction in ZoomStory.jsx, so
+   neighbouring photos cross-fade while they scale together. */
 .zs__layer {
-  position: absolute; inset: 6%; transition: transform 1100ms cubic-bezier(.65, 0, .25, 1), opacity 700ms ease;
+  position: absolute; inset: 6%;
+  transition: transform 1100ms cubic-bezier(.65, 0, .25, 1), opacity var(--zs-fade, 700ms) ease var(--zs-wait, 0ms);
   will-change: transform, opacity;
 }
 .zs__layer svg { display: block; width: 100%; height: 100%; }
+.zs__layer img { user-select: none; }
+/* The outline of the spot the next view fills. */
 .zs__lens {
-  position: absolute; width: 18%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%;
-  box-shadow: 0 0 0 2px #f0b323, 0 0 24px rgba(240, 179, 35, 0.6); animation: zs-lens 2s ease-in-out infinite;
+  position: absolute; transform: translate(-50%, -50%); border-radius: 4px; pointer-events: none;
+  box-shadow: 0 0 0 2.5px #f0b323, 0 0 18px 3px rgba(240, 179, 35, 0.6), inset 0 0 14px rgba(240, 179, 35, 0.3);
+  animation: zs-lens 2s ease-in-out infinite;
 }
-@keyframes zs-lens { 50% { transform: translate(-50%, -50%) scale(1.15); opacity: 0.6; } }
+@keyframes zs-lens { 50% { opacity: 0.55; } }
 .zs-ring { animation: zs-ring 1.8s ease-in-out infinite; }
 @keyframes zs-ring { 50% { opacity: 0.35; } }
 .zs__scale { display: flex; align-items: center; gap: 10px; margin-top: 16px; font: 500 0.85rem var(--label); color: var(--ink-2); }
 .zs__scale-bar { width: 48px; height: 6px; border: 1.5px solid var(--ink-2); border-top: 0; }
 .zs__note { margin: 4px 0 0; font: 400 0.72rem var(--label); letter-spacing: 0.06em; text-transform: uppercase; color: #a88a6a; }
+.zs__credit { margin: 2px 0 0; font: 400 0.7rem var(--label); color: #a88a6a; }
 
 .zs__steps { list-style: none; margin: 0; padding: 0; }
 .zs__step { min-height: 78vh; display: flex; flex-direction: column; justify-content: center; opacity: 0.3; transition: opacity 500ms; }
@@ -124,6 +131,7 @@
   .zs__stage { width: min(100%, 40vh); margin: 0 auto; }
   .zs__scale { justify-content: center; margin-top: 10px; }
   .zs__note { display: none; }
+  .zs__credit { margin-top: 2px; text-align: center; font-size: 0.62rem; }
   .zs__mobile { display: block; min-height: 168px; padding-top: 6px; }
   .zs__mobile .zs__title { font-size: 2rem; margin-bottom: 6px; }
   .zs__mobile .zs__text { font-size: 1rem; margin: 0 0 8px; }
