@@ -42,6 +42,52 @@ export function lessonCounts(p = {}) {
   return { done: Object.values(p.lessons ?? {}).filter(Boolean).length, total: p.lessonsTotal ?? null };
 }
 
+/**
+ * The chapter to open next: the first unfinished chapter after the furthest one the learner has
+ * finished, so skipping a chapter you already know does not pin you to it. When nothing after it is
+ * left, the first unfinished chapter anywhere. Optional chapters are passed over unless started.
+ * `chapters` is the course in order, `records` the progress records by id. Null when all are done.
+ */
+export function nextChapter(chapters, records, isAvailable = () => true) {
+  const open = chapters.filter((c) => isAvailable(c.id));
+  const finished = (c) => !!records[c.id]?.complete;
+  const candidate = (c) => !finished(c) && (!c.optional || chapterStatus(records[c.id]) === 'progress');
+  let furthest = -1;
+  open.forEach((c, i) => {
+    if (finished(c)) furthest = i;
+  });
+  return open.slice(furthest + 1).find(candidate) ?? open.find(candidate) ?? open.find((c) => !finished(c)) ?? null;
+}
+
+/** Progress through one part: chapters done and needed (optional chapters do not count against it). */
+export function partProgress(part, records, isAvailable = () => true) {
+  const chapters = part.chapters.filter((c) => isAvailable(c.id));
+  const needed = chapters.filter((c) => !c.optional);
+  const done = needed.filter((c) => records[c.id]?.complete).length;
+  return {
+    done,
+    total: needed.length,
+    complete: needed.length > 0 && done === needed.length,
+    remaining: needed.filter((c) => !records[c.id]?.complete),
+  };
+}
+
+/** "Read a schematic" -> "read a schematic", leaving acronyms such as "RTL" alone. */
+export function lowerFirst(text = '') {
+  return /^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text;
+}
+
+/** "2", "2 and 3", "2, 3 and 5". */
+export function joinNumbers(numbers) {
+  if (numbers.length < 2) return numbers.join('');
+  return `${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+}
+
+/** The short form of a chapter title for buttons: the part before a colon. */
+export function shortTitle(title) {
+  return title.split(':')[0].trim();
+}
+
 /** All chapters' records, kept fresh as progress changes anywhere in the app (and in other tabs). */
 export function useAllProgress() {
   const read = () => Object.fromEntries(ALL_CHAPTERS.map((c) => [c.id, readProgress(c.id)]));
