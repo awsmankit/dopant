@@ -117,7 +117,7 @@ export const PARTS = [
   {
     id: 'cpu',
     level: 'Intermediate to advanced',
-    title: 'Computer architecture: build a CPU',
+    title: 'Computer architecture',
     room: 'Logic Lab',
     goal: 'Understand and build a processor, then see how real CPUs go faster.',
     canNow: 'Read RISC-V assembly, build a small CPU in Verilog, and explain how pipelines and caches make real CPUs fast.',
