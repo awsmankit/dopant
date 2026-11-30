@@ -1,12 +1,16 @@
 import { useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import BoardArt from '../kit/BoardArt.jsx';
+import BoardView from '../kit/boards3d/BoardView.jsx';
+import { useBoardMode } from '../kit/boards3d/useBoardMode.js';
 import { BOARD_PARTS } from './mcuModel.js';
 import unoArtUrl from './assets/uno-r3-fritzing.svg?url';
 
-// The Uno R3 from above: the Fritzing project's breadboard artwork (CC-BY-SA 3.0, see
-// docs/asset-credits.md) with every part clickable (or focusable and Enter/Space). The ATmega328P is
-// selected first: everything else serves it.
+// The Uno R3 as a 3D model (kit/boards3d: parts from datasheet sizes, placed from Arduino's board file,
+// the Fritzing artwork as the board's printed top), with every part clickable; the part buttons under
+// it are the keyboard route. Without WebGL, under reduced motion or on very small screens it shows the
+// Fritzing project's flat artwork (CC-BY-SA 3.0, see docs/asset-credits.md), whose parts are focusable
+// and take Enter/Space. The ATmega328P is selected first: everything else serves it.
 
 // Fritzing draws in points (1/72 in); the board's top-left corner sits right of the USB socket's overhang.
 const UNO_ART = { src: unoArtUrl, width: 212.372, height: 151.2, origin: [17.972, 0], unitsPerMm: 72 / 25.4 };
@@ -46,21 +50,43 @@ function UnoAdditions() {
   );
 }
 
+// Short names for the part buttons and the label over the selected part in 3D.
+const SHORT = { usb: 'USB-B', jack: 'Power jack', reg: 'Regulators', u2: 'USB-serial chip', reset: 'Reset', led: 'Pin 13 LED', clock: '16 MHz resonator', mcu: 'ATmega328P', icsp: 'ICSP', digital: 'Digital pins', power: 'Power pins', analog: 'Analog inputs' };
+const BUTTONS = BOARD_PARTS.map((p) => ({ id: p.id, name: p.name, short: SHORT[p.id] }));
+
 export default function UnoBoardExplorer() {
   const [sel, setSel] = useState('mcu');
+  const mode = useBoardMode();
   const part = BOARD_PARTS.find((p) => p.id === sel);
+  const flat = (
+    <BoardArt art={UNO_ART} parts={BOARD_PARTS} selected={sel} onSelect={setSel} label="Arduino Uno board with clickable parts">
+      <UnoAdditions />
+    </BoardArt>
+  );
   return (
     <FigureFrame
       title="An Arduino Uno, part by part"
-      kind="interactive"
-      hint="Click any part of the board (or Tab to it and press Enter) to see what it does."
+      kind={mode.show3d ? '3d' : 'interactive'}
+      hint={mode.show3d ? 'Click any part of the board to see what it does; drag to turn the board and scroll or pinch to zoom.' : 'Click any part of the board (or Tab to it and press Enter) to see what it does.'}
       caption="The board is mostly support for one chip: power in, a clock, a USB link for uploads, and sockets that bring the chip's pins out to your wires."
-      illustrative="a simplified drawing of the Uno R3. Board artwork: Fritzing project, CC-BY-SA 3.0. Dopant added the 16 MHz resonator, the small 3.3 V regulator and the ATmega328P's legs and marking, placed from Arduino's own Rev3e board file."
-      description={`Top view of an Arduino Uno R3 with twelve clickable parts: USB-B connector, power jack, voltage regulators, USB-serial chip, reset button, pin 13 LED, 16 MHz resonator, ATmega328P, ICSP header, digital pins, power pins and analog inputs. Selected: ${part.name}. ${part.does}`}
+      illustrative={mode.show3d
+        ? "a 3D model of the Uno R3. Part sizes come from their datasheets, positions from the artwork and Arduino's own Rev3e board file; small resistors and capacitors are printed flat, and the reset button's colour follows the artwork. The printed top is the Fritzing project's artwork, CC-BY-SA 3.0."
+        : "a simplified drawing of the Uno R3. Board artwork: Fritzing project, CC-BY-SA 3.0. Dopant added the 16 MHz resonator, the small 3.3 V regulator and the ATmega328P's legs and marking, placed from Arduino's own Rev3e board file."}
+      description={`${mode.show3d ? 'A 3D model' : 'Top view'} of an Arduino Uno R3 with twelve clickable parts: USB-B connector, power jack, voltage regulators, USB-serial chip, reset button, pin 13 LED, 16 MHz resonator, ATmega328P, ICSP header, digital pins, power pins and analog inputs. Selected: ${part.name}. ${part.does}`}
     >
-      <BoardArt art={UNO_ART} parts={BOARD_PARTS} selected={sel} onSelect={setSel} label="Arduino Uno board with clickable parts">
-        <UnoAdditions />
-      </BoardArt>
+      <BoardView
+        mode={mode}
+        board="uno"
+        fallback={flat}
+        aspect="16 / 10"
+        aspectNarrow="4 / 3"
+        parts={BUTTONS}
+        listLabel="Parts"
+        names={SHORT}
+        selected={sel}
+        onSelect={setSel}
+        label="3D model of an Arduino Uno R3. Drag to turn it, scroll or pinch to zoom, click a part to select it; the part buttons below do the same with a keyboard."
+      />
       <div className="fk-panel" aria-live="polite">
         <p className="fk-panel__title">{part.name}</p>
         <p>{part.does}</p>
