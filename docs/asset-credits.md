@@ -166,3 +166,26 @@ draws in its note. All fetched 2026-11-30.
   meter probes, USB charger, bench power supply and the meter's input jacks (`src/bench/`,
   `kit/parts/Part.jsx`); the TCRT5000 sensor bar (housing and lens spacing from Vishay's TCRT5000
   datasheet), robot wheels, ball caster and acrylic plate (`kit/parts/drawn.jsx`, `PwmSpeed.jsx`).
+
+## 3D development boards (shared: `src/figures/kit/boards3d/`)
+
+- **Used by:** figures `uno-board-explorer`, `board-lineup-to-scale` and `pi-board-explorer` (3D view; their
+  2D drawings remain the fallback). Built in code by Dopant; no third-party 3D models are copied.
+- **Printed tops:** each board's top surface is its 2D artwork from `src/figures/kit/boards/` (and the Uno
+  artwork above), drawn into a canvas in the browser, with the drawings of parts that are modelled in 3D
+  painted over in the mask colour, the Fritzing green of the Pi 4 / Pi 5 art shifted to a darker green, and
+  small crops of the artwork used as the tops of chips and the ESP32 module's shield. These are changes to
+  that artwork and keep its licence: Fritzing art CC-BY-SA 3.0, the ESP32-DevKitC drawing CC BY-SA 4.0,
+  Raspberry Pi's Pico parts under Raspberry Pi's terms. Each figure's note carries the credits.
+- **Dimensions** (cited per value in `kit/boards3d/dims.js` and `layouts.js`), fetched 2026-11-30:
+  Raspberry Pi 4 Model B mechanical drawing (https://datasheets.raspberrypi.com/rpi4/raspberry-pi-4-mechanical-drawing.pdf:
+  connector centres, heights Z = 2.4 / 3.0 / 3.2 / 5.5 / 6.0 / 8.5 / 13.5 / 16.0 mm, 3 mm corner radius);
+  Raspberry Pi 5 mechanical drawing (https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf);
+  Raspberry Pi Pico datasheet (51 × 21 × 1.0 mm board, 2.1 mm holes 11.4 × 47 mm apart); Espressif
+  ESP32-DevKitC V4 dimensions drawing and ESP32-WROOM-32E datasheet (18.0 × 25.5 × 3.1 mm); Arduino's
+  UNO-TH_Rev3e.brd (A000066 CAD files, https://docs.arduino.cc/hardware/uno-rev3/); KiCad footprint and
+  3D-model generator parameters for 2.54 mm pin headers and sockets (https://gitlab.com/kicad/libraries);
+  Microchip 28-lead SPDIP package drawing C04-070; JEDEC TO-261AA (SOT-223) and TO-236 (SOT-23); Murata
+  CSTCE16M0V53-R0, Abracon ABM8-272, Panasonic FK case D, C&K PTS645 and PTS810, JST SH (SMxxB-SRSS-TB)
+  datasheets; the USB Type-C specification. Values marked "typical" or "illustrative" there are not from a
+  specific part's drawing.
