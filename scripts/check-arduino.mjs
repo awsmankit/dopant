@@ -77,7 +77,7 @@ for (const file of readdirSync(CONTENT).filter((f) => f.endsWith('.md')).sort())
       checked++;
       const src = join(dir, `${safe}.${b.lang === 'c' ? 'c' : 'cpp'}`);
       writeFileSync(src, b.code);
-      const args = b.lang === 'c' ? ['-std=c11', '-Wall', '-c', '-o', '/dev/null', src] : ['-x', 'c++', '-std=c++17', '-Wall', '-c', '-o', '/dev/null', src];
+      const args = b.lang === 'c' ? ['-std=gnu11', '-Wall', '-c', '-o', '/dev/null', src] : ['-x', 'c++', '-std=gnu++17', '-Wall', '-c', '-o', '/dev/null', src];
       const r = run('cc', args);
       if (r.ok) console.log(`ok   ${name}  C program${r.out ? ' (warnings)' : ''}`);
       else {
