@@ -5,6 +5,8 @@ import { Button, Readout, Segmented } from '../kit/controls.jsx';
 import { Stage3D, Label3D, Draggable3D, useDamped } from '../kit/three.jsx';
 import { ui } from '../kit/theme.js';
 import { Slab, Dimension, CameraRig } from './parts3d.jsx';
+import { SiStudio } from './realismSilicon.jsx';
+import { siFinish } from './realismSiliconKit.js';
 import { useNarrow } from './useNarrow.js';
 import { FIN, SHEET, GATE_SIDES, finWeff, finsWidth, sheetWeff, stackWeff } from './deviceWidthModel.js';
 
@@ -17,8 +19,10 @@ const ZB = 3.2; // device half-depth
 const GAP = 0.05; // the highlighted channel faces sit in this gap between channel and gate
 const LIFT_MAX = 5;
 const TOUCHED = '#f0b323'; // colour for channel faces the gate touches
-const STI = { color: '#dfe3e6', metalness: 0, roughness: 0.5 };
-const GHOST = { color: '#8aa0c0', metalness: 0, roughness: 0.6, transparent: true, opacity: 0.14 };
+const STI = 'sti'; // trench-isolation oxide, glassy (realismSiliconKit.js)
+const GHOST = { ...siFinish.siliconDoped, transparent: true, opacity: 0.2 }; // see-through drain
+// Gold channel faces: an emissive accent over the real materials, so the lesson's colour stays readable.
+const FACE = { color: '#e3a10f', metalness: 0, roughness: 0.4 };
 
 const DEVICES = [
   { id: 'planar', cx: -8, name: 'Planar', short: 'Planar' },
@@ -175,7 +179,7 @@ function Device({ device, lift, setLift, selected, onSelect, compact }) {
         />
       ))}
       {geo.faces.map((f, i) => (
-        <Slab key={`f${i}`} {...f} mat={{ color: TOUCHED, metalness: 0, roughness: 0.4 }} emissive={TOUCHED} emissiveIntensity={0.55} />
+        <Slab key={`f${i}`} {...f} round={false} mat={FACE} emissive={TOUCHED} emissiveIntensity={0.3} />
       ))}
       <Gate device={device} lift={lift} setLift={setLift} />
       <Label3D position={[cx, -0.2, ZB + 0.9]} active={selected} onClick={() => onSelect(device.id)}>
@@ -251,7 +255,7 @@ export default function TransistorStructures3D() {
       aspect={narrow ? '4 / 3' : '16 / 9'}
       hint="Drag a gate's orange grip upward to lift it off the channel and see which channel faces it was touching (gold). Click a transistor to zoom in."
       caption={`Gold marks the channel surface the gate touches: one face on a planar transistor, three on each fin, all four on each nanosheet. More gate contact means the drain has less influence, so the transistor turns off cleanly at short channel lengths. The cost is that width comes in whole fins (${finWeff()} nm each here) or whole sheets.`}
-      illustrative={`fin ${FIN.h} × ${FIN.w} nm and sheet ${SHEET.w} × ${SHEET.t} nm are the chapter's invented example sizes; fin pitch, sheet spacing, gate length and the planar device are drawn at convenient sizes, and the gate dielectric is omitted. No foundry's dimensions.`}
+      illustrative={`fin ${FIN.h} × ${FIN.w} nm and sheet ${SHEET.w} × ${SHEET.t} nm are the chapter's invented example sizes; fin pitch, sheet spacing, gate length and the planar device are drawn at convenient sizes, and the gate dielectric is omitted. No foundry's dimensions. Surfaces are finished as the real materials: dark crystalline silicon, glassy trench oxide and a satin metal gate.`}
       description={`Three transistors side by side, current flowing from a source at the back to a see-through drain at the front. Planar: a flat channel with the gate on its top face only (1 side). FinFET: three vertical fins, ${FIN.h} nm tall and ${FIN.w} nm wide, with the gate over the top and both sides of each (3 sides, ${finWeff()} nm of width per fin, ${finsWidth(FIN.count)} nm for three fins). Nanosheet gate-all-around: three horizontal sheets ${SHEET.w} nm wide and ${SHEET.t} nm thick with gate material filling the gaps (4 sides, ${stackWeff()} nm). Each gate can be lifted to show the gold channel faces it touches. Gates lifted: ${DEVICES.filter((x) => lifts[x.id] > 0.5).map((x) => x.name).join(', ') || 'none'}.`}
       controls={
         <>
@@ -286,11 +290,11 @@ export default function TransistorStructures3D() {
         </>
       }
     >
-      <Stage3D key={narrow ? 'n' : 'w'} camera={{ position: views.all.position, fov: 32 }} target={views.all.target} label="3D models of planar, FinFET and nanosheet transistors" minDistance={6} maxDistance={40}>
+      <Stage3D key={narrow ? 'n' : 'w'} studio={<SiStudio span={13} shadowScale={30} />} camera={{ position: views.all.position, fov: 32 }} target={views.all.target} label="3D models of planar, FinFET and nanosheet transistors" minDistance={6} maxDistance={40}>
         <Scene lifts={lifts} setLift={setLift} focus={focus} setFocus={setFocus} views={views} />
       </Stage3D>
       <span style={{ position: 'absolute', left: 10, top: 8, font: '600 12px/1.3 var(--sans)', color: ui.ink2, pointerEvents: 'none' }}>
-        <span style={{ color: TOUCHED }}>■</span> channel face the gate touches &nbsp; <span style={{ color: '#7d6a8f' }}>■</span> gate
+        <span style={{ color: TOUCHED }}>■</span> channel face the gate touches &nbsp; <span style={{ color: siFinish.gateMetal.color }}>■</span> gate
       </span>
     </FigureFrame>
   );

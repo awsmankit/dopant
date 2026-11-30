@@ -3,22 +3,49 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useReducedMotion } from '../kit/three.jsx';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { materials, ui } from '../kit/theme.js';
+import { siFinish } from './realismSiliconKit.js';
+
+// Rounded-box geometries, shared by every slab of the same size (built once, never disposed).
+const rounded = new Map();
+function roundedBox(w, h, d) {
+  const r = Math.min(0.04, w * 0.18, h * 0.18, d * 0.18);
+  const key = `${w.toFixed(4)}|${h.toFixed(4)}|${d.toFixed(4)}`;
+  if (!rounded.has(key)) {
+    if (rounded.size > 400) rounded.clear();
+    rounded.set(key, new RoundedBoxGeometry(w, h, d, 2, r));
+  }
+  return rounded.get(key);
+}
 
 /**
  * An axis-aligned box given by its min and max corners, so section cuts and stacks can be written as
- * coordinates. One unit box geometry is scaled, so moving a cut never rebuilds geometry.
+ * coordinates. `mat` is a name from siFinish (realismSiliconKit.js) or the theme's materials, or a finish
+ * object. Edges are slightly rounded, as real structures are; `round={false}` gives a sharp box (a
+ * scaled unit cube, so slabs that move with a drag never rebuild geometry), for cut faces.
  */
-export function Slab({ min, max, mat = 'silicon', color, opacity, emissive, emissiveIntensity = 0, onClick, onPointerOver, onPointerOut, highlight = false, ...rest }) {
+export function Slab({ min, max, mat = 'silicon', color, opacity, emissive, emissiveIntensity = 0, onClick, onPointerOver, onPointerOut, highlight = false, round = true, ...rest }) {
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const pos = [(max[0] + min[0]) / 2, (max[1] + min[1]) / 2, (max[2] + min[2]) / 2];
-  const base = typeof mat === 'string' ? materials[mat] : mat;
+  const base = typeof mat === 'string' ? (siFinish[mat] ?? materials[mat]) : mat;
   const transparent = base.transparent || opacity !== undefined;
   if (size.some((s) => s <= 1e-4)) return null;
+  const geo = round ? roundedBox(...size) : null;
   return (
-    <mesh position={pos} scale={size} onClick={onClick} onPointerOver={onPointerOver} onPointerOut={onPointerOut} {...rest}>
-      <boxGeometry />
-      <meshStandardMaterial
+    <mesh
+      position={pos}
+      scale={round ? 1 : size}
+      {...(geo ? { geometry: geo, dispose: null } : {})}
+      castShadow={!transparent}
+      receiveShadow
+      onClick={onClick}
+      onPointerOver={onPointerOver}
+      onPointerOut={onPointerOut}
+      {...rest}
+    >
+      {!round && <boxGeometry />}
+      <meshPhysicalMaterial
         key={transparent ? 't' : 'o'}
         {...base}
         color={color ?? base.color}

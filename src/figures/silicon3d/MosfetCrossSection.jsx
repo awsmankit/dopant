@@ -7,6 +7,8 @@ import { Stage3D, Label3D, Draggable3D, useReducedMotion } from '../kit/three.js
 import { si } from '../kit/scales.js';
 import { signal, ui } from '../kit/theme.js';
 import { Slab, Dimension, Arrow, CameraRig, Dots } from './parts3d.jsx';
+import { SiStudio } from './realismSilicon.jsx';
+import { siFinish } from './realismSiliconKit.js';
 import { seeded } from './rng.js';
 import { MOSFET, clampVgs, region, drainCurrent, channelResistance, channelCharge, depletionDepth, describeState } from './mosfetModel.js';
 
@@ -23,6 +25,11 @@ const ROD_BASE = SY + OX + POLY + 0.55; // gate voltage scale: 0 V here
 const PER_VOLT = 0.4;
 const CUT_MIN = -0.6;
 const ID_MAX = drainCurrent(MOSFET.vgsMax);
+
+// Real-material finishes (realismSiliconKit.js). The depleted silicon is the same crystal, shown a shade
+// lighter because its holes have gone; the oxide is glass, a little denser than clear so it stays visible.
+const DEPLETED = { ...siFinish.siliconDoped, color: '#8a929e' };
+const GATE_OXIDE = { ...siFinish.oxide, opacity: 0.72 };
 
 const VIEWS = {
   persp: { position: [5.5, 4.7, 8.6], target: [0, 2.0, 0] },
@@ -168,13 +175,13 @@ function Device({ vgs, setVgs, cut, setCut, view }) {
     <group>
       <CameraRig preset={VIEWS[view]} />
       {/* p-type body */}
-      <Slab min={[-XB, 0, -ZW]} max={[XB, SY, cut]} mat="silicon" />
+      <Slab min={[-XB, 0, -ZW]} max={[XB, SY, cut]} mat="silicon" round={false} />
       {/* n+ source and drain, a hair proud of the body faces to avoid z-fighting */}
-      <Slab min={[-XB - 0.004, SY - N_DEPTH, -ZW - 0.004]} max={[-XG, SY + 0.004, cut + 0.004]} mat="siliconDoped" />
-      <Slab min={[XG, SY - N_DEPTH, -ZW - 0.004]} max={[XB + 0.004, SY + 0.004, cut + 0.004]} mat="siliconDoped" />
+      <Slab min={[-XB - 0.004, SY - N_DEPTH, -ZW - 0.004]} max={[-XG, SY + 0.004, cut + 0.004]} mat="siliconDoped" round={false} />
+      <Slab min={[XG, SY - N_DEPTH, -ZW - 0.004]} max={[XB + 0.004, SY + 0.004, cut + 0.004]} mat="siliconDoped" round={false} />
       {/* depletion region: holes pushed away from the surface under the gate */}
       {depth > 0.02 && (
-        <Slab min={[-XG, depY, -ZW]} max={[XG, SY + 0.002, cut + 0.006]} mat={{ color: '#a9b6c8', metalness: 0.2, roughness: 0.6 }} />
+        <Slab min={[-XG, depY, -ZW]} max={[XG, SY + 0.002, cut + 0.006]} mat={DEPLETED} round={false} />
       )}
       {/* inversion channel */}
       {charge > 0 && (
@@ -182,13 +189,14 @@ function Device({ vgs, setVgs, cut, setCut, view }) {
           min={[-XG - 0.02, SY - 0.13, -ZW]}
           max={[xEnd, SY + 0.006, cut + 0.012]}
           mat={{ color: signal.electron, metalness: 0, roughness: 0.4 }}
+          round={false}
           emissive={signal.electron}
           emissiveIntensity={0.35 + 0.8 * charge}
         />
       )}
       {/* gate oxide and gate */}
-      <Slab min={[-XG, SY, -ZW]} max={[XG, SY + OX, cut]} mat={{ color: '#f4f7fa', metalness: 0, roughness: 0.2 }} />
-      <Slab min={[-XG, SY + OX, -ZW]} max={[XG, SY + OX + POLY, cut]} mat="gateMetal" />
+      <Slab min={[-XG, SY, -ZW]} max={[XG, SY + OX, cut]} mat={GATE_OXIDE} round={false} />
+      <Slab min={[-XG, SY + OX, -ZW]} max={[XG, SY + OX + POLY, cut]} mat="poly" round={false} />
       {/* source and drain contacts with their terminals */}
       {[-1, 1].map((s) => (
         <group key={s}>
@@ -246,7 +254,7 @@ export default function MosfetCrossSection() {
       aspect="4 / 3"
       hint="Drag the orange knob on the gate up past the 1 V threshold and watch an electron channel join source to drain. The orange tab on the right slides the cut."
       caption="The gate never touches the silicon: the oxide insulates it. Below threshold its field only pushes holes away. Past threshold it pulls electrons to the surface, they bridge the two n+ wells, and current flows; more gate voltage means more electrons and a lower resistance. Electrons drift source to drain, so conventional current flows drain to source."
-      illustrative="proportions are exaggerated (the real oxide is about a nanometre thick) and the device values (threshold 1 V, drain at 0.5 V, µCox·W/L = 2 mA/V²) are invented to show square-law behaviour, not taken from any real part."
+      illustrative="proportions are exaggerated (the real oxide is about a nanometre thick) and the device values (threshold 1 V, drain at 0.5 V, µCox·W/L = 2 mA/V²) are invented to show square-law behaviour, not taken from any real part. Surfaces are finished as the real materials (crystalline silicon, glassy oxide, polysilicon gate, tungsten contacts under aluminium pads); the n+ wells and the depleted region are drawn a shade lighter so you can find them, though doped silicon looks the same as the rest."
       description={`Cutaway of an n-channel MOSFET: a p-type silicon body with n+ source (left) and n+ drain (right) wells at the surface, a thin gate oxide between them, and a gate above, with channel length L along the current and width W across it. Source is at 0 V and drain at 0.5 V. The gate is at ${vgs.toFixed(1)} V against a 1 V threshold. ${state}. Drain current ${id > 0 ? si(id, 'A') : '0 (only leakage)'}, channel resistance ${fmtR(r)}.`}
       controls={
         <>
@@ -275,7 +283,7 @@ export default function MosfetCrossSection() {
         </>
       }
     >
-      <Stage3D camera={{ position: VIEWS.persp.position, fov: 34 }} target={VIEWS.persp.target} label="3D cutaway of an n-channel MOSFET" minDistance={6} maxDistance={22}>
+      <Stage3D studio={<SiStudio span={6} />} camera={{ position: VIEWS.persp.position, fov: 34 }} target={VIEWS.persp.target} label="3D cutaway of an n-channel MOSFET" minDistance={6} maxDistance={22}>
         <Device vgs={vgs} setVgs={setVgs} cut={cut} setCut={setCut} view={view} />
       </Stage3D>
       <span style={{ position: 'absolute', left: 10, bottom: 8, font: '600 12px/1.3 var(--sans)', color: ui.ink2, pointerEvents: 'none' }}>

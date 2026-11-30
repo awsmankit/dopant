@@ -5,9 +5,11 @@ import { Line } from '@react-three/drei';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Readout } from '../kit/controls.jsx';
 import { Stage3D, Label3D } from '../kit/three.jsx';
-import { ui, materials as mat } from '../kit/theme.js';
+import { ui } from '../kit/theme.js';
 import { CameraRig, GridInstances, PartList, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
 import { useDriver, useCanvasTexture, useNarrow, setCursor, rowStyle } from './sceneHooks.js';
+import { RealBox, Studio } from './realism.jsx';
+import { finish as F, stippleMap } from './realismKit.js';
 import { PACKAGES, IN, dualRowPins, quadPins, bgaBalls } from './packageGalleryModel.js';
 
 // Seven common packages on a 5 mm grid, all at the same scale. Drag a package up or down to turn it
@@ -28,10 +30,14 @@ const AT = {
 const CENTRE_Y = { dip28: 4.5, to92: 7, do35: 0.95, soic8: 0.8, tqfp32: 0.7, qfn32: 0.5, bga: 0.8 }; // flip pivots (mm)
 const LABEL_Y = { dip28: 9, to92: 15, do35: 4, soic8: 4, tqfp32: 4.5, qfn32: 4, bga: 4.5 };
 
-const PLASTIC = { ...mat.plastic, color: '#262629' };
-const LEAD = { color: '#cfd2d6', metalness: 0.85, roughness: 0.3 };
+// Physically based finishes (realismKit): black mould compound with its spark-eroded texture, matte tin
+// leads and pads. Pin 1 stays orange (a teaching mark, not on real parts).
+const PLASTIC = F.mold;
+const LEAD = F.tin;
 const PIN1 = { color: ui.accent, metalness: 0.3, roughness: 0.4, emissive: ui.accent, emissiveIntensity: 0.25 };
-const TIN = { color: '#d7d9dc', metalness: 0.9, roughness: 0.28 };
+const TIN = F.tin;
+// The moulded pin-1 dimple is polished in the mould, so it reads glossier than the textured top.
+const DIMPLE = { color: '#141416', metalness: 0, roughness: 0.22, clearcoat: 0.6 };
 
 const TARGET = [0, 0, -0.2];
 const OVERVIEW = { position: [0, 19, 20.5], target: TARGET };
@@ -47,9 +53,24 @@ const focusView = (id) => {
 
 function Box({ size, at, m }) {
   return (
-    <mesh position={at}>
+    <mesh position={at} castShadow receiveShadow>
       <boxGeometry args={size} />
-      <meshStandardMaterial {...m} />
+      <meshPhysicalMaterial {...m} />
+    </mesh>
+  );
+}
+
+/** A moulded package body: centred at `at`, edges slightly rounded, textured mould compound. */
+function Body({ size, at, radius = 0.15 }) {
+  const look = useMemo(() => ({ ...PLASTIC, roughnessMap: stippleMap() }), []);
+  return <RealBox size={size} x={at[0]} y={at[1] - size[1] / 2} z={at[2] + size[2] / 2} look={look} radius={radius} />;
+}
+
+function Dimple({ at, r, segments = 20 }) {
+  return (
+    <mesh position={at} rotation-x={-Math.PI / 2}>
+      <circleGeometry args={[r, segments]} />
+      <meshPhysicalMaterial {...DIMPLE} />
     </mesh>
   );
 }
@@ -113,15 +134,12 @@ function Dip28({ arrows }) {
   const rowZ = (0.3 * IN) / 2;
   return (
     <>
-      <Box size={[L, H, W]} at={[0, y0 + H / 2, 0]} m={PLASTIC} />
+      <Body size={[L, H, W]} at={[0, y0 + H / 2, 0]} radius={0.3} />
       <mesh position={[-L / 2, y0 + H - 0.14, 0]}>
         <cylinderGeometry args={[1.0, 1.0, 0.3, 24]} />
-        <meshStandardMaterial color="#0c0c0d" roughness={0.9} />
+        <meshPhysicalMaterial {...DIMPLE} />
       </mesh>
-      <mesh position={[-L / 2 + 2.2, y0 + H + 0.005, 1.7]} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.6, 20]} />
-        <meshStandardMaterial color="#0c0c0d" roughness={0.9} />
-      </mesh>
+      <Dimple at={[-L / 2 + 2.2, y0 + H + 0.005, 1.7]} r={0.6} />
       {pins.map((p) => {
         const s = p.side === 'near' ? 1 : -1;
         const m = p.n === 1 ? PIN1 : LEAD;
@@ -137,16 +155,24 @@ function Dip28({ arrows }) {
   );
 }
 
+/** The TO-92's moulded half-round body (curved back, flat front face drawn separately). */
+function To92Shell({ r, h, y }) {
+  const look = useMemo(() => ({ ...PLASTIC, roughnessMap: stippleMap() }), []);
+  return (
+    <mesh position-y={y} castShadow receiveShadow>
+      <cylinderGeometry args={[r, r, h, 40, 1, false, Math.PI / 2, Math.PI]} />
+      <meshPhysicalMaterial {...look} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
 function To92() {
   const r = 2.4;
   const h = 4.6;
   const y0 = 8;
   return (
     <>
-      <mesh position={[0, y0 + h / 2, 0]}>
-        <cylinderGeometry args={[r, r, h, 32, 1, false, Math.PI / 2, Math.PI]} />
-        <meshStandardMaterial {...PLASTIC} side={THREE.DoubleSide} />
-      </mesh>
+      <To92Shell r={r} h={h} y={y0 + h / 2} />
       <Box size={[2 * r, h, 0.02]} at={[0, y0 + h / 2, 0]} m={PLASTIC} />
       {[-1.27, 0, 1.27].map((x) => (
         <Box key={x} size={[0.45, y0, 0.45]} at={[x, y0 / 2, -0.4]} m={LEAD} />
@@ -162,16 +188,16 @@ function Do35() {
     <group position-y={r}>
       <mesh rotation-z={Math.PI / 2}>
         <cylinderGeometry args={[r, r, L, 28]} />
-        <meshStandardMaterial color="#d77a2a" roughness={0.12} metalness={0.1} transparent opacity={0.82} />
+        <meshPhysicalMaterial {...F.glass} />
       </mesh>
       <mesh rotation-z={Math.PI / 2} position-x={L / 2 - 0.6}>
         <cylinderGeometry args={[r + 0.02, r + 0.02, 0.55, 28]} />
-        <meshStandardMaterial color="#111111" roughness={0.6} />
+        <meshPhysicalMaterial color="#111111" roughness={0.45} clearcoat={0.4} />
       </mesh>
       {[-1, 1].map((s) => (
-        <mesh key={s} rotation-z={Math.PI / 2} position-x={s * (L / 2 + 3.5)}>
+        <mesh key={s} rotation-z={Math.PI / 2} position-x={s * (L / 2 + 3.5)} castShadow receiveShadow>
           <cylinderGeometry args={[0.25, 0.25, 7, 12]} />
-          <meshStandardMaterial {...(s > 0 ? PIN1 : LEAD)} />
+          <meshPhysicalMaterial {...(s > 0 ? PIN1 : LEAD)} />
         </mesh>
       ))}
     </group>
@@ -184,11 +210,8 @@ function Soic8({ arrows }) {
   const H = 1.45;
   return (
     <>
-      <Box size={[4.9, H, 3.9]} at={[0, y0 + H / 2, 0]} m={PLASTIC} />
-      <mesh position={[-1.7, y0 + H + 0.005, 1.0]} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.35, 20]} />
-        <meshStandardMaterial color="#0c0c0d" roughness={0.9} />
-      </mesh>
+      <Body size={[4.9, H, 3.9]} at={[0, y0 + H / 2, 0]} radius={0.12} />
+      <Dimple at={[-1.7, y0 + H + 0.005, 1.0]} r={0.35} />
       {pins.map((p) => (
         <GullWing key={p.n} x={p.x} z={0} dx={0} dz={p.side === 'near' ? 1 : -1} edge={1.95} reach={1.05} y={0.85} w={0.42} m={p.n === 1 ? PIN1 : LEAD} />
       ))}
@@ -204,11 +227,8 @@ function Tqfp32({ arrows }) {
   const dir = { left: [-1, 0], right: [1, 0], near: [0, 1], far: [0, -1] };
   return (
     <>
-      <Box size={[7, H, 7]} at={[0, y0 + H / 2, 0]} m={PLASTIC} />
-      <mesh position={[-2.6, y0 + H + 0.005, -2.6]} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.4, 20]} />
-        <meshStandardMaterial color="#0c0c0d" roughness={0.9} />
-      </mesh>
+      <Body size={[7, H, 7]} at={[0, y0 + H / 2, 0]} radius={0.1} />
+      <Dimple at={[-2.6, y0 + H + 0.005, -2.6]} r={0.4} />
       {pins.map((p) => {
         const [dx, dz] = dir[p.side];
         return <GullWing key={p.n} x={dx ? 0 : p.x} z={dz ? 0 : p.z} dx={dx} dz={dz} edge={3.5} reach={1.0} y={0.6} w={0.37} m={p.n === 1 ? PIN1 : LEAD} />;
@@ -224,11 +244,8 @@ function Qfn32({ arrows }) {
   const y0 = 0.03;
   return (
     <>
-      <Box size={[5, H, 5]} at={[0, y0 + H / 2, 0]} m={PLASTIC} />
-      <mesh position={[-1.9, y0 + H + 0.005, -1.9]} rotation-x={-Math.PI / 2}>
-        <circleGeometry args={[0.3, 20]} />
-        <meshStandardMaterial color="#0c0c0d" roughness={0.9} />
-      </mesh>
+      <Body size={[5, H, 5]} at={[0, y0 + H / 2, 0]} radius={0.05} />
+      <Dimple at={[-1.9, y0 + H + 0.005, -1.9]} r={0.3} />
       {pins.map((p) => {
         const along = p.side === 'left' || p.side === 'right';
         return <Box key={p.n} size={along ? [0.4, 0.06, 0.25] : [0.25, 0.06, 0.4]} at={[p.x, 0.02, p.z]} m={p.n === 1 ? PIN1 : TIN} />;
@@ -247,19 +264,19 @@ function Bga() {
   return (
     <>
       {/* 99 balls instanced, plus ball A1 on its own so it can be highlighted. */}
-      <GridInstances nx={10} nz={10} pitch={0.8} y={r} keep={notA1}>
-        <sphereGeometry args={[r, 14, 10]} />
-        <meshStandardMaterial {...TIN} />
+      <GridInstances nx={10} nz={10} pitch={0.8} y={r} keep={notA1} castShadow receiveShadow>
+        <sphereGeometry args={[r, 20, 14]} />
+        <meshPhysicalMaterial {...F.solder} />
       </GridInstances>
       <mesh position={[a1.x, r, a1.z]}>
-        <sphereGeometry args={[r, 14, 10]} />
-        <meshStandardMaterial {...PIN1} />
+        <sphereGeometry args={[r, 20, 14]} />
+        <meshPhysicalMaterial {...PIN1} />
       </mesh>
-      <Box size={[9, 0.36, 9]} at={[0, 2 * r - 0.05 + 0.18, 0]} m={{ color: '#3d4a3a', roughness: 0.6 }} />
-      <Box size={[8.2, 0.8, 8.2]} at={[0, 2 * r + 0.31 + 0.4, 0]} m={PLASTIC} />
+      <RealBox size={[9, 0.36, 9]} y={2 * r - 0.05} z={4.5} look={F.substrate} radius={0.04} />
+      <Body size={[8.2, 0.8, 8.2]} at={[0, 2 * r + 0.31 + 0.4, 0]} radius={0.1} />
       <mesh position={[-3.45, 2 * r + 0.31 + 0.81, -3.45]} rotation-x={-Math.PI / 2}>
         <circleGeometry args={[0.45, 3, Math.PI * 0.75]} />
-        <meshStandardMaterial {...mat.gold} />
+        <meshPhysicalMaterial {...F.gold} />
       </mesh>
     </>
   );
@@ -356,9 +373,9 @@ function Scene({ angles, setAngle, selected, onSelect, view, arrows, showLabels 
   return (
     <>
       <CameraRig view={view} />
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.002, 0]}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.002, 0]} receiveShadow>
         <planeGeometry args={[MAT.w * S, MAT.d * S]} />
-        <meshStandardMaterial map={matTex} roughness={0.9} />
+        <meshStandardMaterial map={matTex} roughness={0.92} />
       </mesh>
       <group scale={S}>
         {PACKAGES.map((p) => (
@@ -440,7 +457,7 @@ export default function PackageGallery() {
         </ControlPanel>
       }
     >
-      <Stage3D key={narrow ? 'n' : 'w'} camera={{ position: overview.position, fov: 30 }} target={TARGET} minDistance={1.5} maxDistance={40} shadowY={0.001} label="3D models of seven electronic packages on a 5 mm grid. Drag a package up or down to turn it over; drag the background to rotate the view. The buttons below do the same with a keyboard.">
+      <Stage3D key={narrow ? 'n' : 'w'} studio={<Studio span={11} shadowY={0.001} contact={0.5} contactScale={22} contactFar={1.5} />} camera={{ position: overview.position, fov: 30 }} target={TARGET} minDistance={1.5} maxDistance={40} label="3D models of seven electronic packages on a 5 mm grid. Drag a package up or down to turn it over; drag the background to rotate the view. The buttons below do the same with a keyboard.">
         <Scene angles={angles} setAngle={setAngle} selected={selected} onSelect={select} view={view} arrows={arrows} showLabels={!narrow} />
       </Stage3D>
     </FigureFrame>

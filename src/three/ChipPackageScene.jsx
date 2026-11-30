@@ -1,64 +1,104 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { RealBox, RealMat } from '../figures/hardware3d/realism.jsx';
+import { finish as F } from '../figures/hardware3d/realismKit.js';
 import { GAP, LAYERS } from './packageLayers.js';
 
-// ---------- Procedural textures (illustrative, drawn in code so there are no external assets) ----------
+// The look follows the course's photographic 3D kit (src/figures/hardware3d/realism.jsx): physically
+// based silicon, solder, solder mask, indium and a nickel-plated lid, lit by the Studio rig in
+// HeroChip.jsx. Textures are drawn in code (no downloads) and are illustrative.
 
-function makeCanvasTexture(size, draw) {
+// ---------- Procedural textures ----------
+
+function makeCanvasTexture(w, h, draw) {
   const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  draw(canvas.getContext('2d'), size);
+  canvas.width = w;
+  canvas.height = h;
+  draw(canvas.getContext('2d'), w, h);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   return texture;
 }
 
-// Substrate top: solder-mask green with copper traces fanning out from the middle.
+// Substrate top: dark green solder mask; the copper escape wiring under it shows as slightly lighter
+// green lines that leave the die's bump field in parallel groups and fan out at 45°; plated bump pads
+// in the middle (hidden under the die until the package is pulled apart) and a gold pin-1 triangle.
 function drawSubstrate(ctx, s) {
-  ctx.fillStyle = '#1d5c3a';
+  ctx.fillStyle = '#183b26';
   ctx.fillRect(0, 0, s, s);
-  ctx.strokeStyle = '#3f8f60';
-  ctx.lineWidth = 2;
   const c = s / 2;
-  for (let i = 0; i < 96; i++) {
-    const a = (i / 96) * Math.PI * 2;
-    const r0 = s * 0.2;
-    const r1 = s * 0.49;
-    ctx.beginPath();
-    ctx.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0);
-    ctx.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
-    ctx.stroke();
+  const field = s * 0.215; // half-width of the bump field (the die is 1.3 of the 3.0 substrate)
+  ctx.strokeStyle = '#24543a';
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  for (let side = 0; side < 4; side++) {
+    ctx.save();
+    ctx.translate(c, c);
+    ctx.rotate((side * Math.PI) / 2);
+    for (let i = -11; i <= 11; i++) {
+      const o = i * s * 0.016;
+      ctx.beginPath();
+      ctx.moveTo(o, field);
+      ctx.lineTo(o, field + s * 0.03);
+      ctx.lineTo(o * 1.9, field + s * 0.03 + Math.abs(o * 0.9));
+      ctx.lineTo(o * 1.9, c);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
-  ctx.fillStyle = '#7bbf94';
+  ctx.fillStyle = '#b98f55'; // plated bump pads
   for (let x = 0; x < 16; x++) {
     for (let y = 0; y < 16; y++) {
-      const px = c + (x - 7.5) * (s * 0.028);
-      const py = c + (y - 7.5) * (s * 0.028);
-      ctx.fillRect(px - 2, py - 2, 4, 4);
+      ctx.beginPath();
+      ctx.arc(c + (x - 7.5) * (s * 0.028), c + (y - 7.5) * (s * 0.028), 3, 0, Math.PI * 2);
+      ctx.fill();
     }
+  }
+  ctx.fillStyle = '#d8ad55'; // pin-1 (A1) mark in a corner
+  ctx.beginPath();
+  ctx.moveTo(s * 0.015, s * 0.015);
+  ctx.lineTo(s * 0.06, s * 0.015);
+  ctx.lineTo(s * 0.015, s * 0.06);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Substrate edge: solder mask, build-up layers with thin copper, and the darker glass-fibre core.
+function drawSubstrateEdge(ctx, w, h) {
+  ctx.fillStyle = '#4c4636'; // core laminate
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#6b6853'; // build-up dielectric
+  ctx.fillRect(0, 0, w, h * 0.3);
+  ctx.fillRect(0, h * 0.7, w, h * 0.3);
+  ctx.fillStyle = '#183b26'; // solder mask
+  ctx.fillRect(0, 0, w, h * 0.09);
+  ctx.fillRect(0, h * 0.91, w, h * 0.09);
+  ctx.fillStyle = '#a87a52'; // copper planes and traces, seen edge-on
+  for (const y of [0.14, 0.23, 0.74, 0.83]) {
+    for (let x = 0; x < w; x += 23) ctx.fillRect(x, y * h, 16 + ((x * 7) % 9), Math.max(1, h * 0.04));
   }
 }
 
 // Die underside: a simplified floorplan (cores, cache, I/O ring). Illustrative, not a real chip.
 function drawFloorplan(ctx, s) {
-  ctx.fillStyle = '#16243d';
+  ctx.fillStyle = '#1b2333';
   ctx.fillRect(0, 0, s, s);
   const block = (x, y, w, h, fill) => {
     ctx.fillStyle = fill;
     ctx.fillRect(x * s, y * s, w * s, h * s);
   };
-  block(0.04, 0.04, 0.92, 0.07, '#2c4a7a'); // I/O ring
-  block(0.04, 0.89, 0.92, 0.07, '#2c4a7a');
-  block(0.04, 0.11, 0.07, 0.78, '#2c4a7a');
-  block(0.89, 0.11, 0.07, 0.78, '#2c4a7a');
+  block(0.04, 0.04, 0.92, 0.07, '#2e3c55'); // I/O ring
+  block(0.04, 0.89, 0.92, 0.07, '#2e3c55');
+  block(0.04, 0.11, 0.07, 0.78, '#2e3c55');
+  block(0.89, 0.11, 0.07, 0.78, '#2e3c55');
   for (const [x, y] of [[0.14, 0.14], [0.52, 0.14], [0.14, 0.52], [0.52, 0.52]]) {
-    block(x, y, 0.34, 0.2, '#7b5fc4'); // cores
-    block(x, y + 0.22, 0.34, 0.14, '#3e86c9'); // cache
+    block(x, y, 0.34, 0.2, '#4b4470'); // cores
+    block(x, y + 0.22, 0.34, 0.14, '#2f5878'); // cache
   }
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
   ctx.lineWidth = 1;
   for (let i = 0; i <= 64; i++) {
     ctx.beginPath();
@@ -68,23 +108,26 @@ function drawFloorplan(ctx, s) {
   }
 }
 
-// ---------- Layer materials ----------
+// ---------- Shapes ----------
 
-// `state`: 'normal' | 'hover' | 'selected' | 'dim'. Keyed by state so three rebuilds the material,
-// because toggling `transparent` on a live material is not reliably picked up.
-function M({ state, opacity = 1, transparent = false, ...props }) {
-  const dim = state === 'dim';
-  const lit = state === 'selected' ? 0.2 : state === 'hover' ? 0.12 : 0;
+// Rounded-edge boxes, shared between meshes of the same size. Box faces: 0 +x, 1 -x, 2 top, 3 bottom,
+// 4 +z, 5 -z.
+const boxes = new Map();
+function rounded(w, h, d, r) {
+  const key = `${w}|${h}|${d}|${r}`;
+  if (!boxes.has(key)) boxes.set(key, new RoundedBoxGeometry(w, h, d, 2, r));
+  return boxes.get(key);
+}
+
+/** A rounded box centred at `at`, with one finish, or per-face finishes from `faces(i)`. */
+function Slab({ size, at, r = 0.015, state, look, faces }) {
+  const geometry = rounded(size[0], size[1], size[2], r);
   return (
-    <meshStandardMaterial
-      key={state}
-      {...props}
-      transparent={dim || transparent}
-      opacity={dim ? 0.32 : opacity}
-      depthWrite={!dim}
-      emissive={lit ? '#f0b323' : '#000000'}
-      emissiveIntensity={lit}
-    />
+    <mesh geometry={geometry} position={at} castShadow={!look?.transparent} receiveShadow>
+      {[0, 1, 2, 3, 4, 5].map((i) => (
+        <RealMat key={i} attach={`material-${i}`} state={state} {...(faces ? faces(i) : look)} />
+      ))}
+    </mesh>
   );
 }
 
@@ -101,13 +144,19 @@ function GridInstances({ nx, nz, pitch, y, children }) {
       }
     }
     ref.current.instanceMatrix.needsUpdate = true;
+    ref.current.computeBoundingSphere();
   }, [nx, nz, pitch]);
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, nx * nz]} position-y={y}>
+    <instancedMesh ref={ref} args={[undefined, undefined, nx * nz]} position-y={y} castShadow receiveShadow>
       {children}
     </instancedMesh>
   );
 }
+
+const MASK = { ...F.substrate, color: '#143322' };
+// Nickel-plated lid, a shade darker than the figures' so the overhead softbox does not wash it to white
+// against the dark hero.
+const LID = { ...F.lid, color: '#a9adb2', roughness: 0.34 };
 
 function LayerShapes({ id, state, textures }) {
   switch (id) {
@@ -115,69 +164,55 @@ function LayerShapes({ id, state, textures }) {
       return (
         <GridInstances nx={12} nz={12} pitch={0.22} y={0.08}>
           <sphereGeometry args={[0.08, 20, 14]} />
-          <M state={state} color="#c8ccd2" metalness={1} roughness={0.28} />
+          <RealMat state={state} {...F.solder} />
         </GridInstances>
       );
     case 'substrate':
       return (
-        <mesh position-y={0.21}>
-          <boxGeometry args={[3, 0.1, 3]} />
-          <M attach="material-0" state={state} color="#1d5c3a" roughness={0.55} />
-          <M attach="material-1" state={state} color="#1d5c3a" roughness={0.55} />
-          <M attach="material-2" state={state} color="#ffffff" map={textures.substrate} roughness={0.5} />
-          <M attach="material-3" state={state} color="#1d5c3a" roughness={0.55} />
-          <M attach="material-4" state={state} color="#1d5c3a" roughness={0.55} />
-          <M attach="material-5" state={state} color="#1d5c3a" roughness={0.55} />
-        </mesh>
+        <Slab
+          size={[3, 0.1, 3]}
+          at={[0, 0.21, 0]}
+          r={0.012}
+          state={state}
+          faces={(i) => (i === 2 ? { ...MASK, color: '#ffffff', map: textures.substrate } : i === 3 ? MASK : { ...F.substrate, color: '#ffffff', clearcoat: 0.2, map: textures.edge })}
+        />
       );
     case 'bumps':
       return (
         <>
           <GridInstances nx={14} nz={14} pitch={0.085} y={0.285}>
             <cylinderGeometry args={[0.028, 0.028, 0.05, 12]} />
-            <M state={state} color="#d4d7dc" metalness={1} roughness={0.3} />
+            <RealMat state={state} {...F.solder} />
           </GridInstances>
           <mesh position-y={0.285}>
             <boxGeometry args={[1.42, 0.046, 1.42]} />
-            <M state={state} color="#d9a441" transparent opacity={0.45} roughness={0.4} />
+            <RealMat state={state} {...F.underfill} />
           </mesh>
         </>
       );
     case 'die':
       return (
-        <mesh position-y={0.38}>
-          <boxGeometry args={[1.3, 0.14, 1.3]} />
-          <M attach="material-0" state={state} color="#8793a6" metalness={0.8} roughness={0.35} />
-          <M attach="material-1" state={state} color="#8793a6" metalness={0.8} roughness={0.35} />
-          <M attach="material-2" state={state} color="#6c7b92" metalness={0.85} roughness={0.18} />
-          <M attach="material-3" state={state} color="#ffffff" map={textures.floorplan} metalness={0.3} roughness={0.45} />
-          <M attach="material-4" state={state} color="#8793a6" metalness={0.8} roughness={0.35} />
-          <M attach="material-5" state={state} color="#8793a6" metalness={0.8} roughness={0.35} />
-        </mesh>
+        <Slab
+          size={[1.3, 0.14, 1.3]}
+          at={[0, 0.38, 0]}
+          r={0.01}
+          state={state}
+          faces={(i) => (i === 2 ? F.silicon : i === 3 ? { ...F.diePhoto, map: textures.floorplan } : F.siliconEdge)}
+        />
       );
     case 'tim':
-      return (
-        <mesh position-y={0.465}>
-          <boxGeometry args={[1.3, 0.03, 1.3]} />
-          <M state={state} color="#b7bdc7" metalness={0.3} roughness={0.55} />
-        </mesh>
-      );
+      return <Slab size={[1.3, 0.03, 1.3]} at={[0, 0.465, 0]} r={0.008} state={state} look={F.indium} />;
     case 'lid':
       return (
         <group>
-          <RoundedBox args={[2.6, 0.12, 2.6]} radius={0.04} smoothness={3} position-y={0.54}>
-            <M state={state} color="#d3d6db" metalness={0.9} roughness={0.38} />
-          </RoundedBox>
+          <RealBox size={[2.6, 0.12, 2.6]} y={0.48} z={1.3} radius={0.04} state={state} look={LID} />
           {[
             [[1.25, 0.37, 0], [0.1, 0.22, 2.6]],
             [[-1.25, 0.37, 0], [0.1, 0.22, 2.6]],
             [[0, 0.37, 1.25], [2.4, 0.22, 0.1]],
             [[0, 0.37, -1.25], [2.4, 0.22, 0.1]],
           ].map(([position, size], i) => (
-            <mesh key={i} position={position}>
-              <boxGeometry args={size} />
-              <M state={state} color="#d3d6db" metalness={0.9} roughness={0.38} />
-            </mesh>
+            <RealBox key={i} size={size} x={position[0]} y={position[1] - size[1] / 2} z={position[2] + size[2] / 2} radius={0.02} state={state} look={LID} />
           ))}
         </group>
       );
@@ -193,8 +228,9 @@ export function Stack({ explode, selected, hovered, onSelect, onHover, reducedMo
 
   const textures = useMemo(
     () => ({
-      substrate: makeCanvasTexture(1024, drawSubstrate),
-      floorplan: makeCanvasTexture(1024, drawFloorplan),
+      substrate: makeCanvasTexture(1024, 1024, (ctx, w) => drawSubstrate(ctx, w)),
+      edge: makeCanvasTexture(512, 24, drawSubstrateEdge),
+      floorplan: makeCanvasTexture(1024, 1024, (ctx, w) => drawFloorplan(ctx, w)),
     }),
     [],
   );

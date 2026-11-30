@@ -7,6 +7,8 @@ import { Stage3D, Label3D, Draggable3D, useDamped } from '../kit/three.jsx';
 import { si } from '../kit/scales.js';
 import { ui } from '../kit/theme.js';
 import { Slab, CameraRig } from './parts3d.jsx';
+import { SiStudio } from './realismSilicon.jsx';
+import { siFinish, tint } from './realismSiliconKit.js';
 import { LAYERS, VIA_NAMES, BLOCK, GAP, layerBases, wireSegments, viaSites, netShapes, rPerMm, tracksPerMm, timesMet5 } from './metalStackModel.js';
 
 const HALF = BLOCK / 2;
@@ -38,7 +40,18 @@ function viaBoxes(i) {
   return VIAS.filter((v) => v.below === i).map((v) => ({ c: [v.x, GAP / 2, v.z], s: [v.size, GAP, v.size] }));
 }
 
-function Boxes({ boxes, color, metalness = 0.35, roughness = 0.45, glow = 0, onClick, onOver, onOut }) {
+// Real finishes: li1 is titanium nitride, the metals aluminium, the vias tungsten. Each layer keeps a tint
+// of its KLayout colour so the layers can still be told apart.
+const LAYER_LOOK = LAYERS.map((l) => {
+  const base = l.id === 'li1' ? siFinish.titaniumNitride : siFinish.aluminium;
+  return { ...base, metalness: 0.75, roughness: 0.34, color: tint(base.color, l.color, l.id === 'li1' ? 0.3 : 0.5), glowColor: l.color };
+});
+const DIFF_LOOK = { ...siFinish.siliconDoped, color: tint(siFinish.siliconDoped.color, '#4f9a52', 0.35) };
+const POLY_LOOK = { ...siFinish.poly, color: tint(siFinish.poly.color, '#c0392b', 0.4) };
+const NET_LOOK = { color: ui.accent, metalness: 0.5, roughness: 0.35 };
+
+function Boxes({ boxes, look, glow = 0, onClick, onOver, onOut }) {
+  const { glowColor, ...mat } = look;
   const ref = useRef();
   const n = Math.max(1, boxes.length);
   useEffect(() => {
@@ -56,9 +69,9 @@ function Boxes({ boxes, color, metalness = 0.35, roughness = 0.45, glow = 0, onC
     m.computeBoundingBox?.();
   }, [boxes]);
   return (
-    <instancedMesh key={n} ref={ref} args={[undefined, undefined, n]} onClick={onClick} onPointerOver={onOver} onPointerOut={onOut}>
+    <instancedMesh key={n} ref={ref} args={[undefined, undefined, n]} castShadow receiveShadow onClick={onClick} onPointerOver={onOver} onPointerOut={onOut}>
       <boxGeometry />
-      <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} emissive={glow ? color : '#000000'} emissiveIntensity={glow} />
+      <meshPhysicalMaterial {...mat} emissive={glow ? (glowColor ?? mat.color) : '#000000'} emissiveIntensity={glow} />
     </instancedMesh>
   );
 }
@@ -106,9 +119,9 @@ function Stack({ explode, setExplode, selected, setSelected, view, compact }) {
       <CameraRig preset={VIEWS[view]} />
       {/* silicon with a row of transistors: diffusion, poly gates and contacts up to li1 (illustrative) */}
       <Slab min={[-HALF, -0.5, -HALF]} max={[HALF, 0, HALF]} mat="silicon" />
-      <Slab min={[-HALF + 0.3, 0, -1.4]} max={[HALF - 0.3, 0.04, 1.4]} mat={{ color: '#4f9a52', metalness: 0.1, roughness: 0.6 }} />
+      <Slab min={[-HALF + 0.3, 0, -1.4]} max={[HALF - 0.3, 0.04, 1.4]} mat={DIFF_LOOK} />
       {[-2.3, -1.15, 0, 1.15, 2.3].map((x) => (
-        <Slab key={x} min={[x - 0.08, 0.04, -1.9]} max={[x + 0.08, 0.22, 1.9]} mat={{ color: '#c0392b', metalness: 0.2, roughness: 0.5 }} />
+        <Slab key={x} min={[x - 0.08, 0.04, -1.9]} max={[x + 0.08, 0.22, 1.9]} mat={POLY_LOOK} />
       ))}
       {[-1.72, -0.57, 0.57, 1.72].map((x) => (
         <Slab key={x} min={[x - 0.08, 0.04, -0.08]} max={[x + 0.08, BASES[0], 0.08]} mat="tungsten" />
@@ -140,7 +153,7 @@ function Stack({ explode, setExplode, selected, setSelected, view, compact }) {
           const glow = selected === i ? 0.55 : hover === i ? 0.3 : 0;
           return (
             <group key={l.id} ref={(g) => (layerRefs.current[i] = g)}>
-              <Boxes boxes={wires[i]} color={l.color} glow={glow} onClick={pick(i)} onOver={over(i)} onOut={out} />
+              <Boxes boxes={wires[i]} look={LAYER_LOOK[i]} glow={glow} onClick={pick(i)} onOver={over(i)} onOut={out} />
               {NET.pads
                 .filter((p) => p.layer === i)
                 .map((p, j) => (
@@ -164,8 +177,8 @@ function Stack({ explode, setExplode, selected, setSelected, view, compact }) {
         })}
         {LAYERS.slice(0, -1).map((l, i) => (
           <group key={VIA_NAMES[i]} ref={(g) => (viaRefs.current[i] = g)} position-y={BASES[i] + l.thickness}>
-            <Boxes boxes={vias[i]} color="#9aa0a8" metalness={0.9} roughness={0.4} />
-            <Boxes boxes={netVias[i]} color={ui.accent} metalness={0.5} />
+            <Boxes boxes={vias[i]} look={siFinish.tungsten} />
+            <Boxes boxes={netVias[i]} look={NET_LOOK} />
           </group>
         ))}
       </Draggable3D>
@@ -198,7 +211,7 @@ export default function MetalStackCrossSection() {
       aspect="4 / 3"
       hint="Drag any metal layer up to pull the stack apart, then click a layer to read its numbers."
       caption="The SKY130 wiring stack above the transistors. Each layer runs at right angles to the one below, and vias join them. Going up, wires get thicker, wider and further apart: a millimetre of met1 is 893 Ω, of met5 only 17.8 Ω, but met5 fits ten times fewer wires. So short local hops stay low, and long wires (orange) and the power grid climb to the top."
-      illustrative="layer thicknesses, widths and pitches are drawn to scale from the SKY130 LEF values in the chapter; the insulating gaps between layers are not given there and are a uniform 0.35 µm here, the oxide is hidden, and which tracks carry wires is invented."
+      illustrative="layer thicknesses, widths and pitches are drawn to scale from the SKY130 LEF values in the chapter; the insulating gaps between layers are not given there and are a uniform 0.35 µm here, the oxide is hidden, and which tracks carry wires is invented. li1 is finished as titanium nitride, as in SKY130; the metals as aluminium and the vias as tungsten, typical of a 130 nm process. Each layer keeps a tint of its KLayout colour so you can tell them apart; real metal layers are all the same grey."
       description={`A 6.8 by 6.8 micrometre patch of the SKY130 metal stack. From the bottom: li1 0.1 µm thick, met1 and met2 0.35 µm, met3 and met4 0.8 µm, met5 1.2 µm. Directions alternate vertical, horizontal, starting with li1 vertical. Pitch grows from 0.34 µm on met1 to 3.4 µm on met5. An orange signal wire climbs through vias from li1 to met4, runs 5.2 µm along met4 and comes back down. Selected layer: ${l.id}, ${l.dir === 'h' ? 'horizontal' : 'vertical'}, pitch ${l.pitch} µm, minimum width ${l.minWidth} µm, thickness ${l.thickness} µm, sheet resistance ${l.sheetR} Ω per square, 1 mm at minimum width ${fmtNum(r)} Ω, ${fmtNum(times)} times met5.`}
       controls={
         <>
@@ -227,7 +240,7 @@ export default function MetalStackCrossSection() {
         </>
       }
     >
-      <Stage3D camera={{ position: VIEWS.persp.position, fov: 32 }} target={VIEWS.persp.target} label="3D model of the SKY130 metal stack" minDistance={6} maxDistance={40} shadowY={-0.51}>
+      <Stage3D studio={<SiStudio span={8} shadowY={-0.51} shadowScale={20} />} camera={{ position: VIEWS.persp.position, fov: 32 }} target={VIEWS.persp.target} label="3D model of the SKY130 metal stack" minDistance={6} maxDistance={40} shadowY={-0.51}>
         <SizeWatch onChange={setCompact} />
         <Stack explode={explode} setExplode={setExplode} selected={selected} setSelected={setSelected} view={view} compact={compact} />
       </Stage3D>
