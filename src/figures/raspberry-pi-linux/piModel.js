@@ -46,55 +46,55 @@ export function clockVsUno(model) {
 
 const ramText = (m) => `${PI_SPECS[m].ramGB.slice(0, -1).join(', ')} or ${PI_SPECS[m].ramGB.at(-1)} GB`;
 
-// Parts of a simplified board, in a 850 × 560 drawing (about 10 units per mm). `only` marks parts that
-// exist on one model. Text is per model.
+// The board's clickable parts. Where each sits is measured from the board artwork (kit/boards, in
+// PiBoardExplorer.jsx). `only` marks parts that exist on one model. Text is per model.
 export const BOARD_PARTS = [
   {
-    id: 'soc', name: 'Processor (system on chip)', x: 250, y: 190, w: 150, h: 150,
+    id: 'soc', name: 'Processor (system on chip)',
     text: (m) => `${PI_SPECS[m].soc}: ${PI_SPECS[m].cores} at ${PI_SPECS[m].clockGHz} GHz, plus a graphics processor, all on one chip (a system on chip). That is about ${clockVsUno(m)} times the Uno's 16 MHz clock, on each of four cores.`,
   },
   {
-    id: 'ram', name: 'Memory (RAM)', x: 100, y: 215, w: 110, h: 100,
+    id: 'ram', name: 'Memory (RAM)',
     text: (m) => `${ramText(m)} of ${PI_SPECS[m].ramType} memory, depending on the model you buy. An Arduino Uno has 2 KB.`,
   },
   {
-    id: 'rp1', name: 'RP1 input/output chip', only: 'pi5', x: 470, y: 320, w: 95, h: 95,
+    id: 'rp1', name: 'RP1 input/output chip', only: 'pi5',
     text: () => 'Raspberry Pi\'s own chip that drives the 40 pins, USB and Ethernet on a Pi 5. Because the pins moved to this chip, some older pin libraries do not work on a Pi 5.',
   },
   {
-    id: 'sd', name: 'microSD card slot (underside)', x: 4, y: 230, w: 80, h: 100,
+    id: 'sd', name: 'microSD card slot (underside)',
     text: (m) => `Holds the operating system and your files. ${m === 'pi5' ? 'A Pi 5 can also start from an SSD (solid-state drive) through its PCIe connector, or from a USB drive.' : 'A Pi 4 can also start from a USB drive.'}`,
   },
   {
-    id: 'power', name: 'USB-C power input', x: 60, y: 500, w: 90, h: 60,
+    id: 'power', name: 'USB-C power input',
     text: (m) => m === 'pi5'
       ? `5 V at 5 A, with USB Power Delivery. The official supply is ${PI_SPECS.pi5.officialPsu}. On a 3 A supply the Pi 5 limits its USB ports to ${PI_SPECS.pi5.usbMaxOn3A} A in total instead of ${PI_SPECS.pi5.usbMaxA} A. The bare board draws about ${PI_SPECS.pi5.bareBoardA} A.`
       : `5 V, at least 3 A. The official supply gives ${PI_SPECS.pi4.officialPsu}. The bare board draws about ${PI_SPECS.pi4.bareBoardA} A; the USB ports may draw ${PI_SPECS.pi4.usbMaxA} A more.`,
   },
   {
-    id: 'hdmi', name: 'Two micro HDMI ports', x: 185, y: 505, w: 230, h: 55,
+    id: 'hdmi', name: 'Two micro HDMI ports',
     text: () => 'Two screens at up to 4K resolution, for a full desktop.',
   },
   {
-    id: 'mipi', name: 'Camera and display connectors', x: 430, y: 445, w: 170, h: 40,
+    id: 'mipi', name: 'Camera and display connectors',
     text: (m) => m === 'pi5'
       ? 'Two 4-lane MIPI connectors; each takes a camera or a display.'
       : 'One 2-lane MIPI camera connector and one 2-lane MIPI display connector.',
   },
   {
-    id: 'header', name: '40-pin GPIO header', x: 75, y: 18, w: 510, h: 50,
+    id: 'header', name: '40-pin GPIO header',
     text: () => 'Your wires go here: 26 general-purpose pins at 3.3 V, plus power and ground pins. The same layout on every current Pi.',
   },
   {
-    id: 'usb', name: 'USB ports', x: 680, y: 210, w: 170, h: 330,
+    id: 'usb', name: 'USB ports',
     text: (m) => `Two USB 3.0 and two USB 2.0 ports for a keyboard, mouse, camera or drive. Together they may draw ${PI_SPECS[m].usbMaxA} A${m === 'pi5' ? ` with a 5 A supply (${PI_SPECS.pi5.usbMaxOn3A} A with a 3 A one)` : ''}.`,
   },
   {
-    id: 'eth', name: 'Ethernet, Wi-Fi and Bluetooth', x: 680, y: 25, w: 170, h: 165,
+    id: 'eth', name: 'Ethernet, Wi-Fi and Bluetooth',
     text: () => 'Gigabit Ethernet socket; dual-band Wi-Fi and Bluetooth 5.0 are built in, so the Pi is easy to put on a network.',
   },
   {
-    id: 'button', name: 'Power button', only: 'pi5', x: 14, y: 440, w: 36, h: 36,
+    id: 'button', name: 'Power button', only: 'pi5',
     text: () => 'Press it to bring up the shutdown options (twice to shut down); press and hold to force the Pi off.',
   },
 ];

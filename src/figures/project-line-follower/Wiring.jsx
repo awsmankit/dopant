@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Segmented } from '../kit/controls.jsx';
 import { ui } from '../kit/theme.js';
+import { PARTS as ART } from '../kit/parts/index.js';
+import { PartArt } from '../kit/parts/Part.jsx';
 import { useContainerWidth } from '../signals/useContainerWidth.js';
 import { WIRES, BRING_UP } from './lineFollowerData.js';
 
@@ -66,12 +68,30 @@ const toD = (pts) => {
   return d;
 };
 
-const Block = ({ x0, x1, y0, y1, fill, children }) => (
+// Blocks take the colours of the real boards: the Uno's blue and the breakouts' red and green solder
+// mask with white print, gold pads where the wires land, and mounting holes.
+const PCB = { uno: ['#1689a8', '#0f7391'], driver: ['#d23a26', '#b5261a'], sensor: ['#2f7d4f', '#1d5c3a'] };
+const SILK = '#f6f4ee';
+const Block = ({ x0, x1, y0, y1, fill, pcb, children }) => (
   <g>
-    <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx="8" fill={fill} stroke={ui.ink} strokeWidth="1.5" />
+    {pcb && (
+      <defs>
+        <linearGradient id={`lfw-${pcb}`} x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0" stopColor={PCB[pcb][0]} />
+          <stop offset="1" stopColor={PCB[pcb][1]} />
+        </linearGradient>
+      </defs>
+    )}
+    <rect x={x0} y={y0} width={x1 - x0} height={y1 - y0} rx="8" fill={pcb ? `url(#lfw-${pcb})` : fill} stroke={pcb ? '#00000055' : ui.ink} strokeWidth="1.5" />
+    {pcb &&
+      [[x0 + 8, y0 + 8], [x1 - 8, y0 + 8], [x0 + 8, y1 - 8], [x1 - 8, y1 - 8]].map(([hx, hy]) => (
+        <circle key={`${hx},${hy}`} cx={hx} cy={hy} r="3.4" fill="#fbf6ec" stroke="#d8dadc" strokeWidth="1.6" />
+      ))}
     {children}
   </g>
 );
+const Pad = ({ x, y }) => <rect x={x - 3.5} y={y - 3.5} width="7" height="7" rx="1" fill="#d9b45a" stroke="#9c7d2f" strokeWidth="0.8" />;
+const TT = ART.ttGearMotor;
 
 export default function Wiring() {
   const svgRef = useRef(null);
@@ -91,7 +111,7 @@ export default function Wiring() {
       kind="interactive"
       hint="Click any wire to see what it carries, or pick a bring-up step to light up its wires."
       caption="Two supplies, one ground: the AA pack feeds only the motors, USB feeds the Arduino, and every ground joins one shared rail. Then test one part at a time, so a fault can only be in the part you just added."
-      illustrative="a block diagram, not a breadboard layout. Pin choices are one workable set for an Uno and a TB6612FNG breakout; any PWM pins work for PWMA and PWMB."
+      illustrative={`a block diagram, not a breadboard layout: boards keep their real colours, but not their shapes. Pin choices are one workable set for an Uno and a TB6612FNG breakout; any PWM pins work for PWMA and PWMB. Motor artwork: Fritzing project, CC-BY-SA 3.0.`}
       description={`Arduino D4 to STBY, D5 to PWMA, D7 to AIN1, D8 to AIN2, D6 to PWMB, D9 to BIN1, D10 to BIN2. Battery plus to VM; battery minus, driver GND, Arduino GND and sensor GND on one shared ground. Arduino 5V to the driver's VCC and the sensors. Sensors on A0 to A4. Driver outputs A to the left motor, B to the right. ${selectedWire ? `Selected: ${selectedWire.label}. ${selectedWire.what}` : step ? `Step ${sel.step + 1}, ${step.title}: ${step.text}` : ''}`}
       controls={
         <Segmented
@@ -118,37 +138,56 @@ export default function Wiring() {
           <text x={L.x.xbp} y={L.Y.top + 46} fontSize="13" fontWeight="800" textAnchor="middle" fill="#ff9a8a">+</text>
           <text x={L.x.xbm} y={L.Y.top + 46} fontSize="13" fontWeight="800" textAnchor="middle" fill="#ddd">−</text>
         </Block>
-        <Block x0={L.a.x0} x1={L.a.x1} y0={L.Y.blk0} y1={L.Y.blk1} fill="#d6ecf0">
-          <text x={L.a.x0 + 8} y={L.Y.blk0 + 20} fontSize={fs} fontWeight="700" fill={ui.ink}>Arduino Uno</text>
+        <Block x0={L.a.x0} x1={L.a.x1} y0={L.Y.blk0} y1={L.Y.blk1} pcb="uno">
+          <rect x={L.x.xusb - 13} y={L.Y.blk0 - 6} width="26" height="14" rx="1.5" fill="#c3c8cf" stroke="#7d838b" />
+          <text x={L.a.x0 + 8} y={L.Y.blk0 + 24} fontSize={fs} fontWeight="700" fill={SILK}>Arduino Uno</text>
           {Object.entries(L.pins).map(([pin, y]) => (
-            <text key={pin} x={L.a.x1 - 6} y={y + 4} fontSize="11.5" textAnchor="end" fill={ui.ink}>{pin}</text>
+            <g key={pin}>
+              <text x={L.a.x1 - 10} y={y + 4} fontSize="11.5" textAnchor="end" fill={SILK}>{pin}</text>
+              <Pad x={L.a.x1} y={y} />
+            </g>
           ))}
-          <text x={L.x.x5} y={L.Y.blk1 - 8} fontSize="10.5" textAnchor="middle" fill={ui.ink}>5V</text>
-          <text x={L.x.xg} y={L.Y.blk1 - 8} fontSize="10.5" textAnchor="middle" fill={ui.ink}>GND</text>
-          <text x={L.x.xbus} y={L.Y.blk1 - 8} fontSize="10.5" textAnchor="middle" fill={ui.ink}>A0–A4</text>
-          <text x={L.x.xusb} y={L.Y.blk0 + 36} fontSize="10.5" textAnchor="middle" fill={ui.ink2}>USB</text>
+          <text x={L.x.x5} y={L.Y.blk1 - 10} fontSize="10.5" textAnchor="middle" fill={SILK}>5V</text>
+          <text x={L.x.xg} y={L.Y.blk1 - 10} fontSize="10.5" textAnchor="middle" fill={SILK}>GND</text>
+          <text x={L.x.xbus} y={L.Y.blk1 - 10} fontSize="10.5" textAnchor="middle" fill={SILK}>A0–A4</text>
+          {[L.x.x5, L.x.xg, L.x.xbus].map((x) => <Pad key={x} x={x} y={L.Y.blk1} />)}
+          <text x={L.x.xusb} y={L.Y.blk0 + 40} fontSize="10.5" textAnchor="middle" fill={SILK} opacity="0.85">USB</text>
         </Block>
-        <Block x0={L.d.x0} x1={L.d.x1} y0={L.Y.blk0} y1={L.Y.blk1} fill="#f6d6d6">
-          <text x={(L.d.x0 + L.d.x1) / 2} y={220} fontSize="11.5" fontWeight="700" textAnchor="middle" fill={ui.ink}>TB6612FNG</text>
-          <text x={L.x.xvm} y={L.Y.blk0 + 14} fontSize="10.5" textAnchor="middle" fill={ui.ink}>VM</text>
+        <Block x0={L.d.x0} x1={L.d.x1} y0={L.Y.blk0} y1={L.Y.blk1} pcb="driver">
+          <rect x={(L.d.x0 + L.d.x1) / 2 + 2} y={150} width="20" height="36" rx="1" fill="#1e1e20" />
+          <text x={(L.d.x0 + L.d.x1) / 2} y={220} fontSize="11.5" fontWeight="700" textAnchor="middle" fill={SILK}>TB6612FNG</text>
+          <text x={L.x.xvm} y={L.Y.blk0 + 18} fontSize="10.5" textAnchor="middle" fill={SILK}>VM</text>
+          <Pad x={L.x.xvm} y={L.Y.blk0} />
           {Object.entries(L.pins).map(([pin, y]) => (
-            <text key={pin} x={L.d.x0 + 6} y={y + 4} fontSize="11" fill={ui.ink}>{L.drvPin[pin]}</text>
+            <g key={pin}>
+              <text x={L.d.x0 + 9} y={y + 4} fontSize="11" fill={SILK}>{L.drvPin[pin]}</text>
+              <Pad x={L.d.x0} y={y} />
+            </g>
           ))}
-          <text x={L.d.x1 - 5} y={164} fontSize="10.5" textAnchor="end" fill={ui.ink}>A</text>
-          <text x={L.d.x1 - 5} y={274} fontSize="10.5" textAnchor="end" fill={ui.ink}>B</text>
-          <text x={L.x.xvcc} y={L.Y.blk1 - 8} fontSize="10.5" textAnchor="middle" fill={ui.ink}>VCC</text>
-          <text x={L.x.xdg} y={L.Y.blk1 - 8} fontSize="10.5" textAnchor="middle" fill={ui.ink}>GND</text>
+          <text x={L.d.x1 - 8} y={164} fontSize="10.5" textAnchor="end" fill={SILK}>A</text>
+          <text x={L.d.x1 - 8} y={274} fontSize="10.5" textAnchor="end" fill={SILK}>B</text>
+          {[152, 168, 262, 278].map((y) => <Pad key={y} x={L.d.x1} y={y} />)}
+          <text x={L.x.xvcc} y={L.Y.blk1 - 10} fontSize="10.5" textAnchor="middle" fill={SILK}>VCC</text>
+          <text x={L.x.xdg} y={L.Y.blk1 - 10} fontSize="10.5" textAnchor="middle" fill={SILK}>GND</text>
+          {[L.x.xvcc, L.x.xdg].map((x) => <Pad key={x} x={x} y={L.Y.blk1} />)}
         </Block>
-        {[['left', 128, 192], ['right', 238, 302]].map(([name, y0, y1]) => (
-          <Block key={name} x0={L.m.x0} x1={L.m.x1} y0={y0} y1={y1} fill="#f2c94c">
-            <text x={(L.m.x0 + L.m.x1) / 2} y={(y0 + y1) / 2 - 3} fontSize="11.5" fontWeight="700" textAnchor="middle" fill={ui.ink}>{name}</text>
-            <text x={(L.m.x0 + L.m.x1) / 2} y={(y0 + y1) / 2 + 12} fontSize="11.5" textAnchor="middle" fill={ui.ink}>motor</text>
-          </Block>
-        ))}
-        <Block x0={L.sb.x0} x1={L.sb.x1} y0={L.Y.bar0} y1={L.Y.bar1} fill="#cfe3d6">
-          <text x={L.sb.x0 + 8} y={L.Y.bar1 - 12} fontSize="11.5" fontWeight="700" fill={ui.ink}>5 sensors</text>
-          <text x={L.x.xs5} y={L.Y.bar0 + 14} fontSize="10" textAnchor="middle" fill={ui.ink}>5V</text>
-          <text x={L.x.xsg} y={L.Y.bar0 + 14} fontSize="10" textAnchor="middle" fill={ui.ink}>GND</text>
+        {[['left', 128, 192], ['right', 238, 302]].map(([name, y0, y1]) => {
+          // the TT gear motor itself, its terminals at the left where the wires land
+          const w = L.m.x1 - L.m.x0;
+          const h = (w * TT.height) / TT.width;
+          return (
+            <g key={name}>
+              <PartArt part={TT} ppi={(w / TT.width) * TT.perInch} at={[L.m.x0, (y0 + y1) / 2 - h / 2]} />
+              <text x={(L.m.x0 + L.m.x1) / 2 + 8} y={(y0 + y1) / 2 - 3 - h / 2 - 2} fontSize="11.5" fontWeight="700" textAnchor="middle" fill={ui.ink}>{name}</text>
+              <text x={(L.m.x0 + L.m.x1) / 2 + 8} y={(y0 + y1) / 2 + h / 2 + 14} fontSize="11.5" textAnchor="middle" fill={ui.ink}>motor</text>
+            </g>
+          );
+        })}
+        <Block x0={L.sb.x0} x1={L.sb.x1} y0={L.Y.bar0} y1={L.Y.bar1} pcb="sensor">
+          <text x={L.sb.x0 + 16} y={L.Y.bar1 - 12} fontSize="11.5" fontWeight="700" fill={SILK}>5 sensors</text>
+          <text x={L.x.xs5} y={L.Y.bar0 + 18} fontSize="10" textAnchor="middle" fill={SILK}>5V</text>
+          <text x={L.x.xsg} y={L.Y.bar0 + 18} fontSize="10" textAnchor="middle" fill={SILK}>GND</text>
+          {[L.x.xs5, L.x.xsg, L.x.xbus].map((x) => <Pad key={x} x={x} y={L.Y.bar0} />)}
         </Block>
 
         {/* wires: thin visible line, thick invisible hit area */}

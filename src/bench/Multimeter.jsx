@@ -8,6 +8,41 @@ const MODES = [
 
 const POINT_NAMES = { P: 'P', A: 'A', B: 'B', G: 'G' };
 
+// The meter's input jacks, as on a real handheld meter: black lead always in COM, red lead in mA for
+// current or in VΩ for voltage. Drawn by Dopant; for looks only.
+function Jacks({ mode }) {
+  const jacks = [
+    { x: 40, label: 'mA', ring: '#c8102e', plug: mode === 'mA' ? '#c8102e' : null },
+    { x: 120, label: 'COM', ring: '#2a2a2c', plug: mode === 'off' ? null : '#1f1f22' },
+    { x: 200, label: 'VΩ', ring: '#c8102e', plug: mode === 'V' ? '#c8102e' : null },
+  ];
+  return (
+    <svg viewBox="0 0 240 64" aria-hidden="true" style={{ display: 'block', width: '100%', height: 'auto', maxHeight: 70 }}>
+      <defs>
+        <radialGradient id="mm-socket" cx="0.45" cy="0.4" r="0.6">
+          <stop offset="0" stopColor="#3b3e44" />
+          <stop offset="1" stopColor="#0d0e10" />
+        </radialGradient>
+      </defs>
+      {jacks.map((j) => (
+        <g key={j.label}>
+          <circle cx={j.x} cy="24" r="15" fill={j.ring} stroke="#000" strokeOpacity="0.45" />
+          <circle cx={j.x} cy="24" r="10" fill="url(#mm-socket)" />
+          <circle cx={j.x} cy="24" r="3" fill="#8d9197" />
+          {j.plug && (
+            <g>
+              <circle cx={j.x} cy="24" r="11.5" fill={j.plug} stroke={j.plug === "#1f1f22" ? "#6b6f75" : "#000"} strokeOpacity="0.6" strokeWidth="1.5" />
+              <circle cx={j.x - 3.5} cy="20.5" r="3.5" fill="#fff" opacity="0.28" />
+              <circle cx={j.x} cy="24" r="5" fill="#000" opacity="0.25" />
+            </g>
+          )}
+          <text x={j.x} y="56" textAnchor="middle" fontSize="12" fontWeight="700" fill="#e9ebee" fontFamily="system-ui, sans-serif">{j.label}</text>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 export default function Multimeter({ bench, reading, dispatch, allowedModes, canRecord, onRecord }) {
   const { mode, red, black, activeProbe } = bench.meter;
   const spokenUnit = reading.unit === 'mA' ? 'milliamps' : 'volts';
@@ -21,8 +56,12 @@ export default function Multimeter({ bench, reading, dispatch, allowedModes, can
 
   return (
     <section className="meter" aria-label="Multimeter">
-      <div className="meter__face">
-        <div className="meter__lcd">
+      <div className="meter__face" style={{ backgroundImage: 'linear-gradient(180deg, rgba(255,255,255,0.07), rgba(0,0,0,0.18))' }}>
+        <div aria-hidden="true" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, letterSpacing: '0.12em', fontWeight: 700, color: '#b9bec6' }}>
+          <span>DIGITAL MULTIMETER</span>
+          <span>DC</span>
+        </div>
+        <div className="meter__lcd" style={{ backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.22), rgba(255,255,255,0) 45%)' }}>
           <span className="sr-only" role="status" aria-live="polite">{spoken}</span>
           <span className="meter__ann" aria-hidden="true">{mode !== 'off' ? 'DC' : ''}</span>
           <SevenSeg text={mode === 'off' ? '    ' : reading.text} dim={mode === 'off'} />
@@ -48,6 +87,7 @@ export default function Multimeter({ bench, reading, dispatch, allowedModes, can
             );
           })}
         </div>
+        <Jacks mode={mode} />
       </div>
 
       <div className="meter__leads">

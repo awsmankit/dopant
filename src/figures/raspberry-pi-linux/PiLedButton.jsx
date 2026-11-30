@@ -95,7 +95,13 @@ export default function PiLedButton() {
       <svg ref={svgRef} className="fk-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Header pins 1 to 16 wired to an LED and a button, beside the Python program" style={{ userSelect: 'none', WebkitUserSelect: 'none' }}>
         {/* header */}
         <text x={(X[0] + X[1]) / 2} y={24} textAnchor="middle" fontSize="12.5" fontWeight="700" fill={ui.ink}>header, pins 1–16</text>
-        <rect x={X[0] - 18} y={TOP - 18} width={X[1] - X[0] + 36} height={ROWS * PITCH + 6} rx="6" fill="#2b2b2e" />
+        {/* a strip of the Pi's board (the Fritzing Pi 4 colours) and the header's black plastic, one block per pin pair */}
+        <rect x={X[0] - 20} y={TOP - 26} width={X[1] - X[0] + 54} height={ROWS * PITCH + 22} rx="4" fill="#007300" />
+        <line x1={X[1] + 34} x2={X[1] + 34} y1={TOP - 26} y2={TOP + ROWS * PITCH - 4} stroke="#005a00" strokeWidth="2" />
+        <rect x={X[0] - 18} y={TOP - 18} width={X[1] - X[0] + 36} height={ROWS * PITCH + 6} rx="2" fill="#1a1a1a" />
+        {Array.from({ length: ROWS }, (_, r) => (
+          <rect key={r} x={X[0] - 15} y={TOP - 15 + r * PITCH} width={X[1] - X[0] + 30} height={PITCH - 6} rx="2" fill="#262626" />
+        ))}
         {Array.from({ length: ROWS * 2 }, (_, i) => {
           const pin = i + 1;
           const p = pinAt(pin);

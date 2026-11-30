@@ -3,7 +3,9 @@ import { useContainerWidth } from '../signals/useContainerWidth.js';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Button } from '../kit/controls.jsx';
 import { DragHandle } from '../kit/drag.jsx';
-import { ui, signal, materials } from '../kit/theme.js';
+import { ui, signal } from '../kit/theme.js';
+import { PARTS, PART_CREDIT } from '../kit/parts/index.js';
+import { PartArt, Jumper } from '../kit/parts/Part.jsx';
 import { SchematicSvg, Label, Wire, Resistor, Dot } from '../electronics/schematic.jsx';
 import { SOCKETS, buttonReading } from './mcuModel.js';
 
@@ -23,6 +25,15 @@ const snap = (p) => {
   for (const s of SOCKETS) if (Math.hypot(p.x - SOCK[s].x, p.y - SOCK[s].y) <= SNAP) return s;
   return null;
 };
+const BTN = PARTS.pushbutton;
+const BTN_PPI = 300; // the 6 mm button drawn at 3 px per 0.01 in
+const BTN_K = BTN_PPI / BTN.perInch;
+// The art is turned a quarter turn left, so legs 0 (top) and 2 (bottom) face the wires: they sit on
+// opposite sides of the switch, joined only while it is pressed.
+const BTN_ANCHOR = [BTN.pins[0][0], 0.4];
+const BTN_CAP = { x: LEG.a.x + (BTN.cap[1] - BTN_ANCHOR[1]) * BTN_K, y: LEG.a.y + (BTN_ANCHOR[0] - BTN.cap[0]) * BTN_K };
+const PCB = '#0f7391';
+
 const READ_COLOR = { HIGH: signal.high, LOW: signal.low, random: signal.unknown, short: ui.bad };
 const READ_TEXT = { HIGH: 'HIGH', LOW: 'LOW', random: 'random', short: 'short!' };
 
@@ -35,7 +46,7 @@ function WireEnd({ svgRef, leg, end, socket, color, onMove, onDrop, name }) {
   };
   return (
     <g>
-      <path d={d} fill="none" stroke={color} strokeWidth="6" strokeLinecap="round" />
+      <Jumper d={d} color={color} w={6} />
       <DragHandle
         svgRef={svgRef}
         x={pos.x}
@@ -46,8 +57,11 @@ function WireEnd({ svgRef, leg, end, socket, color, onMove, onDrop, name }) {
         onDragEnd={() => onDrop(undefined)}
         onStep={(dir) => step(dir)}
       >
-        <circle r="13" fill={ui.accent} opacity="0.22" className="fk-drag__halo" />
-        <rect x="-7" y="-7" width="14" height="14" rx="3" fill={color} stroke="#fff" strokeWidth="2" />
+        <circle r="14" fill={ui.accent} opacity="0.22" className="fk-drag__halo" />
+        {/* male jumper end: black housing, coloured collar, tinned pin */}
+        <rect x="-7" y="-7" width="14" height="14" rx="2.5" fill="#1d1d1f" stroke={color} strokeWidth="2.2" />
+        <rect x="-4.5" y="-4.5" width="9" height="3" rx="1" fill="#fff" opacity="0.18" />
+        <rect x="-2" y="-2" width="4" height="4" fill="#d9dbde" stroke="#8b8f95" strokeWidth="0.6" />
       </DragHandle>
     </g>
   );
@@ -78,7 +92,7 @@ export default function ButtonWiring() {
       kind="interactive"
       hint="Drag the loose wire end into the GND socket, click the button to press it, then click the pinMode line to turn the pull-up on."
       caption="A pin that is connected to nothing floats and reads at random. With the internal pull-up on and the button to ground, the pin reads HIGH when released and LOW when pressed."
-      illustrative="the header shows only the three sockets used here."
+      illustrative={`the header shows only the three sockets used here. ${PART_CREDIT}`}
       description={`Wire one goes to ${ends.a.socket ?? 'nothing'}, wire two to ${ends.b.socket ?? 'nothing'}. The button is ${pressed ? 'pressed' : 'released'} and the sketch uses ${code} digitalRead(2) gives ${READ_TEXT[res.read]}. ${res.text}`}
       controls={
         <>
@@ -89,13 +103,32 @@ export default function ButtonWiring() {
       }
     >
       <SchematicSvg svgRef={svgRef} width={W} height={H} label="An Arduino header, a push button and two wires to connect">
-        {/* header */}
-        <rect x="34" y="50" width="96" height="222" rx="8" fill="#1f6f8b" />
+        <defs>
+          <filter id="bw-drop" x="-10%" y="-10%" width="130%" height="130%">
+            <feDropShadow dx="2" dy="3" stdDeviation="2" floodOpacity="0.3" />
+          </filter>
+        </defs>
+        {/* the edge of the Uno: blue solder mask, white silkscreen, black female header sockets */}
+        <defs>
+          <linearGradient id="bw-pcb" x1="0" x2="1" y1="0" y2="1">
+            <stop offset="0" stopColor="#1689a8" />
+            <stop offset="1" stopColor={PCB} />
+          </linearGradient>
+          <linearGradient id="bw-hdr" x1="0" x2="1">
+            <stop offset="0" stopColor="#2c2c2f" />
+            <stop offset="0.5" stopColor="#141416" />
+            <stop offset="1" stopColor="#2a2a2d" />
+          </linearGradient>
+        </defs>
+        <rect x="34" y="50" width="96" height="222" rx="8" fill="url(#bw-pcb)" stroke="#0a5569" strokeWidth="1.2" />
+        <circle cx="50" cy="66" r="5" fill="#d8dadc" stroke="#9a9ea3" strokeWidth="1.2" />
+        <circle cx="50" cy="66" r="2.6" fill="#fbeed6" />
         <Label x={82} y={40} anchor="middle" size={12} weight={700} color={ui.ink}>Arduino Uno</Label>
         {SOCKETS.map((s) => (
           <g key={s}>
-            <rect x={SOCK[s].x - 9} y={SOCK[s].y - 9} width="18" height="18" fill="#111" />
-            <text x={SOCK[s].x - 18} y={SOCK[s].y + 5} textAnchor="end" fontSize="13" fontWeight="700" fill="#fff">{s}</text>
+            <rect x={SOCK[s].x - 13} y={SOCK[s].y - 13} width="26" height="26" rx="1.5" fill="url(#bw-hdr)" />
+            <rect x={SOCK[s].x - 5} y={SOCK[s].y - 5} width="10" height="10" fill="#050505" stroke="#3a3a3d" strokeWidth="1" />
+            <text x={SOCK[s].x - 20} y={SOCK[s].y + 5} textAnchor="end" fontSize="13" fontWeight="700" fill="#f4f4f0" style={{ fontFamily: 'ui-monospace, Menlo, monospace' }}>{s}</text>
           </g>
         ))}
 
@@ -114,10 +147,12 @@ export default function ButtonWiring() {
           }}
           style={{ cursor: 'pointer' }}
         >
-          <rect x="290" y="118" width="88" height="88" rx="6" fill="#3a3a3e" />
-          {[132, 192].map((y) => <rect key={y} x="280" y={y - 3} width="12" height="6" fill={materials.solder.color} />)}
-          <circle cx="334" cy="162" r={pressed ? 24 : 28} fill={pressed ? ui.accent : '#2b2b2e'} stroke="#888" strokeWidth="3" />
-          <Label x={334} y={226} anchor="middle" size={12} weight={700} color={ui.ink}>{pressed ? 'pressed' : 'click to press'}</Label>
+          <rect x={LEG.a.x - 4} y={LEG.a.y - 18} width="110" height="100" rx="8" fill="transparent" />
+          <g filter="url(#bw-drop)">
+            <PartArt part={BTN} src={pressed ? BTN.srcPressed : BTN.src} ppi={BTN_PPI} at={[LEG.a.x, LEG.a.y]} anchor={BTN_ANCHOR} rotate={-90} />
+          </g>
+          {pressed && <circle cx={BTN_CAP.x} cy={BTN_CAP.y} r="20" fill={ui.accent} opacity="0.28" />}
+          <Label x={BTN_CAP.x} y={226} anchor="middle" size={12} weight={700} color={ui.ink}>{pressed ? 'pressed' : 'click to press'}</Label>
         </g>
         <WireEnd svgRef={svgRef} leg="a" name="First" end={ends.a.p} socket={ends.a.socket} color={ui.blue} onMove={move('a')} onDrop={drop('a')} />
         <WireEnd svgRef={svgRef} leg="b" name="Second" end={ends.b.p} socket={ends.b.socket} color="#2a6b43" onMove={move('b')} onDrop={drop('b')} />

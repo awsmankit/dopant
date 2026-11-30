@@ -2,7 +2,10 @@ import { useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { useSvgDrag } from '../kit/drag.jsx';
 import { useReducedMotion } from '../kit/hooks.js';
-import { ui, materials } from '../kit/theme.js';
+import { ui } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { fitScale } from '../kit/boards/place.js';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { placement } from './edgeAiModel.js';
 import { SvgButton } from './parts.jsx';
 import { useNarrow, clamp } from './layout.js';
@@ -28,6 +31,8 @@ function Cloud({ x, y, s }) {
   );
 }
 
+const ESP = BOARD_ART.esp32;
+
 export default function EdgeOrCloud() {
   const [svgRef, narrow] = useNarrow();
   const reduced = useReducedMotion();
@@ -41,6 +46,9 @@ export default function EdgeOrCloud() {
   const mic = { x: narrow ? 20 : 56 };
   const board = narrow ? { x: 44, w: 112 } : { x: 116, w: 190 };
   const cloud = { x: narrow ? 318 : 580, s: narrow ? 0.75 : 1.15 };
+  const espK = fitScale(ESP, board.w * 0.86, 92);
+  const espW = ESP.size.w * espK;
+  const espAnt = (ESP.parts.antenna.x + ESP.parts.antenna.w - ESP.size.w) * espK;
   const link = { x1: board.x + board.w, x2: cloud.x - (narrow ? 56 : 76) };
   const homeX = { device: board.x + board.w / 2, cloud: cloud.x };
   const blockW = narrow ? 88 : 96;
@@ -76,7 +84,7 @@ export default function EdgeOrCloud() {
       kind="interactive"
       hint="Drag the orange model block onto the board or onto the cloud server, then click the Wi-Fi link to cut it."
       caption="On the board, the model answers by itself: nothing has to travel, so it keeps working offline, keeps the sound private and lets the radio sleep. In the cloud, every clip has to be sent and nothing works without the network."
-      illustrative="no timings or energy figures are drawn, only which path the data takes."
+      illustrative={`no timings or energy figures are drawn, only which path the data takes. ${boardCredits('esp32')}`}
       description={`The model runs ${where === 'device' ? 'on the board' : 'on the cloud server'} and the Wi-Fi is ${online ? 'up' : 'cut'}. Over the link travels: ${p.sent}. ${CHECKS.map(([k, t]) => `${t}: ${p[k] ? 'yes' : 'no'}`).join('. ')}.`}
     >
       <svg ref={svgRef} className="fk-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="A microphone, a board and a cloud server, with the model on one of them">
@@ -90,10 +98,8 @@ export default function EdgeOrCloud() {
         <line x1={mic.x + 16} x2={board.x} y1={midY} y2={midY} stroke={ui.ink2} strokeWidth="2.5" />
 
         {/* board */}
-        <rect x={board.x} y={midY - 46} width={board.w} height={92} rx="8" fill={materials.solderMask.color} />
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <circle key={i} cx={board.x + 12 + i * ((board.w - 24) / 5)} cy={midY - 36} r="3" fill={materials.gold.color} />
-        ))}
+        {/* an ESP32-DevKitC: a small board with its own Wi-Fi radio (antenna end on the right) */}
+        <BoardImage board={ESP} x={board.x + (board.w - espW - espAnt) / 2} y={midY - (ESP.size.h * espK) / 2} k={espK} />
         <text x={board.x + board.w / 2} y={midY + 66} textAnchor="middle" fontSize={fs} fill={ui.ink} fontWeight="700">small board</text>
 
         {/* Wi-Fi link */}

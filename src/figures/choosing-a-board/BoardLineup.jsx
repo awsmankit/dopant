@@ -1,20 +1,24 @@
 import { useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Segmented } from '../kit/controls.jsx';
-import { ui, materials } from '../kit/theme.js';
+import { ui } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { log10 } from '../kit/scales.js';
 import { BOARDS, LINEUP, formatBytes, ratio } from './boardModel.js';
 import { useWidth, pressable } from './boardParts.js';
 
-// The four board outlines drawn to the same scale from their mechanical drawings, with the clock and
+// The four boards drawn to the same scale from their real artwork (see kit/boards), with the clock and
 // RAM of each on log axes below. Clicking a board selects it; the panel lists its datasheet numbers.
 
-const COLORS = { uno: '#1f6e8c', esp32: '#26262a', pico: materials.solderMask.color, pi: materials.solderMask.color };
+// Each board is its real artwork (kit/boards), turned upright so the long side runs up the page.
+const ART = { uno: 'uno', esp32: 'esp32', pico: 'pico', pico2: 'pico2', pi4: 'pi4', pi5: 'pi5' };
+const TURN = { uno: 90, esp32: -90, pico: 0, pi: -90 };
 const KB = 1024;
 // Pico and ESP32 sit close on both axes, so their names lean away from each other.
 const ANCHOR = { uno: 'middle', esp32: 'start', pico: 'end', pi: 'middle' };
 
-function Outline({ id, b, x, base, k, selected, onPick, fs }) {
+function Outline({ id, variant, b, x, base, k, selected, onPick, fs }) {
   const w = b.size.w * k;
   const h = b.size.h * k;
   const y = base - h;
@@ -22,12 +26,7 @@ function Outline({ id, b, x, base, k, selected, onPick, fs }) {
   return (
     <g {...pressable(onPick, `${b.short}: ${b.size.w} by ${b.size.h} mm`, selected)}>
       <rect x={x - 4} y={y - ext - 4} width={w + 8} height={h + ext + 8} rx="8" fill="transparent" stroke={selected ? ui.accent : 'none'} strokeWidth="3" />
-      {ext > 0 && <rect x={x + (w - 18 * k) / 2} y={y - ext} width={18 * k} height={ext + 4} rx="2" fill={materials.aluminium.color} stroke={ui.ink2} strokeWidth="0.8" />}
-      <rect x={x} y={y} width={w} height={h} rx={Math.min(6, 3 * k)} fill={COLORS[id]} />
-      {id === 'esp32' && <rect x={x + (w - 18 * k) / 2} y={y} width={18 * k} height={19 * k} rx="2" fill={materials.aluminium.color} />}
-      {id === 'uno' && <rect x={x + w * 0.35} y={y + h * 0.55} width={w * 0.5} height={h * 0.12} rx="1.5" fill="#1d1d20" />}
-      {id === 'pico' && <rect x={x + w * 0.27} y={y + h * 0.42} width={w * 0.46} height={w * 0.46} rx="1.5" fill="#1d1d20" />}
-      {id === 'pi' && <rect x={x + w * 0.3} y={y + h * 0.4} width={w * 0.3} height={w * 0.3} rx="2" fill={materials.aluminium.color} />}
+      <BoardImage board={BOARD_ART[ART[variant]]} x={x} y={y} k={k} turn={TURN[id]} />
       <text x={x + w / 2} y={base + fs + 6} fontSize={fs} fontWeight={selected ? 800 : 600} fill={selected ? ui.accent : ui.ink} textAnchor="middle">
         {b.short}
       </text>
@@ -104,11 +103,12 @@ export default function BoardLineup() {
       kind="interactive"
       hint="Click a board to read its numbers; the dots below move to it."
       caption={`The boards are drawn to one scale from their makers' drawings. The axes below are logarithmic: each step is ten times the last. The smallest Raspberry Pi 5 has ${ratio(BOARDS.pi5.ram, BOARDS.uno.ram).toLocaleString('en-GB')} times the RAM of an Uno.`}
+      illustrative={boardCredits('uno', 'esp32', 'pico', 'pico2', 'pi4', 'pi5')}
       description={`To scale: Arduino Uno ${BOARDS.uno.size.w} by ${BOARDS.uno.size.h} mm, ESP32-DevKitC ${BOARDS.esp32.size.w} by ${BOARDS.esp32.size.h} mm plus a ${BOARDS.esp32.size.extra} mm antenna, Pico ${BOARDS.pico.size.w} by ${BOARDS.pico.size.h} mm, Raspberry Pi ${BOARDS.pi5.size.w} by ${BOARDS.pi5.size.h} mm. Selected: ${board.name}, ${board.clockMHz} MHz, ${board.ramText ?? formatBytes(board.ram)} RAM, ${board.logicV} V logic, radio: ${board.radio}.`}
     >
       <svg ref={svgRef} className="fk-svg" viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Four boards drawn to scale">
         {LINEUP.map((l, i) => (
-          <Outline key={l.id} id={l.id} b={cur(l.id)} x={xs[i]} base={base} k={k} fs={fs} selected={sel === l.id} onPick={() => setSel(l.id)} />
+          <Outline key={l.id} id={l.id} variant={variant[l.id]} b={cur(l.id)} x={xs[i]} base={base} k={k} fs={fs} selected={sel === l.id} onPick={() => setSel(l.id)} />
         ))}
         <g transform={`translate(${W - 24 - bar} 22)`}>
           <line x1="0" x2={bar} y1="0" y2="0" stroke={ui.ink} strokeWidth="2" />
