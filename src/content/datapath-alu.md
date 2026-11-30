@@ -1,10 +1,17 @@
 ---
 title: The datapath and the ALU
-summary: The parts of a processor (program counter, register file, ALU, immediate generator, memories, control), a complete single-cycle RV32I datapath built one instruction type at a time, and why its clock period is set by the slowest instruction.
+summary: The parts of a processor (program counter, register file, ALU, immediate generator, memories, control), a single-cycle RV32I datapath that runs add, lw, sw and beq, and why the slowest instruction sets its clock.
 level: intermediate
-minutes: 50
+minutes: 30
+format: lessons
 prerequisites: [instruction-sets-riscv, binary-arithmetic-number-formats, state-machines-counters]
-reviewed: 2026-11-27
+needs:
+  - registers that load a new value at a clock edge | latches-flip-flops
+  - multiplexers | boolean-algebra-combinational
+  - two's complement, and the carry and overflow flags | binary-arithmetic-number-formats
+  - the critical path sets the clock period | clocks-and-timing
+  - RISC-V formats - opcode, funct3, rs1, rs2, rd and immediates | instruction-sets-riscv
+reviewed: 2026-11-30
 sources:
   - The RISC-V Instruction Set Manual, Volume I (Unprivileged), document version 20261126, chapter 2 and Appendix A | https://github.com/riscv/riscv-isa-manual
   - Harris and Harris, Digital Design and Computer Architecture, RISC-V Edition, Chapter 7 lecture slides (single-cycle datapath, control table, performance example) | https://pages.hmc.edu/harris/class/e85/old/fall21/Chapter_7_Lecture_Slides.pdf
@@ -13,52 +20,64 @@ sources:
 
 ## Why this matters
 
-The previous chapter defined what a RISC-V processor must do. This chapter shows the hardware that does it, and the hardware is small: a register, three adders, a block of 32 registers, a few multiplexers and a lookup table that decides what to switch. Every processor, from a microcontroller to a data-centre CPU core, is an elaboration of this structure.
-
-It matters for AI hardware because the same pieces recur in accelerators, stripped of the instruction machinery. A processing element in a systolic array is a register, a multiplier and an adder with a couple of multiplexers, which is a datapath without fetch and decode. In the textbook timing model used later in this chapter, fetching and decoding an instruction takes about a third of the clock period, while the ALU takes about one seventh. That ratio is the reason accelerators amortise instruction overhead across thousands of arithmetic operations. You cannot judge that trade-off until you can say exactly what a datapath is made of and where its time goes.
-
-The chapter also gives you the specification for the Verilog processor in the next chapter. Every signal name and table here is reused there.
+The previous chapter defined what a RISC-V processor must do. This one builds the **datapath** that does it: the registers, memories, adders and multiplexers that values flow through, steered by a small lookup table. An AI accelerator's arithmetic units are the same kind of datapath, with the instruction machinery stripped away.
 
 ## What you will be able to do
 
-- Name the components of a single-cycle processor and say what each one does in one clock cycle.
-- Explain how an ALU computes subtraction, signed comparison and unsigned comparison from one adder.
-- Fill in the control signals for any RV32I instruction in the supported subset.
-- Trace `add`, `lw`, `sw` and `beq` through the datapath with real machine-code words and register values.
-- Compute the clock period of a single-cycle design from component delays and say why it is slow.
-- Read a datapath diagram: follow data buses, mux selects and control lines.
+- Name the parts of a single-cycle processor and what each does in one clock cycle.
+- Work out an ALU result, its flags and the control signals for an instruction.
+- Trace `add`, `lw`, `sw` and `beq` through the datapath and find its clock period.
 
-## Core ideas
+## The PC fetches the program
 
-### Two kinds of element
+The **program counter (PC)** is a 32-bit register holding the address of the current instruction. The instruction memory turns it into the instruction word, and an adder makes PC + 4. In this **single-cycle** design one whole instruction runs between two clock edges.
 
-Everything in a datapath is one of two kinds. **Combinational** elements (adders, multiplexers, the ALU, the immediate generator, the control logic) have outputs that depend only on their current inputs. **State** elements (the program counter, the register file, the data memory) hold values between clock edges. State changes only when the clock rises; between edges, new values ripple through the combinational logic and must settle before the next edge. This is the synchronous design discipline from the clocks and timing chapter: the clock period must be long enough for the slowest chain of combinational logic between two state elements.
+```figure
+id: pc-fetch-loop
+kind: interactive
+what: The PC register (with a clock-edge mark) feeding an instruction memory that lists the chapter's four instructions at 0x100 to 0x10C with their words, and a +4 adder whose output loops back to the PC input. A clock-edge button loads PC + 4; the wires after the PC then settle in two steps, and the memory row and instruction word update. State and combinational parts are coloured differently.
+teaches: The PC is the only part here that holds a value; the memory and adder follow it, so the next address is ready before the clock edge.
+```
 
-In the single-cycle design built here, one instruction executes per clock period. At each rising edge the PC takes the address of the next instruction, and in the period that follows the whole instruction runs. At the next edge, the results are written to the registers or memory, and the PC moves on.
+<details class="more"><summary>More detail: two kinds of element, and what the PC can load</summary>
 
-### The components
+Everything in a datapath is one of two kinds. **Combinational** elements (adders, multiplexers, the ALU, the immediate generator, the control logic) have outputs that depend only on their current inputs. **State** elements (the PC, the register file, the data memory) hold values between clock edges. Between edges, new values ripple through the combinational logic and must settle before the next edge: the synchronous design rule from the clocks and timing chapter.
 
-**Program counter (PC).** A 32-bit register holding the address of the current instruction. Its next value is one of three things: PC + 4, a branch or jump target PC + immediate, or the register-plus-immediate target of `jalr`. It resets to a known start address.
+The PC's next value is one of three things: PC + 4, a branch or jump target PC + immediate, or the register-plus-immediate target of `jalr`. It resets to a known start address. In this design the instruction memory is read combinationally (no clock) and is never written by the program.
 
-**Instruction memory.** Given the PC, it outputs the 32-bit instruction word. In this design it is read combinationally (no clock) and never written by the program.
+</details>
 
-**Register file.** The 32 registers of the ISA, 32 bits each: 1024 bits of storage. It has two read ports and one write port. A read port takes a 5-bit register number and outputs the 32-bit value, and is built as a 32-to-1 multiplexer on each of the 32 bits. Reads are combinational, so the two source registers rs1 and rs2 are read at once. The write port takes a register number, a value and a **write enable**, and updates the register at the rising clock edge. Register x0 always reads as zero: the usual way is to ignore writes whose destination is x0.
+## The register file: two reads, one write
 
-**Immediate generator.** Takes the instruction and a control signal that says which format to use (I, S, B, U or J), and rebuilds the 32-bit sign-extended immediate by wiring instruction bits to the positions listed in the previous chapter. It is just wires and a multiplexer: no arithmetic.
+The **register file** holds the 32 registers, x0 to x31. Two read ports output the values of rs1 and rs2 at once, with no clock. One write port stores a value into rd at the clock edge, only when the control signal **reg_write** is 1. Writes to x0 are ignored, so x0 always reads 0.
 
-**ALU (arithmetic logic unit).** Combinational logic that takes two 32-bit operands A and B and an operation code, and produces a 32-bit result. The next sections cover its design.
+```figure
+id: register-file-ports
+kind: interactive
+what: A register file drawn as a grid of the 32 registers with their values (x1 = 5, x2 = 0x2000, x4 = 9 at the start). Blue rs1, green rs2 and orange rd tags can be dragged onto any register; read port 1 and read port 2 show RD1 and RD2 at once. The write port shows rd and the write data RD1 + RD2, a reg_write switch and a clock-edge button; writing to x0 or with reg_write = 0 changes nothing.
+teaches: Reads are immediate and need no clock; the single write happens at the edge, needs reg_write, and never changes x0.
+```
 
-**Data memory.** Takes an address and, if the write enable is set, a value to store. A load reads it combinationally in this model; a store writes at the clock edge.
+<details class="more"><summary>More detail: how a register file is built</summary>
 
-**Control unit.** A block of combinational logic that reads the opcode, funct3 and one bit of funct7 and produces the control signals that steer the multiplexers and enables. In the single-cycle design it has no state of its own, so it is just a lookup table from instruction bits to control signals. The state-machine techniques from the earlier chapter are not needed until a design splits an instruction over several clock cycles.
+32 registers of 32 bits are 1024 bits of storage. A read port takes a 5-bit register number and outputs a 32-bit value: it is a 32-to-1 multiplexer on each of the 32 bits. Because reads are combinational, rs1 and rs2 are read at the same time. The write port takes a register number, a value and a **write enable** (reg_write), and updates that register at the rising clock edge. The usual way to keep x0 at zero is to ignore writes whose destination is x0.
 
-**Multiplexers.** A **multiplexer** (mux) selects one of several inputs by a select signal. The datapath is held together by them: they pick whether an ALU input is a register or an immediate, and whether the value written back is an ALU result, a loaded value or PC + 4.
+</details>
 
-There are three adders in total: one for PC + 4, one for the branch target PC + immediate, and the one inside the ALU. Using separate adders for the PC is what lets the ALU compare two registers for a branch at the same time as the target address is computed.
+## The ALU: one adder adds, subtracts and compares
 
-### Designing the ALU
+The **ALU (arithmetic logic unit)** takes two 32-bit numbers, A and B, and a 4-bit operation code, **alu_op**. Subtraction reuses the adder: A − B = A + ~B + 1. Comparisons come from that subtraction's flags: unsigned A < B is NOT C (no carry out), and signed A < B is N XOR V (sign bit XOR overflow).
 
-The ALU must perform the operations of the R-type and I-type instructions. Use **alu_op**, a 4-bit code that is the instruction's own bits: funct3 in the low three bits and, for the two pairs of operations that differ by instruction bit 30, that bit on top:
+```figure
+id: alu-block-schematic
+kind: interactive
+what: An ALU with clickable values for A and B (0, 1, 5, 9, −1, 0x7FFFFFFF, 0x80000000) on two buses. Under them, a B inverter feeding a 32-bit adder with its carry-in, a flags block (C, N, V, zero, lt = N XOR V, ltu = NOT C), an AND/OR/XOR block and a barrel shifter, all feeding a result multiplexer whose ten inputs (ADD to SRA) are clicked to choose the operation; alu_op is shown in bits. Presets load 0x7FFFFFFF − (−1), 0x7FFFFFFF + 1, −1 + 1 and slt 5, 9.
+teaches: Subtract and both comparisons come from one adder; the carry answers unsigned questions and the overflow answers signed ones, and the two can disagree for the same bits.
+```
+
+<details class="more"><summary>More detail: the operation codes, the comparison rules and the shifter</summary>
+
+Here alu_op is built from the instruction's own bits: funct3 in the low three bits and, for the two pairs of operations that differ by instruction bit 30, that bit on top. The encoding is a design choice, not part of the ISA, but it lets the control unit wire {bit 30, funct3} of an R-type instruction straight to the ALU.
 
 | alu_op | Operation | R-type instruction | Result |
 |---|---|---|---|
@@ -73,47 +92,34 @@ The ALU must perform the operations of the R-type and I-type instructions. Use *
 | 0110 | OR | `or` | A \| B |
 | 0111 | AND | `and` | A & B |
 
-This encoding is a design choice, not part of the ISA, but it is a convenient one: for an R-type instruction the control unit can wire {instruction bit 30, funct3} straight to the ALU.
+**Subtract.** In two's complement, A − B = A + ~B + 1. The ALU feeds the adder either B (for ADD) or ~B with a carry-in of 1 (for SUB): 32 XOR gates and a carry-in.
 
-**Addition and subtraction share one adder.** In two's complement, A − B = A + (~B) + 1, where ~B is the bitwise inverse. So the ALU feeds the adder either B (for ADD) or ~B with a carry-in of 1 (for SUB). The extra hardware is 32 XOR gates and a carry-in. This idea comes from the binary arithmetic chapter.
+**Compare.** Compute D = A + ~B + 1 as a 33-bit sum: the 32-bit difference D and the carry out C.
 
-**Comparison reuses the subtractor.** Compute D = A + ~B + 1 as a 33-bit sum, so you have the 32-bit difference D and the carry out C of the top bit. Then:
+- **zero:** A equals B exactly when D is all zeros.
+- **ltu (unsigned A < B):** the subtraction borrows when A < B, and a borrow is the absence of a carry out, so ltu = NOT C.
+- **lt (signed A < B):** N is the sign bit D[31] and V the signed overflow, V = (A[31] ⊕ B[31]) AND (A[31] ⊕ D[31]): A and B have different signs and the difference has the sign of B. Then lt = N ⊕ V. Without overflow the sign of the difference is the answer; with overflow it is wrong, and the true sign is its inverse.
 
-- **Zero:** A equals B exactly when D is all zeros.
-- **Unsigned A < B:** the subtraction borrows when A < B, and a borrow is the absence of a carry out. So A < B (unsigned) is **NOT C**.
-- **Signed A < B:** let N be the sign bit D[31] and V the signed overflow of the subtraction: V = (A[31] ⊕ B[31]) AND (A[31] ⊕ D[31]), which is true when A and B have different signs and the difference has the sign of B. Then A < B (signed) is **N ⊕ V**. If there was no overflow, the sign of the difference gives the answer. If there was overflow, the sign bit is wrong and the true sign is its inverse.
+Example: A = 0x7FFFFFFF (the largest signed number) and B = 0xFFFFFFFF (−1). D = 0x7FFFFFFF + 0 + 1 = 0x80000000 with C = 0, N = 1 and V = 1. Signed: lt = N ⊕ V = 0, correct since 2147483647 > −1. Unsigned: ltu = NOT C = 1, correct since 0x7FFFFFFF < 0xFFFFFFFF. The figure's model checks these rules against direct comparison on hundreds of 32-bit pairs, including the edge cases.
 
-Example: A = 0x7FFFFFFF (the largest signed number) and B = 0xFFFFFFFF (−1). D = A + ~B + 1 = 0x7FFFFFFF + 0 + 1 = 0x80000000, which has no carry out (C = 0). N = 1. A and B have different signs and D's sign matches B's, so V = 1. Signed: N ⊕ V = 0, so A is not less than B, which is correct because 2147483647 > −1. Unsigned: NOT C = 1, so A < B, which is correct because 0x7FFFFFFF < 0xFFFFFFFF. The same subtraction yields both answers. A script confirmed these three formulas exhaustively for all 65,536 pairs of 8-bit values and on 200,000 random and edge-case 32-bit pairs.
+**Shift.** A shift by any amount in one cycle uses a **barrel shifter**: five stages of 2:1 multiplexers, where stage k shifts by 2<sup>k</sup> positions if bit k of the shift amount is set. Five stages cover 0 to 31; with 32 bits per stage that is 5 × 32 = 160 two-input multiplexers for one direction. `srl` fills with zeros, `sra` with the sign bit. Designs often share one shifter for both directions by reversing the bits before and after it.
 
-**Shifts.** A shift by an arbitrary amount in one cycle is done with a **barrel shifter**, which is five stages of 2:1 multiplexers. Stage k shifts the value by 2<sup>k</sup> positions if bit k of the shift amount is set, and passes it through otherwise. Five stages cover shifts of 0 to 31, and with 32 bits per stage that is 5 × 32 = 160 two-input multiplexers for one direction. The right shift fills with zeros for `srl` and with the sign bit for `sra`. Designs commonly share one shifter for both directions by reversing the bits before and after it.
+The logic operations are one gate per bit. A final multiplexer, driven by alu_op, picks the result.
 
-The logic operations are one gate per bit. The ALU result is chosen from all of these by a final multiplexer driven by alu_op.
+</details>
+
+## Control: a lookup table sets the switches
+
+The **control unit** reads the instruction's opcode, funct3 and bit 30, and sets a handful of **control signals**: which input each multiplexer passes, what the ALU does, and whether a register or the memory is written. It holds no state, so it is just a lookup table.
 
 ```figure
-id: alu-block-schematic
-kind: schematic
-what: The ALU drawn as a block with inputs A[31:0] and B[31:0] and alu_op[3:0] and outputs result[31:0], zero, lt, ltu. Inside: an XOR bank on B controlled by the SUB bit (alu_op[3]) feeding a 32-bit adder with carry-in equal to the SUB bit, producing the 32-bit sum, the carry out C and the sign bit N; a small logic cluster computing overflow V from A[31], B[31] and the sum's top bit, then lt = N xor V and ltu = NOT C; a bank of AND, OR and XOR gates; a 5-stage barrel shifter; a final result multiplexer selected by alu_op. The path for the example A = 0x7FFFFFFF, B = 0xFFFFFFFF is annotated with D = 0x80000000, C = 0, N = 1, V = 1, lt = 0, ltu = 1.
-teaches: That subtraction, signed compare and unsigned compare all come from one adder, and which bits become flags.
+id: control-signal-table
+kind: interactive
+what: The control table as a coloured grid, one row per instruction class (R-type, I-type arithmetic, lw, sw, branch, jal, jalr, lui, auipc) and one column per signal (reg_write, a_sel, b_sel, imm_sel, alu_op, mem_write, result_sel, branch, jump, jalr). 1s are orange, each option of a multi-valued signal has its own colour, and unused signals are hatched dashes. Clicking two rows outlines the cells where they differ; a panel shows the selected row's example word in binary with the opcode, funct3 and bit 30 marked.
+teaches: The control unit is a lookup from opcode to a few select signals, and rows differ in only a few columns.
 ```
 
-### Branch decisions
-
-A branch instruction compares rs1 with rs2. The control unit tells the ALU to subtract (SUB), A = rs1 and B = rs2, and the flags come out of the same adder. A small block then chooses the right flag using funct3 from the instruction:
-
-| funct3 | Instruction | Branch taken when |
-|---|---|---|
-| 000 | `beq` | zero |
-| 001 | `bne` | NOT zero |
-| 100 | `blt` | lt |
-| 101 | `bge` | NOT lt |
-| 110 | `bltu` | ltu |
-| 111 | `bgeu` | NOT ltu |
-
-The pattern is regular: funct3 bit 0 inverts the condition, and bits 2 and 1 choose which flag (bit 2 = 0 selects zero; bit 2 = 1 selects lt, or ltu if bit 1 is also 1). The next PC is the branch target if `branch` is set and the condition is true. The target is computed by the separate PC + immediate adder.
-
-### The control signals
-
-The control unit decodes the opcode and produces these signals. I use the names that the Verilog in the next chapter uses.
+<details class="more"><summary>More detail: every signal, the full table and the bit 30 trap</summary>
 
 | Signal | Meaning |
 |---|---|
@@ -121,20 +127,16 @@ The control unit decodes the opcode and produces these signals. I use the names 
 | a_sel | ALU input A: rs1, the PC, or zero |
 | b_sel | ALU input B: rs2 or the immediate |
 | imm_sel | immediate format: I, S, B, U or J |
-| alu_op | the 4-bit code above |
+| alu_op | the 4-bit ALU operation code |
 | mem_write | write rs2 to data memory at the clock edge |
 | result_sel | the value written to rd: ALU result, loaded data, or PC + 4 |
 | branch | this is a conditional branch |
 | jump | this is `jal` |
 | jalr | this is `jalr` |
 
-and the next PC is chosen by
+The next PC is: for `jalr`, the ALU result (rs1 + immediate) with bit 0 cleared; else, if `jump` is set or `branch` is set and the condition is true, PC + immediate; otherwise PC + 4.
 
-- `jalr`: the ALU result (rs1 + immediate) with bit 0 cleared;
-- else if `jump` or (`branch` and the condition is true): PC + immediate;
-- otherwise: PC + 4.
-
-The table for the instructions supported by the CPU in this part of the course (all of RV32I except the byte and halfword loads and stores, `fence`, `ecall` and `ebreak`):
+The table covers all of RV32I except the byte and halfword loads and stores, `fence`, `ecall` and `ebreak`:
 
 | Instruction class (opcode) | reg_write | a_sel | b_sel | imm_sel | alu_op | mem_write | result_sel | control flow |
 |---|---|---|---|---|---|---|---|---|
@@ -148,155 +150,137 @@ The table for the instructions supported by the CPU in this part of the course (
 | `lui` (0110111) | 1 | zero | imm | U | ADD | 0 | ALU | none |
 | `auipc` (0010111) | 1 | PC | imm | U | ADD | 0 | ALU | none |
 
-Two details in the table matter. First, `lui` is a plain ADD of zero and the upper immediate, and `auipc` is an ADD of the PC and the upper immediate, so neither needs new ALU hardware, only the `a_sel` multiplexer. Second, the I-type row says the "bit 30" part of alu_op is used only when funct3 is 101 (the right shifts, where bit 30 chooses `srai` over `srli`). Bit 30 of an I-type instruction is the sign bit of the 12-bit immediate for everything else. `addi x11, x10, -1` is the word 0xfff50593, whose immediate field is all ones, so bit 30 is 1. If the control unit passed bit 30 through, this `addi` would execute as a subtract.
+`lui` is an ADD of zero and the upper immediate, and `auipc` an ADD of the PC and the upper immediate, so neither needs new ALU hardware, only the a_sel multiplexer.
 
-I checked this table, and the ALU and branch logic above, by writing the datapath as a Python model and running 3,000 random programs of arithmetic, shift, load, store, `lui`, `auipc` and branch instructions on it. Its register and memory results matched those of an independent instruction-level simulator on every program. That gives you a tested specification, but it is not a hardware simulation.
+**The bit 30 trap.** For I-type arithmetic, bit 30 goes into alu_op only when funct3 is 101 (the right shifts, where it picks `srai` over `srli`). For every other I-type instruction it is a bit of the 12-bit immediate. `addi x11, x10, -1` is the word 0xfff50593, whose immediate field is all ones, so bit 30 is 1: if the control unit passed it through, this `addi` would subtract.
 
-```figure
-id: control-signal-table
-kind: table-visual
-what: The control-signal table as a heat-map grid: one row per instruction class (R, I-arith, lw, sw, branch, jal, jalr, lui, auipc), one column per control signal, with each cell coloured by its value (1 or 0 for single-bit signals, a distinct colour per option for multi-valued signals such as a_sel, b_sel, result_sel, imm_sel), and "not used" cells hatched.
-teaches: That the control unit is a lookup from opcode to a handful of select signals, and that rows differ in only a few columns.
-```
+**Branches.** The ALU subtracts rs1 − rs2 and a small block picks a flag using funct3. Bit 0 of funct3 inverts the condition; bit 2 = 0 picks zero, otherwise bit 1 picks ltu (1) or lt (0).
 
-### The complete datapath
+| funct3 | Instruction | Branch taken when |
+|---|---|---|
+| 000 | `beq` | zero |
+| 001 | `bne` | NOT zero |
+| 100 | `blt` | lt |
+| 101 | `bge` | NOT lt |
+| 110 | `bltu` | ltu |
+| 111 | `bgeu` | NOT ltu |
 
-Putting it together, in the order a signal flows:
+</details>
 
-1. The **PC** addresses the instruction memory, which outputs the instruction.
-2. Bits 19 to 15 and 24 to 20 address the **register file**, which outputs rs1 and rs2 values. The **immediate generator** builds the immediate. The **control unit** decodes the opcode.
-3. Muxes `a_sel` and `b_sel` choose the ALU inputs. The **ALU** computes its result and flags.
-4. The **data memory** is addressed by the ALU result. A load reads it; a store writes rs2 to it at the clock edge.
-5. The `result_sel` mux chooses the value to write to rd (ALU, memory or PC + 4), and the register file writes it at the clock edge if `reg_write` is set.
-6. The next-PC logic picks PC + 4, the branch or jump target, or the `jalr` target, and the PC takes it at the clock edge.
+## Follow one instruction through
 
-The signals are all computed in the same period. The steps above are the order in which the values settle, not separate clock cycles.
+Put the parts together and every instruction uses a subset of the same wires. Three multiplexers do the steering: **b_sel** picks the ALU's second input, **result_sel** picks what is written to rd, and the next-PC multiplexer picks PC + 4 or a branch target from a second adder.
 
 ```figure
 id: single-cycle-datapath
-kind: diagram
-what: A full single-cycle RV32I datapath in the textbook style, left to right: PC register feeding instruction memory and a +4 adder; the instruction word split into rs1 [19:15], rs2 [24:20], rd [11:7], funct3, funct7[5] (bit 30), opcode; register file with two read ports and one write port; immediate generator with imm_sel; a_sel mux (rs1, PC, 0) and b_sel mux (rs2, imm) into the ALU; ALU outputs result and zero/lt/ltu going to branch logic; data memory with address = ALU result, write data = rs2, mem_write; result_sel mux (ALU, memory, PC+4) into register file write data; a PC+imm adder; and a next-PC mux with jalr (ALU result with bit 0 cleared), branch/jump taken, or PC+4. Data buses are thick black lines with bit widths; control signals from the control unit are thin blue lines, each labelled with its name from the control table.
-teaches: How all components connect, which wires carry data and which carry control, and how every instruction type uses a subset of the same hardware.
+kind: interactive
+what: A single-cycle RV32I datapath, left to right: next-PC mux, PC, instruction memory, the instruction bus with fields [19:15], [24:20], [11:7] and [31:7], the register file, immediate generator, b_sel mux, ALU with a zero flag into branch logic, data memory and the result_sel mux, plus the PC + 4 and PC + immediate adders and the write-back wire. Clicking add, lw, sw or beq in a program list turns the wires that instruction uses orange with their values, sets each mux's selected input and shows the control signals; x10 can be set to 3 to see beq not taken.
+teaches: How the components connect, and how each instruction uses a subset of the same hardware, chosen by a few control signals.
 ```
 
-## Worked example: tracing four instructions
+<details class="more"><summary>More detail: the four traces with machine code, jumps, and how to read a datapath diagram</summary>
 
-The processor state before each trace: x1 = 5, x4 = 9, x2 = 0x00002000, x10 = 0, and data memory holds the word 42 at address 0x00002008. The machine-code words below were generated by an assembler script that was cross-checked against the GNU assembler's output in the previous chapter.
+The state before the first instruction: x1 = 5, x4 = 9, x2 = 0x00002000, x10 = 0, and data memory holds 42 at address 0x00002008. Every word below is checked against its fields in this chapter's figure model.
 
-### `add x3, x1, x4` at PC = 0x100
+**`add x3, x1, x4` at PC = 0x100**, word 0x004081b3 = 0000000 00100 00001 000 00011 0110011. Opcode 0110011 is R-type; rs2 = x4, rs1 = x1, funct3 = 000, bit 30 = 0, rd = x3. Control: reg_write = 1, b_sel = rs2, alu_op = ADD, result_sel = ALU. The ALU adds 5 + 9 = 14. At the clock edge x3 becomes 14 and the PC 0x104.
 
-Word **0x004081b3** = 0000000 00100 00001 000 00011 0110011.
+**`lw x5, 8(x2)` at PC = 0x104**, word 0x00812283 = 000000001000 00010 010 00101 0000011. The immediate is 8. Control: reg_write = 1, b_sel = imm, imm_sel = I, alu_op = ADD, result_sel = memory. The ALU computes 0x2000 + 8 = 0x2008, the data memory returns 42, x5 becomes 42 and the PC 0x108.
 
-- Opcode 0110011 is R-type. rs2 = 00100 (x4), rs1 = 00001 (x1), funct3 = 000, bit 30 = 0, rd = 00011 (x3).
-- Control: reg_write = 1, a_sel = rs1, b_sel = rs2, alu_op = {0, 000} = ADD, mem_write = 0, result_sel = ALU.
-- The register file outputs 5 (rs1) and 9 (rs2). The ALU adds: 5 + 9 = 14.
-- At the clock edge, x3 becomes 14. The PC becomes 0x100 + 4 = 0x104.
+**`sw x5, 12(x2)` at PC = 0x108**, word 0x00512623 = 0000000 00101 00010 010 01100 0100011. The immediate joins imm[11:5] = 0000000 and imm[4:0] = 01100: 12. Control: reg_write = 0, b_sel = imm, imm_sel = S, alu_op = ADD, mem_write = 1. The ALU computes 0x200C; at the clock edge the memory stores rs2 = 42 there. No register changes; the PC becomes 0x10C.
 
-### `lw x5, 8(x2)` at PC = 0x104
+**`beq x10, x0, 16` at PC = 0x10C**, word 0x00050863 = 0000000 00000 01010 000 10000 1100011: imm[12] = 0, imm[10:5] = 000000, imm[4:1] = 1000, imm[11] = 0, so the immediate is 16. Control: reg_write = 0, b_sel = rs2, imm_sel = B, alu_op = SUB, branch = 1. The ALU computes 0 − 0 = 0, so zero = 1 and the branch is taken: the next PC is 0x10C + 16 = 0x11C. With x10 = 3, zero = 0 and the PC becomes 0x110.
 
-Word **0x00812283** = 000000001000 00010 010 00101 0000011.
+**Jumps.** `jal x1, 2048` at PC = 0x100 has word 0x001000ef; it writes x1 = 0x104 (PC + 4, through result_sel) and sets the PC to 0x100 + 2048 = 0x900. `jalr x0, 0(x1)` with x1 = 0x105 has the ALU compute 0x105 and clears bit 0, giving PC = 0x104.
 
-- Opcode 0000011 is a load, I-type. The immediate is 8, rs1 = x2, funct3 = 010 (word), rd = x5.
-- Control: reg_write = 1, a_sel = rs1, b_sel = imm, imm_sel = I, alu_op = ADD, mem_write = 0, result_sel = memory.
-- The ALU adds rs1 and the immediate: 0x2000 + 8 = 0x2008. That is the address into the data memory, which returns the word stored there, 42.
-- x5 becomes 42, and the PC becomes 0x108.
+**Three adders.** One makes PC + 4, one PC + immediate, and one is inside the ALU. The separate PC adders let the ALU compare two registers for a branch while the target is computed.
 
-### `sw x5, 12(x2)` at PC = 0x108
+**Reading a datapath diagram** (the Patterson and Hennessy and Harris and Harris style):
 
-Word **0x00512623** = 0000000 00101 00010 010 01100 0100011.
+1. Find the state elements first: boxes with a small clock-edge triangle (PC, register file, data memory). Everything between them is combinational, so a clock period starts and ends at them.
+2. Separate data from control. Data buses are thick lines, often labelled with a bit range such as 19:15. Control signals are thin lines in another colour from the control unit; a signal into a mux is its select.
+3. A multiplexer is a trapezoid: inputs on the long side, labelled 0, 1, 2; the output on the short side.
+4. Follow one instruction at a time, then ask which control values make that path active: that is its row of the control table.
+5. Unused fields are still wired; their values are just ignored.
 
-- Opcode 0100011 is a store, S-type. The immediate is the two fields joined: imm[11:5] = 0000000 and imm[4:0] = 01100, giving 12. rs2 = x5 (the data), rs1 = x2 (the base).
-- Control: reg_write = 0, a_sel = rs1, b_sel = imm, imm_sel = S, alu_op = ADD, mem_write = 1.
-- The ALU computes 0x2000 + 12 = 0x200C. The data memory writes the value of rs2, which is 42 (x5 was just loaded), at that address at the clock edge. No register changes. The PC becomes 0x10C.
+</details>
 
-### `beq x10, x0, 16` at PC = 0x10C
+## The slowest instruction sets the clock
 
-Word **0x00050863** = 0000000 00000 01010 000 10000 1100011, which is imm[12] = 0, imm[10:5] = 000000, imm[4:1] = 1000, imm[11] = 0, so the immediate is 16.
-
-- Opcode 1100011 is a branch. rs1 = x10, rs2 = x0, funct3 = 000 (`beq`).
-- Control: reg_write = 0, a_sel = rs1, b_sel = rs2, imm_sel = B, alu_op = SUB, branch = 1.
-- The ALU computes 0 − 0 = 0, so zero = 1. For `beq` the condition is zero, so the branch is taken. The PC + immediate adder gives 0x10C + 16 = **0x11C**, and that becomes the next PC.
-- If x10 had been 3, the ALU computes 3 − 0 = 3, zero = 0, the branch is not taken, and the PC becomes 0x110.
-
-For a jump, the same datapath gives: `jal x1, 2048` at PC = 0x100 has word 0x001000ef, writes x1 = 0x104 (PC + 4, through `result_sel`), and sets the PC to 0x100 + 2048 = 0x900. A `jalr x0, 0(x1)` with x1 = 0x105 has the ALU compute 0x105 and clears bit 0, giving PC = 0x104.
-
-## How to read a datapath diagram
-
-Datapath diagrams in textbooks (Patterson and Hennessy; Harris and Harris) follow a common set of conventions. Learn them once and every processor diagram becomes readable.
-
-1. **Find the state elements first.** The PC, register file, and data memory (and later, pipeline registers) are drawn as boxes with a small clock-edge triangle on them. Everything between them is combinational. This tells you where a clock period starts and ends.
-2. **Separate data from control.** Data buses (32 bits wide) are drawn as thick lines, often labelled with a bit range, like 19:15 for the rs1 field of the instruction. Control signals are thin lines, usually in a different colour, coming from the control unit. A line labelled with a signal name (`mem_write`, `reg_write`) goes to an enable, and a line that goes to a mux is its select.
-3. **Read multiplexers as trapezoids.** A mux is drawn as a trapezoid, with the inputs on the long side and the output on the short side. Each input is labelled 0, 1, 2 (or by name) and the select line enters the side. The select value picks which input passes.
-4. **Follow one instruction at a time.** Pick the `lw` instruction, say, and trace the path: PC to instruction memory, bits 19:15 to the register read, the register value and the immediate to the ALU, the ALU result to the data memory address, memory output through the result mux to the register write port. Then ask which control values make that path active: that is the `lw` row of the control table.
-5. **Check what is unused.** In a `sw`, the result mux and register write are inactive (reg_write = 0). A field not used by the instruction type is still wired, but its value is ignored.
-
-The datapath diagram shows structure. For timing, find the longest path through combinational elements between two state elements, as the next section does.
-
-## Why the single-cycle design is slow
-
-The clock period must be at least the time for the slowest instruction to settle, because the clock is the same for all instructions. Which one is slowest? `lw` uses every element: instruction fetch, decode, register read, ALU address computation, data memory read, result mux, register write. An R-type instruction skips the data memory. A store skips the register write. A branch skips both.
-
-The numbers below are the illustrative element delays from Harris and Harris's RISC-V edition (Chapter 7 slides), for a hypothetical technology, not a measurement of any real chip: register clock-to-Q 40 ps, multiplexer 25 ps, ALU 120 ps, control decoder 70 ps, memory read 200 ps, register file read 100 ps, register file setup 60 ps. The `lw` path in their model has two memory reads and two multiplexers:
-
-T<sub>lw</sub> = 40 + 2 × 200 + 70 + 100 + 120 + 2 × 25 + 60 = **840 ps**
-
-so the clock could run at about 1 / 840 ps = 1.19 GHz at best. An R-type instruction does not use the data memory, so its path is
-
-T<sub>R</sub> = 40 + 200 + 70 + 100 + 120 + 2 × 25 + 60 = **640 ps**.
-
-R-type instructions finish 200 ps early and wait, because the clock cannot change per instruction. Of the 840 ps, the fetch and decode (200 + 70) take 270 ps (32 %), and the ALU takes 120 ps (14 %). The execution time of a program of 100 billion instructions on this design is 100 × 10<sup>9</sup> × 1 cycle × 840 ps = 84 s.
-
-There is a second cost: this design needs separate instruction and data memories, because `lw` reads data in the same period in which its instruction was fetched, and a single-ported memory cannot do both. The pipelining chapter splits the instruction into shorter steps so that each step takes only a part of the 840 ps and several instructions overlap.
+Every instruction gets the same clock period, so it must fit the slowest: `lw`, which reads both memories, at 840 ps with textbook delays. An R-type instruction finishes after 640 ps and waits. Fetch and decode take a third of the period, which is why AI accelerators spread one instruction over thousands of operations.
 
 ```figure
 id: single-cycle-critical-path
-kind: timing
-what: A horizontal bar chart of time in picoseconds. Two stacked bars on the same 0 to 840 ps axis: lw (clock-to-Q 40, instruction memory 200, decode 70, register read 100, ALU-input mux 25, ALU 120, data memory 200, result mux 25, register setup 60, total 840) and R-type (the same segments without the 200 ps data memory, total 640). A vertical line at 840 ps is labelled "clock period" and the gap after the R-type bar is shaded and labelled "200 ps idle".
-teaches: That the slowest instruction sets the period for all instructions, and where the time goes in a single-cycle design.
+kind: interactive
+what: Two stacked delay bars on a 0 to 1200 ps axis. lw: clock-to-Q 40, instruction memory 200, decode 70, register read 100, ALU-input mux 25, ALU 120, data memory 200, result mux 25, register setup 60, total 840. R-type: the same without the data memory, total 640, with the 200 ps gap to the clock-period line hatched as idle. Handles at the end of the instruction memory (both memories change), register read and ALU segments can be dragged; the clock-period line, frequency and idle time follow.
+teaches: The slowest instruction sets the period for all of them, and speeding up a part on that path twice counts twice.
 ```
+
+<details class="more"><summary>More detail: the sums, the run time, and why the memories are separate</summary>
+
+The element delays are illustrative values from the Harris and Harris RISC-V edition (Chapter 7 slides) for a hypothetical technology, not a measurement of any real chip: register clock-to-Q 40 ps, multiplexer 25 ps, ALU 120 ps, control decoder 70 ps, memory read 200 ps, register file read 100 ps, register file setup 60 ps. Their `lw` path has two memory reads and two multiplexers:
+
+T<sub>lw</sub> = 40 + 2 × 200 + 70 + 100 + 120 + 2 × 25 + 60 = **840 ps**
+
+so the clock can run at about 1 / 840 ps = 1.19 GHz at best. An R-type instruction skips the data memory:
+
+T<sub>R</sub> = 40 + 200 + 70 + 100 + 120 + 2 × 25 + 60 = **640 ps**.
+
+Of the 840 ps, fetch and decode (200 + 70) take 270 ps (32 %) and the ALU 120 ps (14 %). A program of 100 billion instructions takes 100 × 10<sup>9</sup> × 1 cycle × 840 ps = 84 s.
+
+This design needs separate instruction and data memories, because `lw` reads data in the same period in which its instruction is fetched, and a single-ported memory serves one address at a time. The pipelining chapter splits each instruction into shorter steps so that several instructions overlap.
+
+</details>
 
 ## Common mistakes
 
-- **Letting instruction bit 30 select `sub` for an `addi`.** Bit 30 is part of the immediate for most I-type instructions. Only use it for `sra` and `srai`, and for `sub` in R-type.
-- **Using the ALU for both a branch comparison and the target address.** The ALU is busy comparing rs1 and rs2. The target PC + immediate needs its own adder.
-- **Forgetting to protect x0.** If the register file stores values written to x0, a later read gives a nonzero value. The rule is that reads of x0 give 0 whatever has been written.
-- **Wrong signed comparison.** The sign bit of the subtraction is not A < B when the subtraction overflows. Use N ⊕ V. A common wrong shortcut, "A < B is bit 31 of A − B", fails for the 0x7FFFFFFF versus −1 case above.
-- **Mixing up `lt` and `ltu`.** Branches `bltu` and `bgeu` and the `sltu` instruction use the unsigned flag, which comes from the carry out, not from the sign.
-- **Forgetting the `jalr` low bit.** The target of `jalr` is the sum with bit 0 cleared.
-- **Reading the data memory with a clocked address.** In this model, a load's data is read combinationally from the address the ALU just computed. Real FPGA block RAMs have a clocked read, which changes the design. The next chapter deals with it.
-- **Thinking the control unit needs state.** In a single-cycle design every instruction is one step, so the control signals are a pure function of the instruction.
+- **Using the sign of A − B as signed A < B.** It is wrong when the subtraction overflows; use N XOR V.
+- **Mixing up carry and overflow.** C answers unsigned questions, V signed ones.
+- **Letting bit 30 turn `addi` into a subtract.** For most I-type instructions bit 30 is part of the immediate.
+- **Using the ALU for the branch target.** The ALU is busy comparing; the target needs its own adder.
+- **Letting writes change x0.** x0 must always read 0.
+- **Thinking the steps take separate cycles.** They all settle within one clock period; only the writes wait for the edge.
 
 ## Check yourself
 
-<details><summary>1. For A = 0x80000000 and B = 0x00000001, compute the subtraction flags and say what `slt` and `sltu` return.</summary>
+<details><summary>1. For add x3, x1, x4 with x1 = 5 and x4 = 9, which register-file ports are used, what do they carry, and when does x3 change?</summary>
 
-D = A + ~B + 1 = 0x80000000 + 0xFFFFFFFE + 1 = 0x1_7FFFFFFF, so the 32-bit difference is D = 0x7FFFFFFF and the carry out is C = 1. N = D[31] = 0. A and B have different signs (A[31] = 1, B[31] = 0) and D's sign (0) differs from A's (1), so V = 1. Signed: lt = N ⊕ V = 1, correct since −2<sup>31</sup> < 1. Unsigned: ltu = NOT C = 0, correct since 0x80000000 is larger than 1 as an unsigned number. So `slt` returns 1 and `sltu` returns 0.
+Read port 1 reads x1 and outputs 5; read port 2 reads x4 and outputs 9, both at once with no clock. The ALU adds them to 14. The write port, with rd = x3 and reg_write = 1, stores 14 into x3 at the next clock edge, not before.
 </details>
 
-<details><summary>2. What are the control signals for `addi x11, x10, -1` (word 0xfff50593), and why must alu_op be 0000 and not 1000?</summary>
+<details><summary>2. For A = 0x80000000 and B = 0x00000001, the ALU subtracts. Work out C, N and V, and say what slt and sltu return.</summary>
 
-Opcode 0010011 is I-type arithmetic: reg_write = 1, a_sel = rs1, b_sel = imm, imm_sel = I, mem_write = 0, result_sel = ALU, and no branch or jump. funct3 = 000. The immediate field is 0xFFF, so instruction bit 30 is 1, but for an I-type instruction that bit is part of the immediate, not a "subtract" flag. The control unit only copies bit 30 into alu_op[3] when funct3 = 101 (a right shift). Here it is not, so alu_op = {0, 000} = ADD, and the ALU computes x10 + (−1). If it copied bit 30, alu_op would be 1000 (SUB) and the result would be x10 − (−1) = x10 + 1, which is wrong.
+D = A + ~B + 1 = 0x80000000 + 0xFFFFFFFE + 1 = 0x1_7FFFFFFF, so the 32-bit difference is 0x7FFFFFFF and the carry out C = 1. N = D[31] = 0. A is negative, B positive, and the result is positive though it should be negative, so V = 1. Signed: N XOR V = 1, so `slt` returns 1 (−2<sup>31</sup> < 1). Unsigned: NOT C = 0, so `sltu` returns 0 (0x80000000 is larger than 1 unsigned).
 </details>
 
-<details><summary>3. Using the delays in the chapter, which gives the larger speed-up for the single-cycle `lw` path: making both memories 20 % faster, or making the ALU 20 % faster? By how much?</summary>
+<details><summary>3. Which control signals make sw different from lw, and what does sw write?</summary>
 
-Both memory reads are in the `lw` path: 2 × 200 = 400 ps, and 20 % of that is 80 ps, so T<sub>lw</sub> becomes 840 − 80 = 760 ps (a 9.5 % shorter period). The ALU is 120 ps once, so 20 % is 24 ps, giving 816 ps (2.9 % shorter). The memory improvement is more than three times as valuable (80 / 24 = 3.3) because the memory is both a larger delay and is traversed twice. In a single-cycle design, speeding up the units in the slowest instruction's path is what matters.
+reg_write is 0 instead of 1, imm_sel is S instead of I, mem_write is 1 instead of 0, and result_sel is unused instead of memory. Both compute the address the same way (rs1 + immediate). sw writes the value of rs2 into the data memory at the clock edge; no register changes.
 </details>
 
-<details><summary>4. Trace `jal x1, 2048` at PC = 0x100 (word 0x001000ef). Which control signals are set, what is written to x1 and what is the next PC?</summary>
+<details><summary>4. Using the timing drawing, which shortens the clock more: 20 % faster memories or a 20 % faster ALU?</summary>
 
-Opcode 1101111 is `jal` (J-type). Control: reg_write = 1, imm_sel = J, mem_write = 0, result_sel = PC + 4, jump = 1. The J immediate is 2048 (only imm[11], stored in instruction bit 20, is set). The result mux selects PC + 4 = 0x104, so x1 = 0x104 (the return address). The PC + immediate adder gives 0x100 + 0x800 = 0x900, and because `jump` is set the next PC is 0x900. The ALU is not needed for the result or the target, so alu_op is a don't-care.
+20 % of the 200 ps memory read is 40 ps, and `lw` reads memory twice, so the period falls by 80 ps to 760 ps. 20 % of the 120 ps ALU is 24 ps, giving 816 ps. The memory change is worth more than three times as much (80 / 24 ≈ 3.3), because it is a bigger delay and it is on the path twice.
 </details>
 
-<details><summary>5. Why does the single-cycle design need separate instruction and data memories, and what would go wrong with one single-ported memory?</summary>
+<details><summary>Challenge (uses More detail): 5. What alu_op does the control unit give addi x11, x10, -1 (word 0xfff50593), and why not 1000?</summary>
 
-A `lw` instruction needs the memory twice in one clock period: once to fetch the instruction word at the PC, and once to read the data at the address computed by the ALU, and the second access depends on the result of the first. A single-ported memory serves one address per cycle, so the processor would have to split the instruction over two cycles. With two memories, both accesses happen in the same period. In a pipelined processor, the same conflict (fetch in one stage, data access in another) is a structural hazard.
+It is I-type arithmetic with funct3 = 000. Its immediate field is 0xFFF, so instruction bit 30 is 1, but for an I-type instruction that bit belongs to the immediate. The control unit copies bit 30 into alu_op only when funct3 = 101 (a right shift), so alu_op = 0000 (ADD) and the ALU computes x10 + (−1). With 1000 (SUB) it would compute x10 − (−1) = x10 + 1.
+</details>
+
+<details><summary>Challenge (uses More detail): 6. Trace jal x1, 2048 at PC = 0x100 (word 0x001000ef). What is written to x1, and what is the next PC?</summary>
+
+Opcode 1101111 is `jal`: reg_write = 1, imm_sel = J, result_sel = PC + 4, jump = 1. The J immediate is 2048 (only imm[11], in instruction bit 20, is set). The result multiplexer passes PC + 4 = 0x104 into x1, the return address. The PC + immediate adder gives 0x100 + 0x800 = 0x900, which becomes the next PC because jump is set. The ALU is not needed.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. Why does the single-cycle design need separate instruction and data memories?</summary>
+
+An `lw` needs memory twice in one clock period: to fetch the instruction at the PC, then to read the data at the address the ALU computes from it. A single-ported memory serves one address per cycle, so with one memory the instruction would need two cycles. In a pipelined processor the same conflict is called a structural hazard.
 </details>
 
 ## Go deeper
 
-**Do it on paper, then in a simulator.** Draw the datapath from memory without looking at this chapter, then compare. Write down the control signals for `bne`, `auipc` and `srai` and trace each with a real word from the previous chapter's encodings. Free browser-based visual simulators of RISC-V single-cycle datapaths exist (Ripes is a well-known one); use one to step an instruction at a time and see the same signals this chapter lists. Check the simulator's version and ISA subset before relying on it.
+**Practise.** Draw the datapath from memory, then trace `bne`, `auipc` and `srai` through it. Ripes, a free visual RISC-V simulator, steps a single-cycle datapath one instruction at a time.
 
-**Where this goes next.** The next chapter writes each of these blocks in Verilog and wires them into a CPU that runs a program on your computer's simulator and on an FPGA. After that, the pipelining chapter fixes the single-cycle period problem.
+**Next:** the next chapter builds this CPU in Verilog.
 
-**Read.** *Digital Design and Computer Architecture, RISC-V Edition* by Sarah L. Harris and David Harris builds this processor from gates up, and its Chapter 7 is the source of the performance example used here. *Computer Organization and Design, RISC-V Edition* by Patterson and Hennessy covers the same ground, with its own set of control signals.
+**Read:** Harris and Harris, *Digital Design and Computer Architecture, RISC-V Edition*, Chapter 7; Patterson and Hennessy, *Computer Organization and Design, RISC-V Edition*.
