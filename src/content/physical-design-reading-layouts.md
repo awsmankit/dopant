@@ -1,10 +1,17 @@
 ---
 title: "Physical design: floorplan, place, route, and reading layouts"
-summary: How a netlist becomes geometry: floorplanning, placement, clock-tree synthesis, routing, power grid, antenna and design rules, the metal stack, and how to read a layout, a floorplan and an open-flow run.
+summary: How a netlist becomes geometry: floorplanning, placement, clock-tree synthesis, routing on the metal stack, power grid, design rules, DRC and LVS, and how to read a layout, a floorplan and an open-flow run.
 level: advanced
-minutes: 55
+minutes: 30
+format: lessons
 prerequisites: [synthesis-standard-cells]
-reviewed: 2026-11-27
+needs:
+  - standard cells and the gate-level netlist | synthesis-standard-cells
+  - the flow from RTL to a GDSII file, and what a PDK holds | chip-design-flow-overview
+  - clock skew and slack | clocks-and-timing
+  - place and route on an FPGA | fpga-architecture-and-flow
+  - resistance grows with length and shrinks with width | voltage-current-resistance
+reviewed: 2026-11-30
 sources:
   - OpenROAD documentation, floorplan module (initialize_floorplan, make_tracks) | https://openroad.readthedocs.io/en/latest/main/openroad/ifp/README.html
   - OpenROAD documentation, global placement (RePlAce-based gpl) | https://openroad.readthedocs.io/en/latest/main/openroad/gpl/README.html
@@ -20,7 +27,11 @@ sources:
   - LEF/DEF 5.8 Language Reference, Process antenna effect | https://coriolis.lip6.fr/doc/lefdef/lefdefref/PAE.html
   - LEF/DEF 5.8 Language Reference, DEF syntax | https://coriolis.lip6.fr/doc/lefdef/lefdefref/DEFSyntax.html
   - SkyWater SKY130 PDK documentation, layers and GDS layer numbers | https://skywater-pdk.readthedocs.io/en/main/rules/layers.html
+  - SkyWater SKY130 PDK documentation, periphery design rules (m1.1, m1.2, m1.6, li.1, m5.1) | https://skywater-pdk.readthedocs.io/en/main/rules/periphery.html
+  - SkyWater SKY130 PDK documentation, rule assumptions (metal thicknesses used for antenna ratios) | https://skywater-pdk.readthedocs.io/en/main/rules/assumptions.html
+  - SkyWater SKY130 PDK documentation, foundry-provided standard-cell libraries (0.46 × 2.72 µm site) | https://skywater-pdk.readthedocs.io/en/main/contents/libraries/foundry-provided.html
   - KLayout, layout viewer and editor | https://www.klayout.de/
+  - KLayout manual, LVS introduction | https://www.klayout.de/doc/manual/lvs_intro.html
   - Interconnect (integrated circuits), metal layer hierarchy | https://en.wikipedia.org/wiki/Interconnect_(integrated_circuits)
   - Jouppi et al., In-Datacenter Performance Analysis of a Tensor Processing Unit (ISCA 2017), Figure 2 floor plan | https://arxiv.org/abs/1704.04760
   - LibreLane newcomer tutorial (run directory, final views, reports) | https://librelane.readthedocs.io/en/latest/getting_started/newcomers/index.html
@@ -29,28 +40,28 @@ sources:
 
 ## Why this matters
 
-A synthesised netlist has no geometry. Physical design gives it some: where every cell sits, how the clock reaches every flip-flop, which wires run on which metal layer, and how power is delivered. These decisions set the clock frequency you can reach, the die area you pay for, and whether the chip can be manufactured at all.
-
-For an AI accelerator, physical design is where the architecture meets the wire. A systolic array moves data between neighbouring processing elements every cycle; if placement keeps neighbours close, the wires are short and fast, and if it does not, the clock slows. The biggest blocks on an accelerator die are memory macros and arrays of identical MAC tiles, and how they are arranged decides the length of the longest wires. The first-generation Google TPU paper (ISCA 2017) states the result of that arrangement in its floor-plan figure: data buffers take 37 % of the die, compute 30 %, I/O 10 % and control 2 %. A designer who reads a floorplan can see at a glance where the area and the wires are.
-
-This chapter assumes the previous chapters on the flow and on synthesis and standard cells. It teaches each physical-design stage in order, then spends equal time on reading the results: layers in a viewer, a floorplan, a congestion map and the reports of an open-source run.
+Synthesis gave you a list of cells and the wires between them, but no positions. Physical design draws them: where each cell sits, how the clock reaches every flip-flop, and which metal carries each wire. On an AI chip, where the big memories sit beside the multiply array decides the longest wires, and so the clock speed.
 
 ## What you will be able to do
 
-- Explain what each stage (floorplan, placement, clock tree, routing, power grid, antenna repair) does, and compute the basic floorplan geometry from a cell area and a utilisation target.
-- Describe the metal stack, why lower layers are thin and upper layers thick, and use sheet resistance to compare wires on different layers.
-- Say what design rules are, and what an antenna violation is.
-- Open a layout in a viewer and identify the layers, cell rows, macros, I/O ring, power straps and clock tree.
-- Read a floorplan of a real accelerator and identify the blocks.
-- Walk through an open-flow run (LibreLane/OpenROAD) and read its metrics.
+- Say what floorplanning, placement, the clock tree and routing each decide.
+- Read a layout: die, core, rows, macros, power grid, metal layers and one cell from SkyWater's open SKY130 process.
+- Say what the design-rule check (DRC) and layout-versus-schematic check (LVS) catch, and why wires get congested.
 
-## Core ideas
+## Five stages turn a netlist into shapes
 
-### What physical design takes and gives
+**Physical design** (place and route) turns the netlist into a **layout**: the exact shape of every transistor, wire and contact. Five stages run in a fixed order, and each fixes something the next must accept.
 
-Physical design takes the gate-level netlist, the timing constraints (SDC), the library views (Liberty for timing, LEF for geometry) and the technology rules, and produces a layout: the position and orientation of every cell and macro, and the shapes of every wire and via. The open-source flow performs it with OpenROAD, which implements floorplanning, placement, clock-tree synthesis, routing and finishing in one application. The result is written as a DEF file or OpenROAD's database, and finally as GDSII.
+```figure
+id: pd-flow-stages
+kind: interactive
+what: One small die built up stage by stage, with five stage buttons above it (floorplan, placement, clock tree, routing, finish). The floorplan shows the die, the core, alternately shaded cell rows, two SRAM macros, I/O pins on the edges, a purple power ring with vertical straps and blue power rails between the rows. Placement fills the rows with blue-grey cells; the clock tree draws a two-level yellow H-tree from a root buffer at the centre to leaf buffers across the rows; routing adds horizontal met1 wires, vertical met2 wires and vias at the bends; finish fills the gaps with filler cells and shows that DRC and LVS pass and the GDSII file is written. A panel says what each stage decides and needs, and what each colour is.
+teaches: Physical design is a fixed sequence of stages, each adding one kind of shape to the die and depending on the one before.
+```
 
-The stages run in a fixed order, and each one fixes something that the next must accept.
+<details class="more"><summary>More detail: what goes in, what comes out, and the open tools</summary>
+
+Physical design takes the gate-level netlist, the timing constraints (an **SDC** file, Synopsys Design Constraints), the library views (**Liberty** for timing, **LEF**, Library Exchange Format, for each cell's outline and pins) and the technology rules from the **PDK** (process design kit). It produces the position and orientation of every cell and macro, and the shapes of every wire and via. The open-source flow does this with OpenROAD, which implements floorplanning, placement, clock-tree synthesis, routing and finishing in one application. The result is written as a **DEF** file (Design Exchange Format) or OpenROAD's database, and finally as **GDSII**, the file of shapes the factory uses.
 
 | Stage | Decides | Needs from before |
 |---|---|---|
@@ -62,24 +73,35 @@ The stages run in a fixed order, and each one fixes something that the next must
 
 Timing is analysed and repaired between these stages (buffering and resizing after placement and after clock-tree synthesis, for example). The chapter on timing closure covers that loop.
 
-### Floorplanning
+</details>
 
-A **floorplan** defines the physical container. Two outlines matter. The **die** is the whole piece of silicon, including the area for the I/O ring and the seal. The **core** is the region inside it where standard cells and macros go. OpenROAD's `initialize_floorplan` command accepts either a **utilisation** (the percentage of the core area that cell area should occupy), with an optional aspect ratio and a core-to-die margin, or explicit die and core rectangles; the documentation warns that giving both may cause unexpected behaviour. The aspect ratio is the core height divided by its width, 1.0 by default.
+## The floorplan sets the box
 
-The command also creates the **rows**. A row is a strip of the core one cell high, divided into sites (the unit from the LEF file). Standard cells are placed in rows only. The `make_tracks` command adds routing tracks for each metal layer, using the pitches and offsets from the technology LEF.
+The **die** is the whole piece of silicon; the **core** is the area inside it where cells go. **Utilisation** is the share of the core the cells fill. Cells sit in **rows**, fed by a **power grid**: a **ring** round the core, **straps** across it and **rails** along every row.
 
-An example, with assumed inputs. Suppose synthesis reports 2.0 mm² of cell area and the team chooses 40 % utilisation (an assumed choice; real designs vary with congestion and the amount of timing repair expected).
-
-- Core area = 2.0 mm² / 0.40 = **5.0 mm²**. With aspect ratio 1.0, the side is √5.0 mm = 2.236 mm = 2,236 µm.
-- In the SKY130 high-density library a row is 2.72 µm high, so there are ⌊2,236.07 / 2.72⌋ = **822 rows** (822 × 2.72 = 2,235.84 µm of height).
-- A site is 0.46 µm wide, so each row has ⌊2,236.07 / 0.46⌋ = **4,861 sites** (4,861 × 0.46 = 2,236.06 µm).
-- Total sites = 822 × 4,861 = 3,995,742. Each site is 0.46 × 2.72 = 1.2512 µm², so the core offers 3,995,742 × 1.2512 µm² = 4.9995 mm² of cell area; 40 % of it, 2.0 mm², is what the netlist will fill.
-
-Utilisation is a trade-off. A low value gives the router room and gives timing repair space for buffers, at a cost in die area (and so cost per chip). A high value saves area and risks unroutable congestion and failed timing repair. The right value depends on the design, and the early floorplan commonly changes it. The ORFS reference design `gcd` for SKY130, for example, sets `CORE_UTILIZATION = 38` in its configuration.
-
-A DEF file records the floorplan. For the numbers above, with a 10 µm margin between die and core and 1,000 database units per micron, its relevant lines are (written by hand to show the syntax; the numbers follow from the calculation):
-
+```figure
+id: floorplan-annotated
+kind: 3d
+what: A 3D floorplan of a small block lying flat. A die with a margin around a square core; horizontal standard-cell rows; four SRAM macros in the corners, each with a halo; input pins on the left edge and output pins on the right; a power ring around the core and vertical straps with vias where they cross the row rails. Dragging an orange ball at the core's corner changes utilisation, and the core, rows and sites are recomputed from 2.0 mm² of cells (40 % gives a 2,236 µm core with 822 rows of 4,861 sites). Each block can be clicked or picked from a list to name it, and a top view shows it as a layout.
+teaches: What the die, core, rows, macros, I/O pins and power grid look like in a floorplan, and how the core size follows from the cell area and the utilisation.
 ```
+
+<details class="more"><summary>More detail: the floorplan arithmetic, the DEF file, pins and the power grid</summary>
+
+OpenROAD's `initialize_floorplan` command accepts either a utilisation (with an optional aspect ratio, the core height divided by its width, 1.0 by default, and a core-to-die margin) or explicit die and core rectangles; the documentation warns that giving both may cause unexpected behaviour. It also creates the rows. A row is a strip of the core one cell high, divided into **sites**, the unit cell width. The `make_tracks` command adds routing tracks for each metal layer, using the pitches from the technology LEF.
+
+**Worked example, with assumed inputs.** Synthesis reports 2.0 mm² of cell area and the team chooses 40 % utilisation (an assumed choice; real designs vary with congestion and the amount of timing repair expected).
+
+- Core area = 2.0 mm² ÷ 0.40 = **5.0 mm²**. With aspect ratio 1.0 the side is √5.0 mm = 2.236 mm = 2,236 µm.
+- The SKY130 high-density library uses a 0.46 × 2.72 µm site (SkyWater: "equivalent to 9 met1 tracks"). So there are ⌊2,236.07 ÷ 2.72⌋ = **822 rows** (822 × 2.72 = 2,235.84 µm).
+- Each row has ⌊2,236.07 ÷ 0.46⌋ = **4,861 sites** (4,861 × 0.46 = 2,236.06 µm).
+- Total sites = 822 × 4,861 = 3,995,742. Each site is 0.46 × 2.72 = 1.2512 µm², so the core offers 3,995,742 × 1.2512 µm² = 4.9995 mm²; 40 % of it, 2.0 mm², is what the netlist fills.
+
+Utilisation is a trade-off. A low value gives the router room and timing repair space for buffers, at a cost in die area. A high value saves area and risks congestion and failed timing repair. The OpenROAD-flow-scripts reference design `gcd` for SKY130, for example, sets `CORE_UTILIZATION = 38`.
+
+A DEF file records the floorplan. For the numbers above, with a 10 µm margin between die and core and 1,000 database units per micron, the relevant lines are (written by hand to show the syntax):
+
+```text
 UNITS DISTANCE MICRONS 1000 ;
 DIEAREA ( 0 0 ) ( 2256060 2255840 ) ;
 ROW ROW_0 unithd 10000 10000 N  DO 4861 BY 1 STEP 460 0 ;
@@ -90,58 +112,70 @@ COMPONENTS 1 ;
 END COMPONENTS
 ```
 
-The `ROW` statement has the form: name, site, origin x and y, orientation, then `DO` the number of sites `BY` 1 `STEP` the site width and 0. Rows alternate orientation (`N` for normal, `FS` for flipped about the horizontal axis) so that adjacent rows share a power rail. The `COMPONENTS` entry places a cell at the lower-left corner given, with an orientation; 12,300 = 10,000 + 5 × 460, one whole number of sites into the row. The `TRACKS` line places 4,904 vertical `met2` tracks at the 0.46 µm pitch, starting at 0.23 µm: (2,256,060 − 230) / 460 rounds down to 4,903, plus one.
+A `ROW` gives a name, the site, the origin, the orientation, then `DO` the number of sites `BY` 1 `STEP` the site width. Rows alternate orientation (`N` normal, `FS` flipped about the horizontal axis) so that neighbouring rows share a power rail. The component sits 12,300 = 10,000 + 5 × 460, a whole number of sites into the row. The `TRACKS` line places 4,904 vertical `met2` tracks at the 0.46 µm pitch starting at 0.23 µm: (2,256,060 − 230) ÷ 460 rounds down to 4,903, plus one.
 
-**I/O pins.** The block's ports are assigned positions on the die edge, near the logic they connect to and in an order that avoids crossing wires. In a full chip the I/O ring holds pad cells with ESD protection; in a block the pins are metal shapes on the edge.
+**I/O pins.** The block's ports are placed on the die edge, near the logic they connect to and in an order that avoids crossing wires. In a full chip the I/O ring holds pad cells with protection against static discharge; in a block the pins are metal shapes on the edge.
 
-**Macros.** Hard macros (memories, analog blocks, IP) are placed first, because they are large and fixed. Placement rules keep a **channel** or **halo** around each macro for routing and power, and orient pins toward the logic they serve. OpenROAD's macro placer is hierarchical: it clusters the design following its RTL hierarchy and data flow and places macros to minimise wirelength, with a minimum channel width you can set. Manual placement (`place_macro` at a given location and orientation) is common when an engineer knows the dataflow. Standard-cell rows are cut around the macros.
+**Power grid.** OpenROAD's `pdn` module builds it from a few rules: rails on the lowest layer that follow the cell rows (`-followpins`), wider straps on upper layers at a pitch you set, optional rings around the core or around macros, and vias where layers cross. The cells draw current through the rails, so the grid sets how far the supply droops at each cell (the subject of the timing-closure chapter). **Tap cells** (which tie the wells to the supplies) are inserted at regular distances in a checkerboard pattern, and **endcaps** at the row ends; the `tapcell` command does both.
 
-**Power-grid planning.** The core needs a grid of power and ground metal. The OpenROAD `pdn` module builds it from a few rules: rails on the lowest layer that follow the cell rows (`-followpins`, which "forms part of the stdcell rails"), wider straps on upper layers at a pitch you set, optional rings around the core or around macros, and vias at crossings between layers. The cells draw current through those rails, so the grid sets how much the supply droops at a cell, a subject for the chapter on timing closure and signoff. **Tap cells** are inserted at regular distances in a checkerboard pattern, and **endcaps** at the row ends (the `tapcell` command does both).
+</details>
+
+## Big blocks first, then the cells
+
+**Macros** are large ready-made blocks such as SRAM memories. They go down first, beside the logic they feed. **Placement** then puts every small cell in a row, keeping wires short. When more wires want to cross an area than it has tracks, that area is **congested**.
 
 ```figure
-id: floorplan-annotated
-kind: layout
-what: A top-down floorplan drawing of a small accelerator block. A rectangle for the die with a thin margin and a core inside it. Horizontal standard-cell rows drawn as faint stripes, alternating orientation N and FS, with a magnified inset showing three rows and the shared rail. Four SRAM macros in the corners, each with a halo and a channel drawn around it. Input pins on the left edge and output pins on the right edge. Vertical power straps on a higher metal layer at regular pitch with via dots where they cross the horizontal rails, and a power ring around the core. Dimensions labelled with the numbers from the worked example: core 2,236 µm by 2,236 µm, 822 rows, 4,861 sites per row.
-teaches: What the die, core, rows, macros, I/O pins and power grid look like in a floorplan, and how the geometry follows from utilisation.
+id: congestion-heatmap
+kind: interactive
+what: A core drawn as a 16 by 12 grid of routing tiles, each coloured from cream to orange by how many of its tracks are used and red with a "!" when over capacity. Three grey blocks (an activation SRAM, a weight SRAM and a MAC array) can be dragged anywhere in the core or moved with the arrow keys. Input pins sit on the left edge and output pins on the right. Four buses (data in to the activation SRAM, each SRAM to the MAC array, the MAC array to the outputs) are routed live as coloured lines around the blocks. Read-outs give the total bus wire length in mm, the busiest tile's share of its tracks and the number of tiles over capacity; one button shows a good plan and another restores the poor start.
+teaches: Macro placement decides the long wires: putting each memory beside the block it feeds shortens them, and squeezing buses past corners or through narrow gaps creates congestion hot spots.
 ```
 
-### Placement
+<details class="more"><summary>More detail: how placers and macro placers work, and hierarchical design</summary>
 
-**Placement** assigns every standard cell a position in a row, with no overlaps. It has two parts. **Global placement** treats cells as movable blobs and finds positions that minimise total wirelength while spreading cells to a target density. OpenROAD's global placer is based on RePlAce, an analytic placer that solves electrostatic equations with Nesterov's method; its default target density is 0.7. The wirelength measure is usually **HPWL** (half-perimeter wirelength): for each net, the half-perimeter of the smallest box that contains its pins. The placer can be **timing-driven**, raising the weight of nets with low slack, and **routability-driven**, estimating congestion with RUDY (Rectangular Uniform wire DensitY) and inflating the area of congested regions to spread them out. **Detailed placement** (legalisation) then moves each cell to a legal site, aligned to a row, not overlapping, with the right orientation, with as little displacement as possible.
+**Macros.** Placement rules keep a **halo** (a keep-out ring free of cells) or a **channel** around each macro for routing and power, and orient its pins toward the logic it serves. OpenROAD's macro placer clusters the design by its RTL hierarchy and dataflow and places macros to minimise wirelength, with a minimum channel width you can set. Manual placement (`place_macro`) is common when an engineer knows the dataflow. Rows are cut around the macros.
 
-Two practical consequences. The placer cannot make a poor netlist good: a wide bus connecting two distant blocks is long however the cells are arranged. And the placer's results depend on the floorplan; moving a macro can change every wire length.
+**Global placement** treats cells as movable blobs and finds positions that minimise total wirelength while spreading cells to a target density. OpenROAD's global placer is based on RePlAce, which solves electrostatic equations with Nesterov's method; its default target density is 0.7. Wirelength is usually measured as **HPWL** (half-perimeter wirelength): for each net, half the perimeter of the smallest box that contains its pins. The placer can be timing-driven (weighting nets with little slack) and routability-driven (estimating congestion with RUDY, Rectangular Uniform wire DensitY, and spreading congested regions). **Detailed placement** (legalisation) then moves each cell to a legal site: in a row, not overlapping, with as little movement as possible.
 
-**Congestion** appears when more wires want to pass through a region than the layers there can carry. It is estimated during placement and measured by the global router. The usual remedies are lower local utilisation, moving macros to open channels, changing the RTL to reduce wide connectivity, or giving the router more layers.
+The placer cannot make a poor netlist good: a wide bus between two distant blocks is long however the cells are arranged. Remedies for congestion are lower local utilisation, moving macros to open channels, changing the RTL to cut wide connections, or more routing layers.
 
-### Clock-tree synthesis
+**Hierarchical design.** A flat design of millions of cells makes the tools slow and late changes expensive, so large chips are split into **partitions** that are placed, routed and timed separately, each seen at the top level as an abstract (LEF outline plus a timing model), like a macro. AI accelerators suit this because they are regular. Split the 256 × 256 array of processing elements from the synthesis chapter into 16 × 16 tiles: (256 ÷ 16)² = 256 identical tiles. Build one tile once and place it 256 times, edge to edge, so neighbour wires are short and fixed. The cost: the tile's outline and pin positions must be planned early, and paths that cross tiles are given time budgets in advance. The macro placer's hierarchical mode and the `OPENROAD_HIERARCHICAL` setting in OpenROAD-flow-scripts are open-source instances of the idea.
 
-A clock net reaches thousands of flip-flops and must arrive at all of them at nearly the same time. Routing it like a signal net would leave long, heavily loaded wires and large differences in arrival time. **Clock-tree synthesis (CTS)** builds a buffered tree instead.
+</details>
 
-- **Clock skew** is the difference in clock arrival time between two flip-flops. Skew between a launching and a capturing flip-flop adds to or subtracts from the time available for the logic between them.
-- **Insertion delay** (also called clock latency) is the delay from the clock source to a flip-flop's clock pin through the tree.
+## The clock tree delivers one edge everywhere
 
-OpenROAD's CTS (TritonCTS) builds buffered trees using buffers from a list you provide. With sink clustering enabled, it first groups flip-flops into clusters, each driven by a buffer, and builds an H-tree (a balanced, recursively branching tree) to those buffers; clock pins on macros are handled separately, with delay buffers to balance their latency against the registers. A report after the run lists the number of clock roots, buffers inserted, clock sub-nets and sinks; skew and latency are then read from the timing analysis. Before CTS the clock is treated as ideal, which is why SDC files carry a `set_clock_uncertainty` margin: it stands in for the skew you expect.
+**Clock-tree synthesis (CTS)** builds a tree of buffers so one clock reaches thousands of flip-flops at nearly the same moment. **Insertion delay** is the time from the clock source to a flip-flop; **skew** is the spread between them. An **H-tree** gives every leaf the same path.
 
 ```figure
 id: clock-tree-htree
-kind: diagram
-what: A balanced H-tree clock distribution over a square die. A clock root buffer at the centre, branching in alternating horizontal and vertical segments through three levels of buffers, to sixteen leaf buffers, each driving a cluster of flip-flops drawn as small squares. Each leaf shows an arrival time label (for example 0.52 ns, 0.53 ns, 0.51 ns) and the difference between the largest and smallest labelled "skew". A single macro in one corner has an extra delay buffer in front of its clock pin labelled "balances macro latency".
+kind: interactive
+what: A balanced H-tree over a square block: a clock root buffer at the centre, three levels of buffers branching alternately horizontally and vertically, and sixteen leaf buffers, each driving a cluster of flip-flops with its arrival time (0.51 to 0.53 ns). Leaf clusters can be dragged away from their branch ends, which adds wire and delay to that leaf and grows the skew read-out. An SRAM macro is fed through a delay buffer that balances its latency; clicking the buffer removes it.
 teaches: A clock tree is a balanced buffered network, and skew is the spread of arrival times at its leaves.
 ```
 
-### Routing
+<details class="more"><summary>More detail: how OpenROAD builds the tree</summary>
 
-**Routing** connects the pins of every net with wires on the metal layers and vias between them. It happens in two steps.
+Routed like an ordinary signal, the clock would be one long, heavily loaded wire with large differences in arrival time. OpenROAD's CTS (TritonCTS) builds buffered trees from a list of buffers you provide. With sink clustering on, it first groups flip-flops into clusters, each driven by a buffer, then builds an H-tree (a balanced, recursively branching tree) to those buffers; clock pins on macros get delay buffers to balance their latency against the registers. Its report lists the clock roots, buffers inserted, clock sub-nets and sinks; skew and latency are read from timing analysis.
 
-**Global routing** divides the die into a grid of **gcells** (rectangular tiles) and assigns each net a coarse path through them, counting how many wires use each tile boundary against its capacity. Where demand exceeds capacity, it rips up and reroutes nets, up to a set number of iterations; it is based on FastRoute in OpenROAD, and by default does not accept a result with remaining congestion. It also produces **route guides**, the regions each net should stay in.
+Before CTS the clock is treated as **ideal** (arriving everywhere at once), which is why SDC files carry a `set_clock_uncertainty` margin standing in for the skew to come. After CTS, timing must use the real (propagated) arrival times.
 
-**Detailed routing** places the actual wire segments and vias on the routing tracks within the guides, obeying the design rules. OpenROAD's detailed router (TritonRoute-based) is described by its building blocks: pin access analysis (finding legal via positions onto each cell's pins), track assignment, initial detailed routing, search and repair, and a DRC engine. It iterates, and its output includes a report of the design-rule violations that remain.
+</details>
 
-**Layers and directions.** Metal layers alternate preferred direction. In the SKY130 technology LEF, `li1` is vertical, `met1` horizontal, `met2` vertical, `met3` horizontal, `met4` vertical and `met5` horizontal. Routing against the preferred direction (a wrong-way segment) is allowed in limited amounts and costs more. Vias connect adjacent layers; they add resistance and are a common source of rule violations. A route from one cell to another typically climbs from the pin on `li1` through `mcon` to `met1`, runs along the horizontal layers or climbs to a vertical one, and returns.
+## Routing climbs a stack of metal layers
 
-### The metal stack
+Wires run on stacked metal layers. Each layer has a **preferred direction**, at right angles to the one below, and **vias** join neighbouring layers. Low layers are thin and dense for short hops; high layers are thick and sparse for long wires and power.
 
-The wiring layers above the transistors are called the **back end of line (BEOL)**. They are not equal. The article on integrated-circuit interconnect describes the bottom layers as having "thin, narrow, tightly-packed wires, used only for local interconnect", and the top layers as the thickest, widest and most widely separated, "used for power and clock distribution networks". The SKY130 technology LEF gives the numbers (sheet resistance in ohms per square, thickness and width in micrometres):
+```figure
+id: metal-stack-cross-section
+kind: 3d
+what: A 3D patch of the SKY130 metal stack above the transistors, thicknesses to scale. From the bottom, li1 (0.1 µm thick), met1 and met2 (0.35 µm), met3 and met4 (0.8 µm) and met5 (1.2 µm), each running at right angles to the one below, joined by vias. Lower layers have narrow, closely packed wires; upper layers wide, sparse ones. An orange signal wire climbs through vias from li1 to met4 and back down. Each layer can be dragged up to pull the stack apart and clicked to show its direction, pitch, sheet resistance and the resistance of 1 mm of wire.
+teaches: Layer thickness, width and pitch all grow with height, so resistance falls and the number of wires per millimetre falls, which is why long wires and power use the top layers.
+```
+
+<details class="more"><summary>More detail: the SKY130 layer numbers, and how the router works</summary>
+
+The SKY130 technology LEF (in OpenROAD-flow-scripts) gives these values. The thicknesses match the ones SkyWater lists for antenna-ratio calculations.
 
 | Layer | Direction | Pitch (µm) | Min. width (µm) | Thickness (µm) | Sheet resistance (Ω/sq) | R of 1 mm at min. width (Ω) |
 |---|---|---|---|---|---|---|
@@ -152,43 +186,33 @@ The wiring layers above the transistors are called the **back end of line (BEOL)
 | `met4` | vertical | 0.92 | 0.3 | 0.8 | 0.047 | 157 |
 | `met5` | horizontal | 3.4 | 1.6 | 1.2 | 0.0285 | 17.8 |
 
-The last column is computed as sheet resistance × length / width (a wire of width W and length L is L / W squares): for `met1`, 0.125 × 1,000 / 0.14 = 892.9 Ω; for `met5`, 0.0285 × 1,000 / 1.6 = 17.8 Ω. The same millimetre of wire is 50 times more resistive on `met1` than on `met5` (892.9 / 17.8 ≈ 50). The upper layers have a pitch 10 times larger (3.4 against 0.34 µm), are 3.4 times thicker (1.2 against 0.35 µm), and carry far fewer wires per millimetre of die edge.
+A wire of width W and length L is L ÷ W squares, so its resistance is the sheet resistance × L ÷ W: for `met1`, 0.125 × 1,000 ÷ 0.14 = 892.9 Ω; for `met5`, 0.0285 × 1,000 ÷ 1.6 = 17.8 Ω, about 50 times less. But `met5` has a pitch ten times larger (3.4 against 0.34 µm), so it carries ten times fewer wires per millimetre. SKY130 is an older process; a modern node has many more layers, but the same shape (thin and dense at the bottom, thick and sparse at the top).
 
-This explains how they are used. Short local connections go on the lower layers, where the density of wires is highest; long, timing-critical wires and the power grid go on the upper layers, where resistance is low. A resistance of 893 Ω for a millimetre of minimum-width `met1` is small next to the 5.7 kΩ effective drive resistance of an `inv_1` in the previous chapter, but a wire several millimetres long on a thin layer adds a delay that can break timing, and the router or the repair tool moves it to a thicker layer or adds buffers. A larger, more advanced process has many more layers and a more pronounced hierarchy, but the principle (thin and dense at the bottom, thick and sparse at the top) is the same. These numbers are for SKY130 and are not representative of a modern node.
+**Global routing** divides the die into a grid of **gcells** (tiles) and gives each net a coarse path through them, counting wires against each tile's capacity. Where demand exceeds capacity it rips up and reroutes nets; OpenROAD's global router is based on FastRoute, and by default does not accept a result with congestion left. It also writes **route guides**, the regions each net should stay in. **Detailed routing** then draws the real wire segments and vias on the routing tracks inside the guides, obeying the design rules. OpenROAD's detailed router (TritonRoute-based) does pin access analysis (finding legal via spots on each cell's pins), track assignment, initial routing and search-and-repair, and reports any rule violations left.
+
+Routing against a layer's preferred direction (a **wrong-way** segment) is allowed in small amounts and costs more. Vias add resistance and are a common source of rule violations. A typical route climbs from a cell pin on `li1` through an `mcon` contact to `met1`, runs along `met1` or climbs to a vertical layer, and comes back down.
+
+</details>
+
+## Reading a layout, layer by layer
+
+A layout viewer such as KLayout shows flat shapes on numbered layers, one colour each. Read a SKY130 cell from the bottom: red **poly** (the gate material) crossing green **diffusion** makes a transistor, and blue **met1** (first metal) rails carry power along the row edges.
 
 ```figure
-id: metal-stack-cross-section
+id: klayout-cell-zoom
 kind: 3d
-what: A cross-section of the SKY130 back end of line, to scale in thickness. At the bottom the silicon with a transistor, then licon contacts up to li1 (0.1 µm thick), mcon up to met1 and via to met2 (each 0.35 µm thick), via2 to met3 and via3/via4 to met4 (0.8 µm thick), and met5 at the top (1.2 µm thick). Each layer is labelled with its direction (wire along the page, or out of the page), pitch and sheet resistance from the table. Wires on lower layers are drawn narrow and close together, upper wires wide and far apart, a long signal wire is shown climbing to met4 and back down.
-teaches: Layer thickness, width and pitch all grow with height, so resistance falls and the number of wires per millimetre falls, which is why long wires and power use the top layers.
+what: The SKY130 inv_1 standard cell (1.38 µm wide, 2.72 µm tall) as coloured layout layers: nwell (green) over the upper half, two diff regions (bright green), a vertical red poly gate crossing both, pale-orange li1 shapes for input A and output Y, grey mcon contacts, and blue met1 rails (VGND along the bottom, VPWR along the top, each centred on the cell edge). Any layer can be dragged up to peel the cell apart, layers can be switched off, clicking a layer names it with its GDS number, and a top view shows it as KLayout would.
+teaches: How the layers stack in a real cell, and how its power rails, pins and transistor gates appear in the layout.
 ```
 
-### Design rules
+<details class="more"><summary>More detail: layer numbers, what to look for, heat maps and real floorplans</summary>
 
-**Design rules** are the manufacturing constraints the layout must obey: minimum widths, minimum spacings, minimum areas, how far a via must be enclosed by the metal around it, and limits on metal density. They come from the foundry and are written into the technology LEF (for the router) and the DRC rule deck (for checking). The `met1` entry in the SKY130 technology LEF includes: minimum width 0.14 µm; spacing 0.14 µm, rising to 0.28 µm for wires 3 µm or wider; a minimum area of 0.083 µm²; and a maximum density of 70 % over a 700 µm window, checked in steps of 70 µm. The density rule is why designs get **metal fill**: unconnected dummy shapes added in empty areas so that the polish step of manufacturing sees an even density. A violation of any rule is a **DRC (design rule check)** error, and the routing step iterates to remove them.
-
-### Antenna effects
-
-During manufacturing, metal is patterned with plasma etching, and a metal wire exposed to the plasma collects charge. If that wire is connected to a transistor gate but not yet to a diffusion that can discharge it, the voltage can build until it damages the thin gate oxide. This is the **process antenna effect**. The LEF/DEF reference defines the **antenna ratio** as the metal area connected to a node divided by the gate area connected to it; foundries set a maximum, and the router checks it, with a partial model per layer or a cumulative one across layers.
-
-The fixes are the ones the LEF/DEF reference lists. A **diode** cell next to the gate (the `diode_2` antenna cell of the previous chapter) gives the charge a path to discharge. **Layer hopping** moves the long run of a violating connection to a higher layer, because the connection to the gate is then made late in the process, after the driver's diffusion is connected. The OpenROAD antenna checker reports violating nets, and repair can insert diodes or re-route; in LibreLane's flow the steps are named `CheckAntennas` and `RepairAntennas`.
-
-### Hierarchical design for large chips
-
-A flat design of millions of cells makes the tools slow, makes a late change expensive, and limits parallel work. Large chips are therefore divided into **partitions** (blocks) that are floorplanned, placed, routed and timed separately, and assembled at the top level. The block is represented at the top by an abstract view (LEF for geometry, a Liberty-style timing model for timing), the same way a memory macro is.
-
-AI accelerators suit this because they are regular. Consider the 256 × 256 array of processing elements from the synthesis chapter. Divide it into tiles of 16 × 16 PEs: (256 / 16)² = 256 identical tiles. Implement one tile as a block, once, tune its timing and power, and instantiate it 256 times; the top level places the tiles in a grid and routes only the connections between them. Abutting tiles (placing them edge to edge) lets neighbour wires be short and fixed. The cost is that the tile's boundary and pin positions have to be planned early, and that top-level timing paths across tiles are budgeted between blocks. The OpenROAD macro placer's hierarchical mode and ORFS's `OPENROAD_HIERARCHICAL` setting are open-source instances of the same idea.
-
-## How to read a layout
-
-A layout viewer shows the geometry: polygons on layers. The open-source viewer is **KLayout**, which, as its site describes, reads GDS2, OASIS, LEF/DEF and other formats and has a scripting environment for DRC and LVS. The OpenROAD GUI shows the design database directly, and Magic is the other open layout tool of the flow.
-
-**Layers and colours.** Each layer in GDSII has a number and a data type, shown as "number/datatype". The SkyWater documentation lists the SKY130 numbers, and the layer-properties file that ships with OpenROAD-flow-scripts for the platform sets the display colours. Some of the main drawing layers:
+Each GDSII layer has a number and a data type. SkyWater lists them; the colours come from the KLayout layer-properties file in the OpenROAD-flow-scripts SKY130 platform, and can be changed, so always check the layer panel.
 
 | Layer | GDS number/type | Colour in that file | What it is |
 |---|---|---|---|
 | `nwell` | 64/20 | green | N-type well for PMOS transistors |
-| `diff` | 65/20 | bright green | Active area (source and drain regions) |
+| `diff` | 65/20 | bright green | Active area (source and drain) |
 | `tap` | 65/44 | yellow-brown | Well and substrate contact |
 | `poly` | 66/20 | red | Transistor gates |
 | `li1` | 67/20 | pale orange | Local interconnect |
@@ -200,109 +224,108 @@ A layout viewer shows the geometry: polygons on layers. The open-source viewer i
 | `met4` | 71/20 | purple | Fourth metal |
 | `met5` | 72/20 | yellow-brown | Fifth (top) metal |
 
-Colours are a convention of one file and can be changed; always check the layer panel. In KLayout you can toggle layers on and off, which is the main reading technique: hide everything except `met1` to see rails and local wiring, then add `met2`, and so on.
+**What to look for, from the largest scale down.** (1) The die boundary, then the core inside it; the gap holds the I/O ring and seal. (2) Macros: large rectangles, often with a regular internal pattern. (3) Standard-cell rows: strips 2.72 µm tall in this library, cells a whole number of sites wide, gaps closed by filler cells. (4) The power grid: wide, regular straps on the top layers (`met4` and `met5` in the SKY130 flow) joined by via arrays; the horizontal `met1` rails belong to the rows. (5) I/O pins: small labelled shapes on the edge. (6) The clock tree: select the clock net and it should look like a balanced tree. (7) Signal routing: horizontal wires on horizontal layers, vertical on vertical. Toggling layers on and off one at a time is the main reading technique.
+
+**Heat maps.** The OpenROAD GUI has heat maps for placement density, routing, power, IR drop and RUDY. A hot spot in the routing map is congestion: look at what is there (a narrow macro channel, a block with heavy connectivity) and ask what the floorplan can change.
+
+**A real accelerator floorplan.** Figure 2 of the first Google TPU paper (ISCA 2017) is its die floor plan. The 24 MiB Unified Buffer takes "almost a third of the die" and the Matrix Multiply Unit ({{num:tpuv1.macs}} MACs) "a quarter"; the data buffers are 37 % of the die, compute 30 %, I/O 10 % and control just 2 %. The paper says the buffer size was picked partly to match the pitch of the matrix unit on the die: a physical-design reason behind an architecture number. Ask, in order: which blocks are big, which touch, which sit by the I/O, and where the wires between the biggest blocks run. On a die photo, memories look like regular arrays, compute arrays like repeated tiles, I/O and PHY blocks like strips along the edges, and control logic like an irregular, mottled area. Use vendor labels where they exist; an unlabelled photo is a guess.
+
+</details>
+
+## DRC and LVS before the factory
+
+**Design rules** are the factory's limits, such as a minimum wire width and spacing. A **design-rule check (DRC)** finds every shape that breaks one. **Layout versus schematic (LVS)** extracts the circuit from the shapes and compares it with the netlist.
 
 ```figure
-id: klayout-cell-zoom
-kind: layout
-what: A zoomed KLayout-style view of the SKY130 inv_1 cell (1.38 µm wide, 2.72 µm tall) with layers coloured as in the table. A blue met1 rail along the bottom (VGND) and along the top (VPWR), each centred on the cell edge and 0.48 µm tall. A red poly gate running vertically through green diff regions, nwell around the upper half. The li1 shapes for input A (a 0.33 by 0.24 µm rectangle) and output Y, with grey mcon dots connecting li1 to met1. A scale bar and the cell boundary drawn as a dashed box.
-teaches: How the layers stack in a real cell, and how its power rails, pins and transistor gates appear in the layout.
+id: drc-lvs-check
+kind: interactive
+what: Two horizontal met1 wires drawn to scale on a 0.1 µm grid, net A below with contacts A1 and A2, net Y above with contacts Y1 and Y2. Handles drag wire Y up and down (the gap), wire A's bottom edge (its width) and wire A's right end. A gap under 0.14 µm draws a red DRC m1.2 marker, a width under 0.14 µm a DRC m1.1 marker; touching wires show an LVS short, and pulling wire A off A2 an LVS open. Two panels list the DRC errors and compare the schematic nets with the nets extracted from the layout.
+teaches: DRC checks shapes against the factory's rules, LVS checks the connections against the circuit, and a layout can pass one and fail the other.
 ```
 
-**What to look for, from the largest scale down.**
+<details class="more"><summary>More detail: more rules, the antenna effect, and fill</summary>
 
-1. **Die and core.** The outer boundary, then the core inside it. The gap between them holds the I/O ring and seal.
-2. **Macros.** Large rectangles, often with a regular internal pattern (memory arrays) or a solid fill on top layers. In a floorplan view they are labelled with the instance name. They are placed against edges and in corners, with channels between them.
-3. **Standard-cell rows.** Zoomed in, the core is a stack of horizontal strips 2.72 µm tall (in this library), with a power rail between each pair. Cells are different widths, always whole numbers of sites. Empty gaps are filled by filler cells.
-4. **Power grid.** Wide, regularly spaced straps on the upper layers (`met4` and `met5` in the SKY130 flow), running perpendicular to each other, joined by arrays of vias; the horizontal `met1` rails belong to the cell rows.
-5. **I/O pins.** Small shapes on the edge, with labels.
-6. **Clock tree.** Selecting the clock net highlights its buffers and wires, which should look like a balanced tree.
-7. **Signal routing.** A dense mesh; look for horizontal wires on horizontal layers and vertical wires on vertical layers.
+The SkyWater periphery rules for `met1` include m1.1 (width at least 0.140 µm), m1.2 (spacing at least 0.140 µm) and m1.6 (area at least 0.083 µm²); `li1` needs 0.170 µm for both width and spacing, and `met5` 1.600 µm. Rules also cover how far metal must enclose a via and the density of metal over an area: the SKY130 technology LEF raises the `met1` spacing to 0.28 µm for wires 3 µm or wider, and sets a maximum `met1` density of 70 % over a 700 µm window, checked in steps of 70 µm. Density rules are why designs get **metal fill**: unconnected dummy shapes added in empty areas so the polishing step sees an even surface. The rules live in the PDK's technology LEF (for the router) and the DRC rule deck (for checking).
 
-**Heat maps.** The OpenROAD GUI offers heat maps for pins, power, routing, placement and IR drop, and one for RUDY, a quick estimate of routing density. A hot region in the routing map is a congestion hotspot: look at what is there (a macro channel that is too narrow, or a block with heavy connectivity) and ask what the placer or the floorplan can change.
+**The antenna effect.** Metal is patterned with plasma etching, and a long wire exposed to the plasma collects charge. If it connects to a transistor gate but not yet to any diffusion that can drain the charge, the voltage can damage the thin gate oxide. The LEF/DEF reference defines the **antenna ratio** as the metal area connected to a node divided by the gate area connected to it; foundries set a maximum. Two fixes: a **diode** cell beside the gate (the `diode_2` cell from the synthesis chapter) gives the charge a path out, and **layer hopping** moves the long run to a higher layer so it joins the gate late in the process, after the driver's diffusion is connected. LibreLane's steps for this are `CheckAntennas` and `RepairAntennas`.
 
-```figure
-id: congestion-heatmap
-kind: layout
-what: A die outline with a heat-map overlay (blue = low, red = high) of routing congestion. Two macros are drawn as grey rectangles with a narrow channel between them, and a bright red hot spot fills that channel. A second milder warm region lies near the I/O pins at the left edge. Standard cell rows are drawn faintly. Arrows from the red spot to the text "channel too narrow for the wires that must cross it".
-teaches: A congestion map shows where routing demand exceeds capacity, and the cause is usually something visible in the floorplan such as a narrow macro channel.
-```
+**LVS** extracts a netlist of devices and connections from the layout and compares it with the reference netlist (KLayout's LVS introduction walks through an inverter). The usual failures are **shorts** (two nets touching) and **opens** (a net broken in two), plus devices of the wrong size or type.
 
-### Reading a real accelerator floorplan
-
-Published floorplans are the best practice material. The Google TPU paper's Figure 2 is a floor plan of the first-generation TPU die, with its blocks shaded to match its block diagram. The paper's text and caption give these facts: the 24 MiB Unified Buffer takes "almost a third of the die", the Matrix Multiply Unit "a quarter", so the datapath is nearly two-thirds of the die; the light blue data buffers are 37 % of the die, the yellow compute 30 %, the green I/O 10 % and the red control just 2 %. The matrix unit contains 256 × 256 MACs and sits above 4 MiB of accumulators (4,096 accumulators of 256 elements of 32 bits). The paper also says that the 24 MiB buffer size was picked partly to match the pitch of the matrix unit on the die, which is a physical-design reason behind an architecture parameter (presumably so that the wires between buffer and array stay short and regular; the paper does not elaborate). Reading such a floorplan, ask the questions in this order: which blocks are big, which touch each other, which sit next to the I/O, and where the wires between the biggest blocks must run.
-
-Identifying blocks on a die photograph works the same way. Memory macros show as regular arrays with a pattern, large uniform rectangles of logic as an array of repeated tiles, the I/O and PHY blocks as strips along the edges with a distinct, coarser structure, and control logic as a mottled, irregular region with no repetition. Vendors usually publish annotated photos; an unlabelled one is a guess, so use the labels where they exist.
-
-## Worked example: reading an open-flow run
-
-The LibreLane newcomer tutorial runs a small multiplier design through the open flow and leaves a run directory (described in the previous chapter). The physical-design steps appear as numbered folders. In the Classic flow's published step list, they run in this order: static timing before place and route; `Floorplan`; power connections and row cutting; `TapEndcapInsertion`; `GeneratePDN` (the power grid); I/O placement; `GlobalPlacement`; repair steps; `DetailedPlacement`; `CTS`; timing repair after CTS; `GlobalRouting`; antenna check and repair; `DetailedRouting`; `FillInsertion`; parasitic extraction (`RCX`); `STAPostPNR`; `IRDropReport`; then stream-out to GDSII and the signoff checks.
-
-At the end, `final/metrics.json` collects the run's metrics. The names come from the LibreLane metrics library; read them in groups.
-
-| Group | Metric names (as in the metrics library) | What to look for |
-|---|---|---|
-| Size | `design__die__area`, `design__core__area`, `design__instance__area`, `design__instance__count`, `design__instance__utilization` | Instance area / core area should match your utilisation target after repair added buffers |
-| Timing | `timing__setup__ws`, `timing__hold__ws`, `timing__setup_vio__count`, `timing__hold_vio__count`, `clock__skew__worst_setup`, `clock__skew__worst_hold` | Worst slacks must be zero or positive and violation counts zero; skew is the clock tree's quality |
-| Routing | `route__wirelength`, `route__drc_errors`, `route__antenna_violation__count`, `antenna__violating__nets` | DRC errors and antenna violations must be zero |
-| Power | `ir__drop__worst`, `ir__voltage__worst`, `power__total`, `power__leakage__total` | Worst voltage drop on the grid; power split |
-| Signoff | `magic__drc_error__count`, `design__lvs_error__count`, `design__xor_difference__count` | DRC and LVS clean, and the two stream-outs (Magic and KLayout) agree |
-
-A run is acceptable when every violation count is zero and every worst slack is not negative, not when the flow merely completes. The metrics library marks each metric as higher-is-better or lower-is-better and gives it an aggregator (the minimum for worst slack, for example), so the summary reports the worst case. Then open the result in KLayout or the OpenROAD GUI (the tutorial gives the commands: a flow option to open in KLayout, and another to open in OpenROAD), and walk the checklist above from the die down to the clock tree.
+</details>
 
 ## Common mistakes
 
-- **Setting utilisation from area alone.** A value that is too high gives congestion and failed timing repair; too low wastes die area. Treat it as a variable to tune.
-- **Confusing die and core.** Utilisation is relative to the core, not the die.
-- **Placing macros last or by hand without thinking about the dataflow.** Macros fix the shape of everything else. Place them first, orient the pins toward the logic, and leave routing channels.
-- **Expecting placement to fix connectivity.** A placer minimises wirelength for the netlist it is given. A bus between distant blocks needs an RTL or floorplan change.
-- **Treating the clock as ideal after CTS.** After the tree is built, analysis must use propagated clock arrival times, not the ideal clock that the pre-CTS constraints assumed.
-- **Routing power and clocks like signals.** Use the upper layers and a dedicated grid and tree.
-- **Ignoring antenna and density rules until the end.** They are cheap to fix during routing and expensive to find at signoff.
-- **Reading colours as law.** Colours belong to a layer-properties file; check the layer list and the layer numbers.
-- **Declaring success when the flow completes.** Check the violation counts and worst slacks.
-- **Using SKY130 numbers as modern-node numbers.** They teach the structure; absolute values differ greatly at advanced nodes.
+- **Confusing die and core.** Utilisation is measured against the core, not the die.
+- **Placing macros without the dataflow.** A memory far from the block it feeds makes long buses and congestion.
+- **Expecting placement to fix a wide bus between distant blocks.** Change the floorplan or the RTL.
+- **Running long wires on thin low layers.** They are far more resistive; long wires and power belong on the top layers.
+- **Trusting a DRC-clean layout.** Touching wires pass DRC; only LVS finds the short.
+- **Reading colours as law.** They come from a settings file; check the layer list.
 
 ## Check yourself
 
-<details><summary>1. A block's synthesised cell area is 0.50 mm². You target 50 % utilisation and aspect ratio 1.0 in SKY130 high density. How many rows and sites per row does the core have?</summary>
+<details><summary>1. A block's cells take 0.50 mm². You target 50 % utilisation and a square core. What is the core area, and how long is its side?</summary>
 
-Core area = 0.50 / 0.50 = 1.0 mm² = 1,000,000 µm². Side = √1,000,000 = 1,000 µm. Rows: ⌊1,000 / 2.72⌋ = 367 (367 × 2.72 = 998.24 µm). Sites per row: ⌊1,000 / 0.46⌋ = 2,173 (2,173 × 0.46 = 999.58 µm). Total site area is 367 × 2,173 × 1.2512 µm² = 997,821 µm², about 1.0 mm² as intended.
+Core area = cell area ÷ utilisation = 0.50 ÷ 0.50 = 1.0 mm² = 1,000,000 µm². The side is √1,000,000 = 1,000 µm (1 mm). The die is larger again: the core plus the margin that holds the I/O.
 </details>
 
-<details><summary>2. A 4 mm long signal wire is routed at minimum width on `met1`, and the same wire could be routed on `met4` at its minimum width. What are the resistances, and what does that say about where the router should put it?</summary>
+<details><summary>2. A congestion map shows a red hot spot in a narrow gap between two SRAM macros. Name two floorplan changes that might help and one RTL change.</summary>
 
-On `met1`: 0.125 Ω/sq × 4,000 µm / 0.14 µm = 3,571 Ω. On `met4`: 0.047 × 4,000 / 0.3 = 627 Ω. The `met4` wire has about one sixth of the resistance (3,571 / 627 = 5.7). A long, timing-critical wire belongs on an upper layer, with the vias to reach it adding some resistance of their own, which is why very short nets stay low and only long ones climb.
+Widen the gap, or move one macro so the wires need not pass there; also turn the macros so their pins face the logic they serve rather than each other. In the RTL, cut the number of wires that must cross the gap, for example by narrowing an unnecessarily wide bus, or arrange the logic so each memory is used by the logic placed beside it.
 </details>
 
-<details><summary>3. A congestion map shows a red hot spot between two SRAM macros. Name two floorplan changes that might help and one RTL-level change.</summary>
+<details><summary>3. After CTS, two flip-flops receive the clock 0.52 ns and 0.53 ns after the source. What are their insertion delays, and what is the skew between them?</summary>
 
-Widen the channel between the macros (a larger minimum channel size), or move one macro so the wires need not cross there; also re-orient the macros so their pins face the logic they serve rather than each other. At the RTL level, reduce the number of wires that must cross the region, for example by registering and narrowing an unnecessarily wide bus between the two blocks, or by restructuring so that the two memories are accessed by logic placed beside each of them.
+The insertion delays are 0.52 ns and 0.53 ns (the time from the clock source to each flip-flop). The skew is the difference, 0.53 − 0.52 = 0.01 ns, 10 ps.
 </details>
 
-<details><summary>4. A run's metrics show `timing__setup__ws` = −0.12 and `route__drc_errors` = 0 in the unit of the library (ns). Is the run acceptable?</summary>
+<details><summary>4. A layout passes DRC, but LVS reports a short between nets A and Y. How can both be true?</summary>
 
-No. A negative worst slack means at least one path misses setup by 0.12 ns at the corner that reported it, so the design fails its clock target even though the layout is clean of rule violations. Look at the worst path in the timing report, then decide whether the fix is a looser clock, a constraint correction, a floorplan or RTL change, or timing repair (the next chapter).
+DRC checks only shapes against rules. If wire Y was moved until it touched wire A, the two become one merged shape, which breaks no width or spacing rule. LVS compares connections: the layout now has one net where the schematic has two, so it reports a short.
 </details>
 
-<details><summary>5. Why does a tile-based hierarchical design of a 256 × 256 PE array need the tile pins planned early?</summary>
+<details><summary>5. Why do the power grid and long buses use the top metal layers, while short connections stay low?</summary>
 
-The top level sees each tile only as an abstract block with pins and a timing model, and the connections between neighbouring tiles must line up when they abut. If a tile's pin positions change late, the abutment and every top-level wire to the tile change with it, and 256 instances are affected at once. The tile's timing model also fixes the time budget for the paths that cross its boundary, so those budgets must be agreed before the tile is finished.
+The top layers are thicker and wider, so a millimetre of wire has much less resistance, but they are spaced far apart and carry few wires. The low layers are thin and dense: they fit many short hops, but a long wire on them is resistive and slow.
 </details>
 
-<details><summary>6. What does the antenna ratio measure, and which two repairs does the LEF/DEF reference describe?</summary>
+<details><summary>Challenge (uses More detail): 6. A 4 mm signal wire could run at minimum width on met1 or on met4. What are the two resistances, and where should the router put it?</summary>
 
-It is the ratio of metal area connected to a node (during etching, charge collects on that metal) to the gate area connected to the same node; a high ratio means a high chance of damaging the gate oxide. The two repairs: add an antenna diode that gives the charge a discharge path, and move the connection to higher metal layers (layer hopping) so that the long metal is connected to the gate late in the process, after the driver's diffusion is already connected.
+On `met1`: 0.125 Ω/sq × 4,000 µm ÷ 0.14 µm = 3,571 Ω. On `met4`: 0.047 × 4,000 ÷ 0.3 = 627 Ω, about one sixth (3,571 ÷ 627 = 5.7). A long, timing-critical wire belongs on an upper layer; the vias to reach it add some resistance of their own, which is why very short nets stay low.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. What does the antenna ratio measure, and what are the two repairs?</summary>
+
+It is the metal area connected to a node divided by the gate area connected to it; during etching, charge collects on that metal, and a high ratio risks damaging the gate oxide. The repairs: add a diode cell that gives the charge a path out, or move the long run to a higher layer (layer hopping) so it joins the gate late in the process, after the driver's diffusion is connected.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. A run's metrics show timing__setup__ws = −0.12 (ns) and route__drc_errors = 0. Is the run acceptable?</summary>
+
+No. A negative worst setup slack means at least one path misses its clock by 0.12 ns, so the design fails its frequency target even though the layout is free of rule violations. Read the worst path in the timing report, then decide between a slower clock, a constraint fix, a floorplan or RTL change, or timing repair (the next chapter).
 </details>
 
 ## Go deeper
 
-**Run a design.** Follow the LibreLane newcomer tutorial (listed in the sources) on its small multiplier example. Open the result in KLayout and in the OpenROAD GUI. Switch layers on and off one at a time, find a `met1` rail and a `met4` strap, and use the heat-map menu to look at RUDY and placement density. Compare `design__instance__utilization` in `metrics.json` with the utilisation in your configuration.
+**Run a design.** Follow the LibreLane newcomer tutorial (in the sources). Open the result in KLayout and the OpenROAD GUI, switch layers on one at a time, find a `met1` rail and a `met4` strap, and look at the routing heat map.
 
-**Reproduce the floorplan arithmetic.** Read the site and layer definitions from the technology LEF in the OpenROAD-flow-scripts `sky130hd` platform directory. Recompute the rows and sites for your own design, and check them against the `ROW` lines of the DEF the flow writes.
+**Read primary documents.** The OpenROAD pages in the sources describe each stage; start with floorplan, placement and CTS. Look hard at Figure 2 of the first TPU paper.
 
-**Read primary documents.** The OpenROAD documentation pages in the sources describe each command and its options; read the floorplan, placement and CTS pages first. The LEF/DEF reference's antenna appendix explains the antenna calculation. The first-generation TPU paper's floor-plan figure is worth a long look.
+**Next chapter:** timing closure and sign-off.
 
-**Look at published floorplans.** Hot Chips and ISSCC presentations on AI accelerators often include annotated floorplans or die photographs. For each, list the biggest blocks, their share of the die where it is stated, and what the layout implies about the dataflow.
+<details class="more"><summary>More detail: reading an open-flow run</summary>
 
-**Where this goes next.** The next chapter covers static timing analysis in depth, the variation corners, the repair loop that closes timing, and the other signoff checks (IR drop, electromigration, DRC, LVS) that decide whether the layout can go to the foundry.
+The LibreLane tutorial runs a small multiplier through the open flow and leaves a run directory with one numbered folder per step. In the Classic flow the physical-design steps run in this order: static timing before place and route; `Floorplan`; power connections and row cutting; `TapEndcapInsertion`; `GeneratePDN` (the power grid); I/O placement; `GlobalPlacement`; repair steps; `DetailedPlacement`; `CTS`; timing repair after CTS; `GlobalRouting`; antenna check and repair; `DetailedRouting`; `FillInsertion`; parasitic extraction (`RCX`); `STAPostPNR`; `IRDropReport`; then stream-out to GDSII and the signoff checks.
+
+`final/metrics.json` collects the metrics. Read them in groups:
+
+| Group | Metric names | What to look for |
+|---|---|---|
+| Size | `design__die__area`, `design__core__area`, `design__instance__area`, `design__instance__count`, `design__instance__utilization` | Utilisation near your target, plus the buffers repair added |
+| Timing | `timing__setup__ws`, `timing__hold__ws`, `timing__setup_vio__count`, `timing__hold_vio__count`, `clock__skew__worst_setup`, `clock__skew__worst_hold` | Worst slacks zero or positive, violation counts zero |
+| Routing | `route__wirelength`, `route__drc_errors`, `route__antenna_violation__count`, `antenna__violating__nets` | DRC errors and antenna violations zero |
+| Power | `ir__drop__worst`, `ir__voltage__worst`, `power__total`, `power__leakage__total` | Worst supply droop; the power split |
+| Signoff | `magic__drc_error__count`, `design__lvs_error__count`, `design__xor_difference__count` | DRC and LVS clean, and the Magic and KLayout stream-outs agree |
+
+A run is acceptable when every violation count is zero and no worst slack is negative, not when the flow merely finishes. The metrics library marks each metric as higher- or lower-is-better and gives it an aggregator (the minimum for worst slack), so the summary reports the worst case.
+
+</details>

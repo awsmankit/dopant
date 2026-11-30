@@ -1,10 +1,17 @@
 ---
 title: "Your path: from AI engineer to AI chip designer"
-summary: A map of the roles in AI chip design, how an ML engineer's skills transfer to each, a portfolio of projects that proves real skill, and a checked list of books, courses, papers, conferences and open projects.
+summary: The roles on a chip team and what each hands on, the three that an AI engineer can enter first, the projects that prove each one, and the open tools, communities and papers to keep learning with.
 level: advanced
-minutes: 35
+minutes: 20
+format: lessons
 prerequisites: [big-picture, designing-an-ai-accelerator, tapeout-economics-open-silicon]
-reviewed: 2026-11-27
+needs:
+  - the roofline, arithmetic intensity and the ridge point | roofline-bottleneck-analysis
+  - a testbench that checks a design against a reference model | simulation-testbenches-waveforms
+  - the stack from PyTorch down to kernels | ai-compilers-and-software-stack
+  - the flow from RTL to GDSII, and tape-out | chip-design-flow-overview
+  - shared-wafer shuttles such as Tiny Tapeout | tapeout-economics-open-silicon
+reviewed: 2026-11-30
 sources:
   - Hennessy, Patterson and Kozyrakis, Computer Architecture, 7th edition (Elsevier, December 2025) | https://shop.elsevier.com/books/computer-architecture/hennessy/978-0-443-15406-5
   - Patterson and Hennessy, Computer Organization and Design RISC-V Edition, 2nd edition (Elsevier, 2020) | https://shop.elsevier.com/books/computer-organization-and-design-risc-v-edition/patterson/978-0-12-820331-6
@@ -27,282 +34,232 @@ sources:
   - ISSCC | https://www.isscc.org/
   - Hot Chips | https://hotchips.org/
   - DAC, Design Automation Conference | https://www.dac.com/
-  - FOSSi Foundation | https://fossi-foundation.org/
+  - FOSSi Foundation (checked 30 November 2026) | https://fossi-foundation.org/
+  - Post-silicon validation (Wikipedia, for the definition) | https://en.wikipedia.org/wiki/Post-silicon_validation
+  - Tiny Tapeout, FAQ (checked 30 November 2026) | https://tinytapeout.com/faq/
+  - Tiny Tapeout, shuttle runs (checked 30 November 2026) | https://tinytapeout.com/runs/
+  - cocotb documentation | https://docs.cocotb.org/en/stable/
+  - gem5 simulator | https://www.gem5.org/
+  - KLayout | https://www.klayout.de/
+  - MLIR | https://mlir.llvm.org/
+  - IREE | https://iree.dev/
+  - Apache TVM | https://tvm.apache.org/
+  - Triton language and compiler (repository; activity read from the GitHub API on 30 November 2026, as for every repository named in this chapter) | https://github.com/triton-lang/triton
+  - riscv-tests, the official RISC-V test suite | https://github.com/riscv-software-src/riscv-tests
 ---
 
 ## Why this matters
 
-You started this course as someone who knew what a model does and nothing about the silicon that runs it. By now you have the pieces: the workload, the architecture, the flow from RTL to GDSII, the economics. What remains is to turn that into a job, and that needs a different kind of knowledge. You need to know which of several quite different jobs you want, what evidence will convince a hiring team that you can do it, and where to keep learning.
-
-AI chip design is not one job. A team building an accelerator includes architects, RTL designers, verification engineers, physical designers, test engineers, analog designers, compiler and kernel engineers, firmware engineers, packaging engineers and performance analysts. An ML engineer's background is a strong start for some of these roles and a weak one for others. The honest move is to say which, and to say what has to be added.
-
-This chapter is advice, and where it is a judgement and not a verifiable fact, it says so. The facts in it are checked: every book, paper, course, conference and open-source project named here was looked up on its own page or repository on **27 November 2026**, and the chapter says what was found. It contains no salary or hiring figures, because I did not open a source for any, and the section on the job landscape explains how to get your own.
+You now know every layer, from a battery to tape-out. A real chip is built by a team of specialists, and your AI work already overlaps some of their jobs. This chapter helps you pick a first role, prove you can do it, and keep learning in public.
 
 ## What you will be able to do
 
-- Name the main roles in AI chip design and say what each person does day to day.
-- Say which of your existing skills transfer to each role, and what you must add.
-- Choose a learning path for a target role from the chapters of this course and the outside resources below.
-- Build a portfolio of projects in a sensible order, each with evidence a reviewer can check.
-- Read an architecture paper in a structured way and judge its claims.
-- Use the final checklist to judge which parts of the course you have not yet mastered.
+- Say what each role on a chip team does and hands on.
+- Pick a first role that suits an AI engineer, and say why.
+- Choose a project, tools and reading that prove it.
 
-## Core ideas
+## Eight jobs build one chip
 
-### A map of the roles
-
-The table is a synthesis of the roles in the earlier chapters, not a survey of job titles. Titles differ across companies, and a small team merges several of these roles into one person.
-
-| Role | What the work is | What an ML engineer already has | What to add | Course chapters to study |
-|---|---|---|---|---|
-| Architect and performance modeller | Decide what the chip does and how fast; model workloads on candidate designs before any RTL exists | Workload knowledge, profiling, numerics | Computer architecture, memory systems, analytical models | Chapters on the roofline model, memory systems for AI, and designing an AI accelerator |
-| RTL designer | Write the synthesizable hardware | Programming discipline | Hardware thinking, timing, Verilog or SystemVerilog | Chapters on Verilog and SystemVerilog, RTL design that synthesizes well |
-| Verification engineer | Prove the design is right before tape-out | Testing mindset, Python, reference models | Simulation, coverage, assertions, formal methods | Chapters on simulation and testbenches, and on verification |
-| Physical design engineer | Turn netlists into a layout that meets timing, power and area | Little | Timing, floorplanning, tool flows | Chapters on synthesis and standard cells, physical design, timing closure |
-| DFT and test engineer | Make the chip testable and yield visible | Little | Scan, ATPG, yield models, test flows | Chapter on design for test, yield and binning |
-| Analog and mixed-signal designer | PLLs, SerDes, references, ADCs, I/O | Little | Circuits, SPICE, layout | Chapters on analog basics and on analog and mixed-signal blocks |
-| Compiler and kernel engineer | Make models run well on the chip | The closest match: PyTorch, kernels, graph optimisation | The hardware's memory model and instruction interface | Chapters on the software stack, GPUs, and AI workloads on hardware |
-| Performance engineer | Measure and explain where time and energy go | Profiling and benchmarking | Counters, rooflines, microarchitecture | Chapters on measuring performance and the roofline model |
-| Packaging and thermal engineer | Package, cool and power the chip | Little | Materials, thermal and mechanical design | Chapters on advanced packaging and on power and heat |
-| Firmware and driver engineer | Bring up and drive the hardware | Systems programming | Registers, interrupts, DMA, bring-up | Chapters on virtual memory, interrupts and I/O, and on debugging and bring-up |
+Architects decide what the chip is. **RTL** (register-transfer level) designers write it, verification engineers try to break it, physical designers lay it out, and **DFT** (design for test) engineers make it testable. After tape-out, validation engineers test the first chips. Compiler and firmware engineers make it usable.
 
 ```figure
-id: role-skill-map
-kind: diagram
-what: A matrix with ten rows (architect and performance modeller, RTL designer, verification engineer, physical design engineer, DFT and test engineer, analog and mixed-signal designer, compiler and kernel engineer, performance engineer, packaging and thermal engineer, firmware and driver engineer) and three columns (what an ML engineer already has, what to add, distance from an ML background). The last column is a shaded bar from short to long, with compiler and kernel, performance and architecture shortest and physical design, DFT, analog and packaging longest. A note states that the bars are the author's judgement.
-teaches: Which roles are a short step from an ML background and which need the most new material, so the reader can choose a target.
+id: chip-team-map
+kind: interactive
+what: A map of eight role boxes. Hardware on the left, time running down - architecture and performance modelling; RTL design beside design verification; physical design beside DFT; a red dashed tape-out line; silicon validation. Software on the right for the whole project - ML compiler and kernels, firmware and drivers. Three boxes carry a star as first doors for AI engineers. Clicking a role draws blue arrows for what it takes in and orange arrows for what it hands on, and a panel lists its day-to-day work, inputs, outputs and the course chapters that prepare for it.
+teaches: A chip team is a chain of hand-offs, each role works from another's output, and three roles start from work an AI engineer already does.
 ```
 
-Two patterns stand out, and they are my own judgement from the structure of the work. First, ML engineers come closest to the architect, compiler, kernel and performance roles, because those roles take a workload as input and reason about what it needs. Second, the circuit-level roles (physical design, DFT, analog, packaging) require the most new material, and they have the fewest ways to practise outside a company, with the exception of the open-source flows described in the previous chapter.
+<details class="more"><summary>More detail: the other roles, and why titles vary</summary>
 
-### Skill ladders
+Real teams also have:
 
-The course levels (foundation, intermediate, advanced, expert) work as a ladder. Here is what each rung looks like for a general hardware skill set, and for each target role the next rung is the one where the role's chapters begin.
+- **Analog and mixed-signal designers:** clock generators (PLLs), high-speed links (SerDes), converters and I/O, drawn transistor by transistor and simulated in SPICE. Chapters: analog basics; analog and mixed-signal blocks.
+- **Packaging and thermal engineers:** the package, power delivery into it, and cooling. Chapters: advanced packaging and chiplets; power and heat.
+- **CAD and flow engineers:** build and maintain the team's EDA (electronic design automation) tool flows and scripts. Chapter: the chip design flow.
+- **Product and test engineers:** production test programs, yield analysis, binning. Chapter: design for test, yield and binning.
+- **Performance engineers:** measure shipped chips and explain where time and energy go. Chapters: measuring performance; the roofline model.
+
+The map is a synthesis of the earlier chapters, not a survey of job titles. Titles differ between companies, and a small team merges several of these roles into one person. Silicon validation (also called post-silicon validation) runs after the first chips come back and before release; it tests at full speed on real boards, with much less visibility into the chip than a simulation gives.
+
+</details>
+
+## Three doors open first
+
+Performance modelling, ML compilers and design verification start from what you already do: study a workload, turn a model into fast code, or test against a reference model. Physical design is a fine later move, but almost every step is new.
+
+```figure
+id: first-role-path
+kind: interactive
+what: Four doors across the top - performance modelling, ML compiler and kernels, design verification (first doors) and physical design (a later door, dashed). Below, a path runs from "You - AI engineer" down a line of stepping stones to the chosen role. Green stones with a tick are skills an AI engineer usually has; orange numbered stones are skills to add, each labelled with the course chapter or outside tool that teaches it. Read-outs count the steps already known and to add (3 of 9, 3 of 9, 3 of 8, 1 of 8). Clicking a stone explains it and links the chapter.
+teaches: The three first doors begin a third of the way along and the rest is chapters already read, while physical design starts almost from zero.
+```
+
+<details class="more"><summary>More detail: why these three, job adverts, and interviews</summary>
+
+**Why these three.** This is the course's judgement, from the structure of the work. Each takes a workload, a model or a test as its input, and most of its output is code you can write and run at home. The circuit-level roles (physical design, DFT, analog, packaging) need the most new material and have the fewest ways to practise outside a company, apart from the open flows in the previous chapter. Firmware is also close to software, but needs registers, interrupts and bring-up.
+
+**The job market.** This chapter quotes no salary or hiring figures, because none could be sourced. Any you see should come with a source and a date, for your role, country and kind of company. A method that works: collect twenty adverts for your target role from companies that make chips, list the required skills in a table, and count how often each appears. That ranks what to learn, as of the day you do it.
+
+**Interviews, by role** (general advice, not any company's process):
+
+- **Performance modelling:** size an accelerator for a workload with a roofline, and justify the memory bandwidth and on-chip memory with numbers.
+- **ML compiler:** write or tune a matrix-multiply kernel, and explain tiling, memory reuse and occupancy.
+- **Verification:** write a testbench and a checker for a block, and say how you would know you were done.
+- **RTL:** write a FIFO, a counter or a small state machine in Verilog, and say what hardware it makes.
+- **Physical design:** compute setup and hold slack from a path description, and say how to fix a violation.
+- **Any role:** walk through a portfolio project, including what went wrong. Know every line.
+
+</details>
+
+## Prove it with a project
+
+A reviewer cannot judge a certificate, but can read a repository. Pick one or two projects that prove your target role, put a prediction next to every measurement, and explain the gap.
+
+```figure
+id: portfolio-picker
+kind: interactive
+what: A grid of eight portfolio projects (roofline study of a real model, a fast kernel measured, a systolic array with bit-exact tests, an FPGA accelerator on a board, a RISC-V CPU passing riscv-tests, a design through an open ASIC flow, a Tiny Tapeout chip, a merged pull request) against five target roles (performance modelling, ML compiler, verification, RTL design, physical design). Full dots mark strong evidence and rings some. Clicking a role column re-sorts the projects for it; clicking a project shows what to build, what to show a reviewer and the chapters to start from.
+teaches: Different projects prove different roles, so choose by target, and every project needs evidence a stranger can check.
+```
+
+<details class="more"><summary>More detail: what a write-up contains, a worked path, and Tiny Tapeout</summary>
+
+**Every project's repository** should have a README with measured results, a script anyone can run, the prediction beside the measurement, and an account of what went wrong and how you found it. A design with no self-checking testbench is not a portfolio item. For the CPU, the official `riscv-tests` suite is active (last push 29 November 2026).
+
+**A worked path.** An ML engineer who has used PyTorch profiler traces picks performance modelling for an inference accelerator. First the roofline study, because it uses existing strengths; then the systolic array checked against a Python model; then the open ASIC flow, because real area and timing make the model credible. The evidence: a README per project with predicted against measured numbers and the largest gap explained.
+
+**Tiny Tapeout** puts many small designs, each in a **tile**, on one shared chip; a GitHub action runs the open flow. Its FAQ (read 30 November 2026) says you get one chip, on a breakout board with a demo board, and that manufacturing takes 6 to 9 months. The runs page listed shuttles open for submission on SKY130 and GF180MCU, with runs planned through 2027. Prices and dates are in the tape-out chapter; check the live page.
+
+**A skills ladder** that matches the course levels:
 
 | Level | You can | Evidence |
 |---|---|---|
-| Foundation | Read a schematic and a datasheet; reason about voltage, current and timing | You can find and explain the numbers on a datasheet |
+| Foundation | Read a schematic and a datasheet; reason about voltage, current and timing | You explain the numbers on a datasheet |
 | Intermediate | Write and simulate RTL, run it on an FPGA, explain pipelines and caches | A CPU running on a board |
-| Advanced | Model an accelerator on a roofline, write synthesizable RTL with a self-checking testbench, take a design through a flow to timing closure | A design with reports you can explain |
-| Expert | Make architecture trade-offs with numbers, defend them in review, and find faults in other people's designs | A write-up of a design, with measured results, that a stranger can follow |
+| Advanced | Model an accelerator on a roofline, write RTL with a self-checking testbench, take a design to timing closure | A design with reports you can explain |
+| Expert | Make trade-offs with numbers, defend them in review, find faults in others' designs | A write-up a stranger can follow |
 
-### Learning paths by target role
+</details>
 
-These paths use this course's chapters, in order. Each starts from an AI engineer with no hardware background.
+## Practise with open tools, in public
 
-- **Architect or performance modeller:** the digital logic part, the computer architecture part (especially pipelining, caches and performance analysis), then the whole of the AI hardware part. Add a quantitative treatment of memory and a modelling tool such as Timeloop.
-- **RTL or verification engineer:** the digital logic part to its end, the CPU build, then the chapters on RTL for synthesis and verification. Add cocotb and formal tools, and build a design you can verify exhaustively.
-- **Physical design or DFT engineer:** the digital logic and CPU parts, then the whole silicon part, then run the open flow from the previous chapter until you can read every report it produces.
-- **Compiler, kernel or performance engineer:** the computer architecture part, the GPU chapter, the AI hardware part up to the software stack, and then write kernels in a language such as Triton and measure them against a roofline.
-- **Analog or mixed-signal designer:** the electronics part in full, the boards part, the analog and mixed-signal chapter, and then a circuits course with SPICE practice. This is the longest path from software.
-
-### Portfolio projects, in order
-
-A portfolio is evidence that you did the work, so each item should have a repository, a README with measured results, and something a reviewer can run. This is the order I recommend, and each project builds on the one before. The order is a judgement.
-
-1. **A RISC-V CPU on an FPGA.** Build the CPU from the course, run a program on a board, and verify it with the official `riscv-tests` suite (the repository `riscv-software-src/riscv-tests` is active, with its last push on 24 November 2026). Evidence: the test results and a waveform of a failing case you fixed.
-2. **A small systolic-array accelerator.** Build a small matrix engine in RTL with a cocotb testbench that checks it bit-exactly against a Python reference. Compare its utilisation and throughput with the numbers you predicted from a roofline. Evidence: a table of predicted and measured results, and an explanation of the gap.
-3. **A design through an open ASIC flow.** Harden a design with LibreLane and read the timing, area, DRC and LVS reports. Evidence: a report showing what limited timing and what you changed.
-4. **A shuttle submission.** Submit a small design to a shared-wafer program such as Tiny Tapeout or wafer.space (the previous chapter gives dated prices and tools). Evidence: the chip on your desk and a bring-up write-up, including what did not work.
-5. **A quantisation or roofline study of a real model.** Pick an open model, measure its operations' arithmetic intensity on real hardware, place them on a roofline, and show the effect of changing precision or batch size. Evidence: the plot, the measurements and the conclusion. This is the project where your ML background is the advantage.
-6. **A contribution to an open hardware project.** Fix a bug, add a test or improve the documentation in a project from the list below. Evidence: a merged pull request.
+Every stage of a chip project has a free, active, open tool, and a community around it. A merged fix or test in one of them is evidence reviewers trust, because strangers already reviewed it.
 
 ```figure
-id: portfolio-ladder
-kind: diagram
-what: A six-step staircase from bottom to top. Step 1 RISC-V CPU on an FPGA (evidence: riscv-tests results). Step 2 small systolic array checked bit-exactly against a Python model (evidence: predicted versus measured table). Step 3 design through an open ASIC flow with LibreLane (evidence: timing, area, DRC and LVS reports). Step 4 shuttle submission (evidence: chip and bring-up write-up). Step 5 quantisation or roofline study of a real model (evidence: roofline plot and measurements). Step 6 merged contribution to an open hardware project (evidence: pull request). A side arrow marks step 5 as the one that uses an ML background most.
-teaches: The order in which portfolio projects build on each other and the checkable evidence each one produces.
+id: open-tools-map
+kind: interactive
+what: A top-to-bottom flow of seven stages (model the chip, compile models, write RTL, simulate and verify, synthesise, place route and check, make a chip), each with chips for open tools - Timeloop, SCALE-Sim, gem5; Triton, TVM, IREE, MLIR; Chisel, Chipyard, Gemmini; Icarus Verilog, Verilator, cocotb, SymbiYosys; Yosys; OpenROAD, LibreLane, KLayout; Tiny Tapeout. A green row lists communities - FOSSi Foundation, Tiny Tapeout Discord, project issue trackers. Clicking a chip shows what the tool is, which role uses it, its repository and its last push as checked on 30 November 2026.
+teaches: Every role can be practised at home on active open tools, and each has a community to learn from.
 ```
 
-The project list is the strongest recommendation of this chapter. A reviewer cannot judge a certificate, but can read a repository.
+<details class="more"><summary>More detail: how to contribute, and projects to read with care</summary>
 
-### Open projects worth contributing to
+**Starting** (advice, not a rule): read the contribution guide, reproduce a bug before fixing it, begin with a test or a documentation fix to learn the review process, and ask in the project's own channel before anything large.
 
-Each of these was found on GitHub on 27 November 2026 as a public repository with a recent push. I record what its own description says.
+**More active projects** (each had a push in the last week on 30 November 2026): CVA6, a configurable 6-stage RISC-V core; Ibex, a small 32-bit RISC-V core with a focus on verification; OpenTitan, an open silicon root of trust; PULP, a RISC-V platform; CIRCT, circuit compiler tools on MLIR; hls4ml and FINN, which put neural networks on FPGAs; nextpnr, FPGA place and route.
 
-| Project | What it is (from its description) | Last push |
-|---|---|---|
-| Chipyard (`ucb-bar/chipyard`) | "An Agile RISC-V SoC Design Framework with in-order cores, out-of-order cores, accelerators, and more" | 10 Nov 2026 |
-| Gemmini (`ucb-bar/gemmini`) | "Berkeley's Spatial Array Generator"; the paper (Genc et al., DAC 2021) describes an open-source full-stack DNN accelerator generator | 23 Nov 2026 |
-| Chisel (`chipsalliance/chisel`) | "A Modern Hardware Design Language" | 25 Nov 2026 |
-| CVA6 (`openhwfoundation/cva6`) | A configurable 6-stage RISC-V core that can boot Linux in application-class configurations | 27 Nov 2026 |
-| Ibex (`lowRISC/ibex`) | A small 32-bit RISC-V core with a focus on verification | 25 Nov 2026 |
-| OpenTitan (`lowRISC/opentitan`) | An open-source silicon root of trust | 27 Nov 2026 |
-| PULP (`pulp-platform/pulp`) | A microcontroller domain with an 8-core cluster | 26 Nov 2026 |
-| Timeloop (`NVlabs/timeloop`) | Modelling, mapping and code generation for tensor-algebra workloads on accelerator architectures | 26 Jul 2026 |
-| SCALE-Sim (`scalesim-project/SCALE-Sim`) | "Repository to host and maintain SCALE-Sim code", a simulator for systolic-array accelerators | 7 Nov 2026 |
-| hls4ml (`fastmachinelearning/hls4ml`) | "Machine learning on FPGAs using HLS" | 27 Nov 2026 |
-| FINN (`Xilinx/finn`) | A dataflow compiler for quantised neural-network inference on FPGAs | 27 Nov 2026 |
-| CIRCT (`llvm/circt`) | "Circuit IR Compilers and Tools" | 27 Nov 2026 |
-| cocotb (`cocotb/cocotb`) | "Python-based chip (RTL) verification" | 27 Nov 2026 |
-| Yosys, OpenROAD, LibreLane, Verilator, KLayout | The open flow from the previous chapter | all within the last weeks |
+**Read with care.** The NVIDIA Deep Learning Accelerator repositories (`nvdla/hw`, `nvdla/sw`) are widely cited, but their last pushes were in March 2022 and January 2021: read them as a reference design, not a maintained project. Accelergy, the energy estimator that pairs with Timeloop, last had a push in May 2025, and Timeloop in July 2026. Activity is not quality, only a sign of whether anyone will review your change.
 
-Two cautions. The NVIDIA Deep Learning Accelerator repositories (`nvdla/hw`, `nvdla/sw`) are widely cited, but their last pushes were in March 2022 and January 2021. Read them as a reference design and do not expect a maintained project. The Accelergy energy-estimation repository, which pairs with Timeloop, had its last push in May 2025, so check its state before you depend on it. Neither of these is a judgement on quality, only on activity.
+**The FOSSi Foundation** calls itself "the custodian of the Free and Open Source Silicon movement". It runs ORConf (2026 was in Ghent) and publishes El Correo Libre, a monthly newsletter.
 
-How to start contributing, which is my advice and not a rule: read the project's contribution guide, reproduce a bug before you try to fix it, begin with a test or a documentation fix to learn the review process, and ask in the project's own channel before you do anything large. The FOSSi Foundation describes itself as the custodian of the free and open source silicon movement, runs the ORConf conference (ORConf 2026, in Ghent, had taken place by the time I looked) and publishes a newsletter, and is a place to find the community.
+</details>
 
-### Resources
+## Read papers like a reviewer
 
-**Books.** All of these were confirmed on their publisher's pages.
-
-- *Computer Architecture: A Quantitative Approach*, John L. Hennessy, David A. Patterson and Christos Kozyrakis, 7th edition (Elsevier lists it as published 2 December 2025). The standard graduate text.
-- *Computer Organization and Design RISC-V Edition: The Hardware Software Interface*, David A. Patterson and John L. Hennessy, 2nd edition (December 2020). The entry-level companion, built on RISC-V.
-- *Digital Design and Computer Architecture, RISC-V Edition*, Sarah Harris and David Harris (2021), which covers logic design and builds a RISC-V processor, with SystemVerilog and VHDL.
-- *Programming Massively Parallel Processors*, Wen-mei Hwu, David Kirk and Izzat El Hajj. Elsevier lists the 4th edition from 2022 and points to a newer edition. Read the newest one you can get.
-- *Efficient Processing of Deep Neural Networks*, Vivienne Sze, Yu-Hsin Chen, Tien-Ju Yang and Joel Emer (Morgan & Claypool, Synthesis Lectures on Computer Architecture, 2020). Its abstract says it covers a taxonomy of hardware approaches to DNN accelerators and the key metrics for comparing them. This is the closest book to the AI-hardware part of this course, and a free excerpt is on the authors' site.
-
-**Courses.**
-
-- MIT 6.5930/1, *Hardware Architecture for Deep Learning*, taught by Vivienne Sze and Joel Emer, had a Spring 2026 website with its prerequisites listed (a signal-processing or machine-learning course, and a computation-structures course).
-- Stanford CS 217, *Hardware Accelerators for Machine Learning*, Winter 2026, taught by Thierry Tambe and Kunle Olukotun. Its page lists hands-on work in C++/SystemC, high-level synthesis and cloud FPGAs, and its schedule section was empty, with office hours directed to Canvas, so I cannot tell you what is public.
-- Zero to ASIC Course, run by Matt Venn: a digital course using the SkyWater PDK and LibreLane, and an analog course using Xschem, ngspice and Magic, ending in a chip made through Tiny Tapeout. The site says 650 people have taken the course and 200 have submitted designs. It offers paid ticket options, so it is not free.
-
-University course pages change each term, so check what is public when you look.
-
-**Papers.** Each was confirmed as listed.
-
-- Jouppi et al., *In-Datacenter Performance Analysis of a Tensor Processing Unit*, ISCA 2017 (arXiv 1704.04760).
-- Williams, Waterman and Patterson, *Roofline: an insightful visual performance model for multicore architectures*, Communications of the ACM 52(4), April 2009.
-- Parashar et al., *Timeloop: A Systematic Approach to DNN Accelerator Evaluation*, ISPASS 2019.
-- Genc et al., *Gemmini: Enabling Systematic Deep-Learning Architecture Evaluation via Full-Stack Integration*, DAC 2021.
-- Dao, Fu, Ermon, Rudra and Ré, *FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness* (arXiv, 2022), an example of an algorithm designed around the memory hierarchy.
-- Sze, Chen, Yang and Emer, *Efficient Processing of Deep Neural Networks: A Tutorial and Survey* (arXiv 1703.09039, 2017).
-
-**Conferences.** The facts below are what each conference's own site said on 27 November 2026.
-
-| Conference | What it is | Latest and next |
-|---|---|---|
-| ISCA | The long-running computer architecture symposium (its archive starts at ISCA 1 in December 1973) | ISCA 53, Raleigh, June 2026; ISCA 54 in Atlanta, 2027 (no dates on the page) |
-| MICRO | "The premier forum for presenting, discussing, and debating innovative microarchitecture ideas" | The site lists MICRO-59 for 31 October to 4 November 2026 in Athens |
-| HPCA | A forum for computer architecture research | HPCA 2026 in Sydney; HPCA 2027 in Salt Lake City (no dates on the page) |
-| ASPLOS | Multidisciplinary computer systems research | ASPLOS 2026 in Pittsburgh (March); ASPLOS 2027 in Heraklion, Crete, 11 to 15 April 2027 |
-| ISSCC | The foremost forum for advances in solid-state circuits and systems-on-a-chip, sponsored by IEEE and SSCS | ISSCC 2027, San Francisco, 14 to 18 February 2027 |
-| Hot Chips | A symposium on high-performance chips, with talks on CPUs, GPUs and AI accelerators | Hot Chips 2026 was 23 to 25 August (tutorials 23 August); its site offers slide and video access |
-| DAC | The Design Automation Conference, sponsored by ACM and IEEE | DAC 2027, San Jose, 11 to 14 July 2027 |
-
-For someone coming from AI engineering, a useful division, which is my judgement, is this. ISCA, MICRO, HPCA and ASPLOS are where accelerator architecture research appears. Hot Chips is where companies present chips that exist. ISSCC is where circuits and silicon results appear, and DAC is where tools and flows do.
-
-### How to read an architecture paper
-
-Keshav's three-pass method is a good base. It was written for papers in general, and it works for architecture papers. In the first pass, which takes about five to ten minutes, you read the title, abstract and introduction, the section headings and the conclusions, and glance at the references. You should then be able to answer five questions: the paper's category, its context, whether its assumptions look valid, its contributions and its clarity. In the second pass, which takes up to an hour, you read with care and look closely at the figures, and in the third you try to re-implement the paper mentally, making the same assumptions as the authors.
+Chip papers lead with bold numbers. Read them in three passes, as Keshav suggests, and ask six questions before you repeat a headline.
 
 ```figure
 id: three-pass-reading
-kind: diagram
-what: Three stacked boxes for Keshav's three passes. Pass 1, five to ten minutes: title, abstract, introduction, headings, conclusions, glance at references, then answer the five Cs (category, context, correctness, contributions, clarity). Pass 2, up to an hour: read with care, study the figures, skip proofs, mark unread references. Pass 3: re-implement the paper mentally with the authors' assumptions. A side column lists the architecture-specific questions (workload and precision, process node and baseline, peak or achieved, complete energy, simulated or built).
-teaches: A repeatable method for reading an architecture paper, with the chip-specific questions to ask in each pass.
+kind: interactive
+what: Three chevrons for Keshav's passes (pass 1 five to ten minutes, pass 2 up to an hour, pass 3 one to five hours) above a card with a made-up claim, "10× faster than a GPU", stamped with how many questions are still open. Six question tiles below - which workload and precision; which GPU and process node; peak or achieved; does the energy count memory; simulated or built; what is not said. Clicking a pass explains it; clicking a question ticks it and explains what it can expose, until the stamp reads checked.
+teaches: A paper's headline number is a claim whose meaning depends on its workload, baseline, measurement and costs, and a three-pass read finds them.
 ```
 
-The following additions are my own, for papers that propose or report a chip. They are the questions the first chapters of this course taught you to ask.
+<details class="more"><summary>More detail: Keshav's passes, papers to start with, and where they appear</summary>
 
-- **Which workload, at which precision?** A figure in operations per second means little without the data type and the model.
-- **Which process node, and what is the baseline?** A comparison across process nodes is not a comparison of designs. Check that the baseline is a fair one and not a straw man.
-- **Peak or achieved?** Look for measured utilisation and for where the time goes. The roofline gives you the check.
-- **Is the energy figure complete?** Does it include the memory and the data movement, or only the arithmetic?
-- **Is it simulated or built?** A simulated design has no silicon risk. A built one has measurements.
-- **What is not said?** Look for what the authors leave out: the workloads they did not run, the baselines they did not include, and the costs they did not count.
+**Keshav's method** (2007). Pass 1, about five to ten minutes: title, abstract and introduction, headings, conclusions, a glance at the references. Then answer the five Cs: category, context, correctness, contributions, clarity, and decide whether to read on. Pass 2, up to an hour: read with care, skip proofs, study the figures (are axes labelled, are there error bars?). Pass 3: re-implement the paper in your head with the authors' assumptions; about four or five hours for a beginner and about an hour for an experienced reader.
 
-### The job landscape, and what I can honestly say
+**Papers to start with:** Jouppi et al., the TPU (ISCA 2017); Williams, Waterman and Patterson, Roofline (CACM 2009); Parashar et al., Timeloop (ISPASS 2019); Genc et al., Gemmini (DAC 2021); Dao et al., FlashAttention (2022), an algorithm designed around the memory hierarchy; Sze et al., Efficient Processing of Deep Neural Networks (arXiv 1703.09039, 2017).
 
-I opened no source for salary or job-market figures, so I give none. Any such number you see should come with a source and a date, and it should be for a role, a country and a company type that match yours.
+**Where they appear** (each conference's own site, read 27 November 2026):
 
-What I can say without a source is a set of judgements:
+| Conference | What appears there | Next |
+|---|---|---|
+| ISCA, MICRO, HPCA | Computer architecture research, including accelerators | ISCA 54, Atlanta, 2027; HPCA 2027, Salt Lake City |
+| ASPLOS | Where architecture, languages and operating systems meet | Heraklion, Crete, 11 to 15 April 2027 |
+| Hot Chips | Companies presenting chips that exist | Slides and videos on its site |
+| ISSCC | Circuits and measured silicon | San Francisco, 14 to 18 February 2027 |
+| DAC | Design tools and flows | San Jose, 11 to 14 July 2027 |
 
-- Hardware teams hire for depth in a role, and the entry points differ by role. Roles close to software (compiler, kernel, performance, firmware, modelling) are easier to move into from an AI background than circuit-level roles.
-- Hardware development cycles are long, and mistakes are expensive after tape-out. A team therefore values evidence that you check your own work: a verified design, a reproduced bug, a measured result.
-- The industry uses commercial EDA tools for production work, and you will probably not have access to them as an individual. The open flows teach the same concepts, and the previous chapter says where they fall short.
-- Job titles, team structures and requirements vary widely across companies, so read job descriptions directly.
-
-A method that works: collect twenty postings for a role you want from companies that make chips, write the required skills in a table, and count how often each appears. That gives you a ranked list of what to learn, current as of the day you do it, and it costs an afternoon.
-
-### Interview preparation by role
-
-This is general advice, not a survey of any company's process. Expect, for each role, work like the following, and practise it out loud.
-
-- **Architect or modeller:** size an accelerator for a workload with a roofline and justify the choice of memory bandwidth and on-chip memory. Explain a trade-off with numbers.
-- **RTL designer:** write a FIFO, a counter or a small FSM in Verilog from a description, and say what hardware it makes.
-- **Verification engineer:** write a testbench and a checker for a block, and explain what you would test and how you would know you were done.
-- **Physical design or timing engineer:** compute setup and hold slack from a path description, and say what you would change to fix a violation.
-- **Compiler or kernel engineer:** write or tune a matrix-multiply kernel, and explain tiling, memory reuse and occupancy.
-- **Any role:** walk through a project in your portfolio, including what went wrong. Reviewers press on the parts you did not do yourself, so know every line.
-
-## Worked example: choosing a path
-
-Take an ML engineer who writes training and serving code, has used PyTorch profiler traces, and has finished this course.
-
-1. **Role options.** The closest match is performance and kernel work, then architecture and modelling. The circuit-level roles are a larger step.
-2. **Choose a target.** Say the engineer picks performance modelling for an inference accelerator.
-3. **Fill the gaps.** From the role table: the memory-system and roofline chapters, the design chapter on accelerators, Timeloop for modelling, and the Sze book for the dataflow vocabulary.
-4. **Portfolio.** Project 5 first (the roofline and quantisation study of a real model), because it uses existing strengths, then project 2 (a small systolic array checked against a Python model), then project 3 (the open flow), because the area and timing results from real silicon flows make the model credible.
-5. **Evidence to show.** A repository for each project, a README with a table of predicted against measured numbers, and an explanation of the largest gap.
-6. **Reading.** One paper a week, read in three passes, with notes on the questions above, concentrating on papers from ISCA, MICRO and Hot Chips.
-
-The engineer ends with artefacts that show modelling skill, hardware understanding and the habit of checking predictions against measurements. That is the combination the performance-modelling role asks for.
+</details>
 
 ## Common mistakes
 
-- **Collecting certificates and courses instead of projects.** A reviewer can read a repository. Finish projects.
-- **Skipping verification.** A design with no self-checking testbench is not a portfolio item.
-- **Reporting peak numbers.** Report measured utilisation and explain the gap with the prediction.
-- **Treating all roles as one.** The skills, tools and interviews differ. Choose a target and build toward it.
-- **Relying on old resources.** Check the date, the activity of a repository, and whether a program still runs. Several once-prominent open-hardware programs have stopped or changed.
-- **Waiting until you are ready.** The first project does not need to be good. The fourth will be better because you did the first three.
-- **Ignoring the community.** Open projects, conferences and workshops are where people learn who you are.
-- **Citing a number with no source.** This applies to salary data, market-size claims and benchmark results, and to the claims you make in an interview.
+- **Collecting certificates instead of finishing projects.** A reviewer reads repositories.
+- **Showing a design with no self-checking testbench.**
+- **Reporting peak numbers.** Put the measurement next to the prediction and explain the gap.
+- **Aiming at every role at once.** Pick one door and build toward it.
+- **Trusting old lists.** Check a tool's last activity and a program's dates before you plan around them.
+- **Repeating a number with no source,** whether a paper's headline, a benchmark or a claim about the job market.
 
 ## Check yourself
 
-<details><summary>1. Why are the compiler, kernel and performance roles easier to enter from ML than physical design is? Give two reasons and one counter-argument.</summary>
+<details><summary>1. What does a design verification engineer take in, and what do they hand on?</summary>
 
-The compiler, kernel and performance roles take a workload as input and reason about what it needs, which is what an ML engineer already does, and they use skills the engineer has (programming, profiling, numerics). Physical design needs timing, floorplanning and tool-flow knowledge that the ML background does not give, and it is harder to practise without access to commercial tools. A counter-argument: the open flows (LibreLane, OpenROAD, KLayout) allow practice of physical design on small designs, so it is possible, just longer. This is a judgement, not a measured fact.
+They take in the spec to check against, from the architects, and the RTL to test, from the RTL designers. They hand bug reports back to the RTL designers, and in the end a coverage report: the evidence that the design is ready for tape-out.
 </details>
 
-<details><summary>2. Your first-pass read of an architecture paper shows a claim of "10x the performance of a GPU". List four questions you check before believing it.</summary>
+<details><summary>2. Why is performance modelling a first door for an AI engineer while physical design is a later one?</summary>
 
-At what precision and on which workload? Which GPU, on which process node, and is the baseline fairly tuned? Is the figure peak or achieved, and what was the utilisation? Is it simulated or measured on silicon, and does the energy figure include memory and data movement? Keshav's second pass adds looking carefully at the figures, including whether the axes are labelled and the results have error bars.
+Performance modelling starts from the workload, profiling and Python an AI engineer already has (3 of its 9 steps), and the rest is chapters you have read, such as the roofline and accelerator sizing. Physical design shares only scripting (1 of 8 steps): timing, synthesis, place and route and signoff are all new, and the work lives in flow reports rather than code you already write. That is a judgement, not a law: the open flows let you practise physical design too.
 </details>
 
-<details><summary>3. You have six months and one evening a week. Which three portfolio projects from the list would you choose for a compiler-and-kernel target, and why those?</summary>
+<details><summary>3. You target ML compilers. Which project proves it most strongly, and what would you show a reviewer?</summary>
 
-Project 5 (the quantisation and roofline study) is the strongest, because it is close to the target role and uses existing skills. Project 2 (the systolic array checked against a Python model) gives hardware understanding of what the kernels run on. Project 1 (a RISC-V CPU on an FPGA) or project 3 (an open ASIC flow) comes third, depending on whether you want instruction-level or physical understanding. Projects 4 and 6 are valuable but are not essential for this role. The answer is a judgement, and any ordering that you can justify is acceptable.
+A fast kernel, measured: a matrix-multiply or attention kernel in Triton, tuned, with a benchmark script anyone can run and a table of speed against problem size with the roofline limit and the library version beside it. A roofline study of a real model is a good second project.
 </details>
 
-<details><summary>4. A friend says "the NVDLA repositories are the best open accelerator project to contribute to". What did you find when you checked, and what do you recommend?</summary>
+<details><summary>4. A paper says its accelerator is "10× faster than a GPU". Name four questions you ask before repeating it.</summary>
 
-The `nvdla/hw` repository's last push was in March 2022 and `nvdla/sw` in January 2021. They remain a widely cited reference design but are not actively maintained. For contribution, choose a project with recent activity, such as Gemmini (last push 23 November 2026) or Chipyard (10 November 2026), and read the project's contribution guide first. Activity is not quality, so NVDLA can still be useful reading.
+Which workload, at which precision? Which GPU, on which process node, and was it tuned fairly? Peak or achieved, and what was the utilisation? Was it simulated or built, and does the energy figure include memory and data movement? Also: what is not said, such as workloads not run or costs not counted.
 </details>
 
-<details><summary>5. Using Keshav's method, how much time do the first and second pass take, and what do you decide at the end of the first pass?</summary>
+<details><summary>Challenge (uses More detail): 5. A friend says the NVDLA repositories are the best open accelerator project to contribute to. What do you reply?</summary>
 
-The first pass takes about five to ten minutes and the second up to an hour. After the first pass you can answer the five Cs: category, context, correctness, contributions and clarity. With that you decide whether to read further: the paper may not interest you, may be outside what you know, or may make assumptions that look invalid.
+Their last pushes were in March 2022 (`nvdla/hw`) and January 2021 (`nvdla/sw`), so nobody is likely to review a change. They are still worth reading as a reference design. To contribute, pick an active project close to your role, such as Gemmini, cocotb or Triton, and read its contribution guide first.
 </details>
 
-<details><summary>6. You plan to publish a measured result from a Tiny Tapeout chip as a portfolio item. List what the write-up should contain so a stranger could check it.</summary>
+<details><summary>Challenge (uses More detail): 6. You publish a Tiny Tapeout chip as a portfolio item. What should the write-up contain so a stranger can check it?</summary>
 
-The design repository and the commit used for submission; the shuttle and process; the tool versions and the hardening reports (timing, area, DRC and LVS); the test setup, with the board and firmware; the measured results next to the simulated ones; and an account of anything that failed and the diagnosis. A reviewer should be able to reproduce the simulation and see the evidence for each claim.
+The repository and the commit you submitted; the shuttle and process; the flow's reports (timing, area, design-rule and layout-versus-schematic checks); the board and firmware used for bring-up; measured results beside the simulated ones; and an account of anything that failed and how you diagnosed it. Expect the chip 6 to 9 months after the shuttle closes, per the FAQ.
 </details>
 
 ## Go deeper
 
-**A final checklist.** You have learned the material of this course when you can do each of these without looking anything up:
+**This week:** pick a door and write down why; choose one project and write its acceptance test first; read one paper in three passes; open one tool's contribution guide.
 
-- Explain what happens to a PyTorch matrix multiply from the framework down to the transistor, naming each layer and what it decides.
-- Read a schematic, a datasheet, a timing diagram, a waveform, a floorplan and a roofline plot, and say what each shows.
-- Write synthesizable RTL for a counter, a FIFO and a small processing element, with a self-checking testbench.
-- Compute setup and hold slack, and say how a violation is fixed.
-- Size a small accelerator for a workload with a roofline, an energy model and a memory budget, with every number computed.
-- Describe the flow from RTL to GDSII, and name an open tool for each step.
-- Read a shuttle price list, compute the cost of a small design, and plan a tape-out.
-- Read an architecture paper and list what it does not say.
-- Explain what the analog blocks in a digital chip do and why they limit it.
+**Books:** Hennessy, Patterson and Kozyrakis, *Computer Architecture* (7th edition, 2025), and Sze, Chen, Yang and Emer, *Efficient Processing of Deep Neural Networks* (2020).
 
-If one of these is shaky, go back to the chapter, then build something that uses it.
+There is no next chapter. The rest is the work: build things, check them against measurements, and read what others have built.
 
-**What to do this week.**
+<details class="more"><summary>More detail: more books, courses, and a final checklist</summary>
 
-1. Pick a target role from the table and write down why.
-2. Choose the first portfolio project and write its acceptance test before you write any code.
-3. Subscribe to one conference's announcements and read one paper from its latest proceedings, in three passes.
-4. Open the repository of one project from the list and read its contribution guide.
+**Books.** *Computer Organization and Design RISC-V Edition* (Patterson and Hennessy, 2nd edition, 2020), the entry-level companion. *Digital Design and Computer Architecture, RISC-V Edition* (Harris and Harris, 2021), logic design up to a RISC-V processor. *Programming Massively Parallel Processors* (Hwu, Kirk and El Hajj); Elsevier lists a 4th edition from 2022 and points to a newer one. The Sze book's abstract says it covers a taxonomy of DNN accelerators and the metrics for comparing them; a free excerpt is on the authors' site.
 
-**Where this goes next.** There is no next chapter. The rest is the work: building things, checking them against measurements, and reading what others have built.
+**Courses** (pages change each term). MIT 6.5930/1, Hardware Architecture for Deep Learning (Sze and Emer; Spring 2026 site). Stanford CS 217, Hardware Accelerators for Machine Learning (Tambe and Olukotun; Winter 2026), with C++/SystemC, high-level synthesis and cloud FPGAs. The Zero to ASIC Course (Matt Venn), digital and analog, ending in a chip through Tiny Tapeout; it is paid.
+
+**Final checklist.** You have learned this course when, without looking anything up, you can:
+
+- follow a PyTorch matrix multiply from the framework down to the transistor, naming what each layer decides;
+- read a schematic, a datasheet, a timing diagram, a waveform, a floorplan and a roofline plot;
+- write synthesizable RTL for a counter, a FIFO and a small processing element, with a self-checking testbench;
+- compute setup and hold slack, and say how a violation is fixed;
+- size a small accelerator with a roofline, an energy model and a memory budget;
+- describe the flow from RTL to GDSII and name an open tool for each step;
+- read a shuttle price list and plan a first tape-out;
+- read an architecture paper and list what it does not say;
+- explain what the analog blocks in a digital chip do and why they limit it.
+
+If one is shaky, go back to its chapter, then build something that uses it.
+
+</details>

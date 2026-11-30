@@ -42,11 +42,12 @@ between chapters.
 - Resolved 2026-11-30: the TPU v1 paper's x axis counts a multiply-accumulate once (ridge 1,349 MACs per
   byte, 2,699 as operations); 92 TOPS / 34 GB/s = 2,706 shows the y axis counts two. The roofline chapter
   states this as a reading of the paper's numbers.
-- `transistor-scaling-devices`: SRAM bit-cell areas taken from paper titles in the IRDS references.
-- `dft-test-yield`, `advanced-packaging-chiplets`: illustrative defect densities, harvesting split,
-  UCIe shoreline direction (one way or both).
-- `tapeout-economics-open-silicon`: prices and program details are a 2026-11-27 snapshot; recheck
-  before release.
+- Resolved 2026-11-30: SRAM bit-cell areas in `transistor-scaling-devices` now come from the papers' IEEE records and IRDS Table MM-10; the 2025 N2/18A figure is cited to IEEE Spectrum.
+- `dft-test-yield`, `advanced-packaging-chiplets`: defect densities and the harvesting split are illustrative
+  and labelled so. Resolved 2026-11-30: UCIe GB/s-per-mm figures count both directions (Das Sharma et al.
+  2022; 2 × 256 GB/s ÷ 0.3888 mm = 1,317).
+- `tapeout-economics-open-silicon`: prices and programmes rechecked and dated 30 November 2026; they
+  change often, so recheck before relying on them.
 - `designing-an-ai-accelerator`: thermal resistance, usable bandwidth, utilisation and clock are assumed
   design-exercise numbers, labelled as such in the chapter (2026-11-30).
 

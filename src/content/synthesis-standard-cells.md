@@ -1,10 +1,18 @@
 ---
 title: Synthesis, standard cells and reading a netlist
-summary: What logic synthesis does, how standard cells and Liberty files describe the gates it uses (with a worked table interpolation on a real SKY130 cell), how SDC constraints steer it, and how to read a gate-level netlist and synthesis reports.
+summary: What logic synthesis does to your RTL, what a standard cell is, how a Liberty table gives a cell's delay, how SDC constraints set the clock target, and how a tighter target costs area and power, all with real SKY130 cells and real Yosys output.
 level: advanced
-minutes: 55
+minutes: 25
+format: lessons
 prerequisites: [chip-design-flow-overview, clocks-and-timing]
-reviewed: 2026-11-27
+needs:
+  - RTL in Verilog, with always blocks that become flip-flops | verilog-systemverilog-basics
+  - a flip-flop's setup time and clock-to-Q delay | latches-flip-flops
+  - slack, and the clock period as a deadline for each path | clocks-and-timing
+  - a gate gets slower as it drives more inputs (fan-out) | cmos-logic-gates
+  - leakage and switching power | power-thermals-efficiency
+  - the stages from RTL to layout, and what a PDK is | chip-design-flow-overview
+reviewed: 2026-11-30
 sources:
   - Liberty User Guides and Reference Manual Suite, Version 2013.03 (Synopsys; mirror hosted by UC Berkeley) | https://people.eecs.berkeley.edu/~alanmi/publications/other/liberty13_03.pdf
   - OpenSTA repository, liberty/TableModel.cc (table lookup and interpolation in an open timing analyser) | https://github.com/The-OpenROAD-Project/OpenSTA/blob/master/liberty/TableModel.cc
@@ -13,216 +21,71 @@ sources:
   - SkyWater SKY130 foundry-provided standard-cell libraries (hd, hdll, hs, ms, ls, lp, hvl) | https://skywater-pdk.readthedocs.io/en/main/contents/libraries/foundry-provided.html
   - SkyWater SKY130 high-voltage library repository (level-shifter cell names) | https://github.com/google/skywater-pdk-libs-sky130_fd_sc_hvl
   - LibreLane synthesis script (the Yosys steps its Classic flow runs) | https://github.com/librelane/librelane/blob/main/librelane/scripts/pyosys/synthesize.py
-  - Yosys repository (help text of the stat, check, abc and dfflibmap passes) | https://github.com/YosysHQ/yosys
+  - LibreLane ABC script generator (the AREA and DELAY synthesis strategies) | https://github.com/librelane/librelane/blob/main/librelane/scripts/pyosys/construct_abc_script.py
+  - Yosys repository (help text of the synth, stat, check, abc and dfflibmap passes) | https://github.com/YosysHQ/yosys
   - OpenRAM, an open-source SRAM compiler | https://github.com/VLSIDA/OpenRAM
   - LEF/DEF 5.8 Language Reference, LEF syntax | https://coriolis.lip6.fr/doc/lefdef/lefdefref/LEFSyntax.html
 ---
 
 ## Why this matters
 
-Synthesis is the first point where your RTL becomes a count of physical things. A 256 × 256 array of processing elements with a 26-bit accumulator in each has 65,536 × 26 = 1,703,936 accumulator flip-flops. In the open SKY130 high-density library one such flip-flop (`dfxtp_1`) has an area of 20.0192 µm², so the accumulators alone take 1,703,936 × 20.0192 µm² = 34.1 mm², before any multiplier, wire or memory. The same arithmetic in another process gives a different answer, and a change from 26 to 24 accumulator bits saves 65,536 × 2 flip-flops. Area, speed and power are properties of cells in a library, and synthesis is the program that chooses them.
-
-It is also where timing first becomes real. The delay numbers that decide whether your clock target is reachable come from tables in the library's Liberty file, and the constraints that tell the tools what the clock target is come from an SDC file. If you cannot read those two files and the netlist that results, you cannot tell whether a timing report is believable, and you cannot tell the synthesis tool what you want.
-
-This chapter assumes the flow stages from the earlier chapter and the idea of setup and hold from the chapter on clocks and timing. It uses the open SKY130 library for every number, because its files are public: the Liberty, LEF and netlist examples below are read from them.
+An AI chip's matrix unit is thousands of copies of one multiply-accumulate, so every choice made for one copy is multiplied. A 256 × 256 array with 26-bit accumulators needs 1,703,936 flip-flops: 34.1 mm² of them in one open library. **Synthesis** makes those choices. This chapter shows how, and how you steer it.
 
 ## What you will be able to do
 
-- Describe the steps of logic synthesis and say what each decides.
-- Explain what a standard cell is, why cells share a height, and what drive strength, threshold-voltage variants and special cells are for.
-- Read a Liberty file: the units, the cell and pin groups, timing arcs and delay tables, and interpolate a value from a table by hand.
-- Write a basic SDC file and say what each command tells the tools.
-- Read a gate-level netlist and a synthesis report and check them against the library.
+- Say what synthesis does to your RTL, and read the netlist it writes.
+- Explain what a standard cell is, and when a stronger one helps.
+- Read a delay from a cell's table, and write the constraints that set the clock.
 
-## Core ideas
+## Synthesis turns code into library cells
 
-### What logic synthesis does
-
-**Logic synthesis** turns RTL into a netlist of cells from a particular library, which together compute the same function, meet the timing constraints if they can be met, and use as little area and power as the tool can manage. It runs in stages, and it helps to know them because each one is a place where your RTL style matters.
-
-1. **Elaboration.** The tool reads the Verilog, builds the module hierarchy and turns each `always` block into registers, latches and multiplexers. This is where the coding rules of the RTL chapter pay off: a block that infers a latch produces a latch here. In Yosys this is the `proc` family of passes.
-2. **Generic optimisation.** Technology-independent clean-up: constant propagation, removal of unused logic, merging of identical logic, recognising state machines, sharing arithmetic units and reducing widths. The LibreLane script (the open flow's synthesis step) runs sequences of Yosys passes such as `opt`, `fsm`, `wreduce`, `alumacc` and `share` here.
-3. **Technology mapping of flip-flops.** Each abstract flip-flop or latch is replaced by a library cell with matching behaviour. Yosys's `dfflibmap` pass does this from the Liberty file, and its help text notes that it may add inverters where the library's flip-flops differ from what the design asked for.
-4. **Technology mapping of logic.** The remaining logic, represented as a network of simple gates, is covered with library cells chosen for area or delay. Yosys calls the ABC logic-synthesis tool for this step (`abc -liberty`), and passes it the clock period as a delay target in picoseconds (`-D`) and a small constraints file.
-5. **Sizing, buffering and clean-up.** Choosing between drive strengths of the same function, adding buffers on high-fanout nets, and tying constant inputs high or low with tie cells.
-
-Two things follow from this order. Synthesis does not know where cells will sit, so it cannot know wire delay; its timing is based on cell delays and rough load estimates, and the real answer comes after placement and routing. And synthesis steers by the constraints you give: with a loose clock period it will pick small cells, with a tight one it will upsize and restructure, at a cost in area. The LibreLane flow offers named strategies for this, such as `AREA` and `DELAY` variants, each of which is a different ABC script.
-
-### Standard cells
-
-A **standard cell** is a pre-designed, pre-characterised layout of a small function (an inverter, a NAND gate, a flip-flop) built to a fixed template so that cells can be placed side by side in rows. The template is what makes automatic place and route possible.
-
-The properties that matter, all of which you can read from the public SKY130 high-density (`sky130_fd_sc_hd`) files:
-
-- **Fixed height and a placement site.** All cells in a row have the same height, and their widths are whole multiples of a **site** (the smallest placement step). In the technology LEF file the site `unithd` is 0.46 µm wide and 2.72 µm tall. The inverter `inv_1` is 1.38 µm × 2.72 µm, which is 3 sites wide (1.38 / 0.46 = 3).
-- **Tracks.** Routing runs on a grid of tracks. The first metal layer, `met1`, has a pitch of 0.34 µm in the same file, so the 2.72 µm cell height equals 2.72 / 0.34 = 8 horizontal tracks. Cell height is quoted as "N tracks" for this reason.
-- **Shared power rails.** In the SKY130 cell LEF, the ground pin is a `met1` rail centred on the bottom edge of the cell (y from −0.24 to 0.24 µm) and the power pin a `met1` rail centred on the top edge (y from 2.48 to 2.96 µm). Rows are normally placed alternately flipped, so that two neighbouring rows share one rail.
-- **Pins.** Each cell's LEF abstract lists its pins as rectangles. In `inv_1`, input `A` is a 0.33 µm × 0.24 µm rectangle on `li1`, the local-interconnect layer below `met1`. **Pin access** means the router can reach those rectangles with a via; cells with tight, crowded pins are harder to route.
-- **Area.** The area in the Liberty file equals the LEF width times height: for `inv_1`, 1.38 × 2.72 = 3.7536 µm², the value in both files.
-
-#### Drive strengths
-
-Most functions come in several **drive strengths**, written as a suffix (`inv_1`, `inv_2`, `inv_4`). A larger cell has wider transistors, so it presents more input capacitance and drives its output harder. Reading three SKY130 inverters from the Liberty file at the same input slew gives:
-
-| Cell | Area (µm²) | Input capacitance (pF) | Approx. effective drive resistance (kΩ) |
-|---|---|---|---|
-| `inv_1` | 3.7536 | 0.002302 | 5.7 |
-| `inv_2` | 3.7536 | 0.004459 | 3.1 |
-| `inv_4` | 6.256 | 0.009004 | 1.9 |
-
-The last column is the slope of the rising-delay table against load, between two points at an input slew of 0.0531 ns, so it is an estimate from the table, not a number the library states. The point is the trend: doubling the drive roughly halves the resistance, costs about double the input capacitance (so the previous stage slows down), and area does not scale in proportion; `inv_1` and `inv_2` have the same footprint here. Choosing sizes is a trade-off that sizing tools make with the table values.
-
-#### Cell families and variants
-
-A real process comes with several libraries or variants of the same functions. The SkyWater documentation describes seven foundry libraries for SKY130, of which `hd` (high density) is the common choice. `hdll` has the same cell height as `hd` and is described as lower leakage by a factor of 5 to 10; `hs`, `ms` and `ls` are high-, medium- and low-speed (and so high-, medium- and low-leakage) variants at a 3.33 µm height; `lp` is low power; `hvl` is a 5 V library at 4.07 µm height. Commercial libraries commonly offer the same logic in variants with different **threshold voltages** (low, standard, high): the low-threshold version is faster and leaks more. Tools can use fast cells only on critical paths and leave the rest in low-leakage cells. SKY130 does not use that naming, but the trade-off (speed against leakage, set by transistor design) is the same.
-
-#### Sizes of real cells
-
-A flip-flop is large compared with a gate. From the SKY130 high-density LEF (the product of each macro's width and height):
-
-| Cell | Function | Area (µm²) | Relative to `nand2_1` |
-|---|---|---|---|
-| `nand2_1` | 2-input NAND | 3.7536 | 1.00 |
-| `a21oi_1` | AND-OR-invert: Y = !((A1 & A2) \| B1) | 5.0048 | 1.33 |
-| `xor2_1` | 2-input XOR | 8.7584 | 2.33 |
-| `mux2_1` | 2:1 multiplexer | 11.2608 | 3.00 |
-| `dlxtp_1` | D latch | 15.0144 | 4.00 |
-| `dfxtp_1` | D flip-flop | 20.0192 | 5.33 |
-| `dfrtp_1` | D flip-flop with asynchronous reset | 25.024 | 6.67 |
-
-Two facts for the RTL chapter's rules. A flip-flop costs as much as five or six simple gates, so adding pipeline stages is not free. And the flip-flop with an asynchronous reset (`dfrtp_1`) is 25.024 / 20.0192 = 1.25 times the area of the one without, so a reset on every datapath register has a visible area cost.
-
-#### Special cells
-
-Besides logic and flip-flops, libraries hold cells that exist for the flow rather than the function. All of these are present in the SKY130 high-density files.
-
-- **Clock-gate cell** (`dlclkp_1`): a latch plus an AND gate in one cell, with a `GATE` enable, a `CLK` input and a gated clock output `GCLK`. In the Liberty file it is marked `clock_gating_integrated_cell : "latch_posedge"`, and its enable pin has setup and hold constraints against the clock. Synthesis can insert one in place of an enable multiplexer on a bank of flip-flops.
-- **Isolation cell** (for example `lpflow_isobufsrc_1`, function `A & !SLEEP`): forces its output to a known value when a power domain is switched off, so the powered part does not see floating signals.
-- **Level shifter**: carries a signal between domains at different supply voltages. SKY130's high-voltage library has cells named `lsbufhv2lv` and `lsbuflv2hv`.
-- **Tap cell** (`tapvpwrvgnd_1`, class `WELLTAP` in the LEF): ties the wells to the supplies at regular intervals, which is the usual guard against latch-up. It is placed by the floorplanner, not by synthesis.
-- **Filler** (`fill_1`, class `SPACER`) and **decap** (`decap_3`) cells: fill gaps in rows so that rails and wells are continuous; the decaps also add capacitance between the supply rails. Added after placement.
-- **Antenna diode** (`diode_2`, class `ANTENNACELL`): protects a gate input during manufacturing from charge collected on a long wire. Added during routing repair.
-- **Tie cell** (`conb_1`): provides a constant 1 or 0 for inputs that must be tied.
-
-#### Memories are macros
-
-Synthesis cannot make an efficient large memory out of flip-flops and multiplexers. The LibreLane script runs Yosys's `memory_map`, which maps memories to ordinary cells; a buffer of kilobytes built that way is enormous, since a flip-flop alone (`dfxtp_1`) is 20.0192 µm² per bit. Real memories are instantiated as **hard macros**: pre-built blocks with their own LEF (size and pin positions), Liberty (timing) and layout, produced by a memory compiler or supplied in the PDK. The open-source OpenRAM project is an SRAM compiler that generates layout, netlists, timing and power models and routing models; the GF180MCU PDK repository includes an SRAM macro directory. In your RTL, the memory appears as an instance of a module whose behaviour in simulation is a model and in synthesis a black box.
-
-### Reading a Liberty file
-
-A **Liberty** file (`.lib`) is a text file in a nested group syntax that describes the cells of a library for synthesis and timing tools. The format is defined by the Liberty reference manual, which is the primary document. A file is organised like this.
+**Synthesis** reads your RTL (register-transfer level Verilog), turns it into generic gates, simplifies them, then **maps** them onto a **standard-cell library**: the foundry's catalogue of ready-made gates. The result is a **netlist**, a list of cells and the wires between them.
 
 ```figure
-id: liberty-structure
-kind: diagram
-what: A nested-box diagram of a Liberty file. Outer box "library (sky130_fd_sc_hd__tt_025C_1v80)" containing a header strip (time_unit 1ns, capacitive_load_unit 1 pF, leakage_power_unit 1 nW, voltage_unit 1 V), an operating_conditions box (1.8 V, 25 C), several lu_table_template boxes, and many cell boxes. One cell box (inv_1) is expanded: area, cell_leakage_power, pin A (capacitance, direction input), pin Y (function !A, internal_power, timing group containing related_pin A, timing_sense negative_unate, timing_type combinational, and the four tables cell_rise, cell_fall, rise_transition, fall_transition). A second expanded box shows dfxtp_1 with an ff group, pin CLK (clock true), pin D with setup_rising and hold_rising constraint tables, and pin Q with a timing arc related to CLK.
-teaches: The hierarchy library, cell, pin, timing, table, and where each number a timing tool needs lives.
+id: netlist-schematic
+kind: interactive
+what: One small design, q <= ~((a & b) | c) on each clock edge, shown at three stages picked by clicking three tabs drawn above it (1 Elaborate, 2 Optimise, 3 Map to cells). Stage 1 shows the word-level cells after elaboration ($and, $or, $not and a $dff register). Stage 2 shows the generic gates Yosys's synth produced, an AND gate ($_AND_), a NOR gate ($_NOR_) and a flip-flop ($_DFF_P_), with no area. Stage 3 shows the two SKY130 cells, sky130_fd_sc_hd__a21oi_1 and sky130_fd_sc_hd__dfxtp_1, wired by net _0_; clicking either cell opens its library entry (function, pin capacitances, width, area). Beside the drawing, the RTL and the real Yosys command and stat lines for the current stage (4 cells, then 3, then 2 with 25.024 µm²).
+teaches: Synthesis keeps the function and changes the parts: from code, to generic gates, to real cells with a size, and the netlist is just those cells and their wires.
 ```
 
-**The header.** The header sets the units for the whole file. In the SKY130 `tt_025C_1v80` library they are `time_unit : "1ns"`, `capacitive_load_unit(1.0, "pf")`, `voltage_unit : "1V"`, `leakage_power_unit : "1nW"`, and the operating conditions are 1.8 V and 25 °C (the name `tt_025C_1v80` encodes typical process, 25 °C, 1.80 V). Always read the units first: delay tables are in nanoseconds, loads in picofarads, leakage in nanowatts. Other libraries use other units, and a wrong unit is a factor-of-1,000 error.
+<details class="more"><summary>More detail: the steps, the real Yosys run, and how to read a netlist</summary>
 
-**Table templates.** A `lu_table_template` names what the two axes of a table mean. The one called `del_1_7_7` says `variable_1 : "input_net_transition"` and `variable_2 : "total_output_net_capacitance"`, with 7 points on each axis. So a delay table is a function of two things: how slowly the input signal is changing (**slew**, also called transition time) and how much capacitance the output drives (**load**). The actual axis values are repeated in each table as `index_1` and `index_2`.
-
-**A cell.** Each `cell` group has an `area` and a `cell_leakage_power`, and often several `leakage_power` entries with `when` conditions giving leakage per input state. For `inv_1` the library gives 0.0104575 nW for input `A` high and 0.0001958 nW for input low, with an average `cell_leakage_power` of 0.0053266820 nW. For a flip-flop, the data stored matters less, and `dfxtp_1`'s average is 0.0084386 nW.
-
-**A pin.** Input pins have `capacitance` (for `inv_1`'s `A`, 0.002302 pF) which loads whatever drives them; the load on a net is the sum of the input capacitances of the pins on it plus the wire. Output pins have a Boolean `function` (for `inv_1`, `Y`: `(!A)`), a `max_capacitance` and `max_transition` that the tools must not exceed, and `timing` groups.
-
-**A timing arc.** A `timing` group describes one input-to-output path through the cell (or a constraint between two pins). It names the `related_pin` (the input), a `timing_sense` and a `timing_type`.
-
-- `timing_sense` says how the output moves when the input moves: `positive_unate` (output moves the same way, as in an AND gate), `negative_unate` (opposite, as in an inverter or NAND) or `non_unate` (depends on other inputs, as in XOR). The manual defines them that way. A timing tool uses this to know that a rising input produces a falling output for `inv_1`, so a rising-input transition pairs with `cell_fall`.
-- `timing_type : combinational` is an ordinary gate path. Sequential cells use other types: `setup_rising` and `hold_rising` give the constraints that the data input must meet around the rising clock edge.
-
-**The delay tables.** Each arc has four two-dimensional tables: `cell_rise` and `cell_fall` give the delay from the input crossing its threshold to the output crossing its threshold for a rising or falling output; `rise_transition` and `fall_transition` give the output slew. This is the **non-linear delay model (NLDM)**, which the manual describes as computed by table lookup and interpolation. Here is the `cell_rise` table for `inv_1`, input `A` to output `Y`, corner values only (units ns, rows by input slew, columns by output load):
-
-| Input slew (ns) ↓ / load (pF) → | 0.0005 | 0.00356533 | 0.00952062 | 0.181284 |
-|---|---|---|---|---|
-| 0.01 | 0.0203433 | 0.0388749 | 0.0728467 | 1.0383745 |
-| 0.0531329 | 0.0373555 | 0.0566328 | 0.0903158 | 1.0619717 |
-| 0.122474 | 0.0547083 | 0.0847049 | 0.1211221 | 1.0860455 |
-| 1.5 | 0.1833476 | 0.2904738 | 0.4311227 | 1.6968695 |
-
-(The real table has 7 rows and 7 columns; these are four of each.) Two patterns appear in every table. Delay grows with load, steeply: the cell's output resistance charges the load capacitance. And delay grows with input slew, because a slowly rising input takes longer to switch the gate. The ratio of delay change to load change is the effective drive resistance used in the drive-strength table above.
-
-**Sequential cells.** A flip-flop has an `ff` group naming its clock (`clocked_on : "CLK"`) and next state (`next_state : "D"`). Its `Q` output has a timing arc from `CLK` (the clock-to-output delay, in tables with the same form as above). Its `D` input has `setup_rising` and `hold_rising` timing groups whose tables are indexed by the clock slew and the data slew. In `dfxtp_1`, the `rise_constraint` of the setup group, read at the first row and column (both slews 0.01 ns), is 0.0508281 ns for rising data; the hold group's `rise_constraint` at the same point is negative, −0.0285176 ns. A negative hold time means the data may change slightly before the clock edge and still be captured correctly. These values are used in the chapter on timing closure.
-
-**Power.** Leakage is the `leakage_power` numbers above. Switching power comes from `internal_power` tables (energy per output transition as a function of slew and load) plus the dynamic power of charging the capacitances, which tools compute from pin and wire capacitances and the switching activity.
-
-### Worked example: interpolating a delay by hand
-
-An inverter `inv_1` has an input slew of 0.08 ns and drives three `inv_1` input pins plus 0.002 pF of wire (an assumed value). What is the delay of its rising output, and what slew does the next stage see?
-
-**Load.** 3 × 0.002302 pF (the pin capacitance of `A`) = 0.006906 pF, plus 0.002 pF of wire, is 0.008906 pF.
-
-**Find the cell.** The input slew 0.08 ns lies between the axis values 0.0531329 and 0.122474 (rows 3 and 4 of the 7). The load 0.008906 pF lies between 0.00356533 and 0.00952062 (columns 3 and 4). The four surrounding table values for `cell_rise` are:
-
-| | load 0.00356533 | load 0.00952062 |
-|---|---|---|
-| slew 0.0531329 | 0.0566328 | 0.0903158 |
-| slew 0.122474 | 0.0847049 | 0.1211221 |
-
-**Weights.** Position along the slew axis: (0.08 − 0.0531329) / (0.122474 − 0.0531329) = 0.38746. Position along the load axis: (0.008906 − 0.00356533) / (0.00952062 − 0.00356533) = 0.89679.
-
-**Interpolate along the load axis in each row.**
-- Row 0.0531329: 0.0566328 + 0.89679 × (0.0903158 − 0.0566328) = 0.0566328 + 0.89679 × 0.033683 = 0.086840 ns.
-- Row 0.122474: 0.0847049 + 0.89679 × (0.1211221 − 0.0847049) = 0.0847049 + 0.89679 × 0.036417 = 0.117364 ns.
-
-**Interpolate along the slew axis.** 0.086840 + 0.38746 × (0.117364 − 0.086840) = 0.086840 + 0.38746 × 0.030524 = **0.098667 ns**, about 98.7 ps. (Interpolating in the other order gives the same value, because the method is bilinear. A script gives 0.098666 ns.)
-
-The same weights on the `rise_transition` table (corner values 0.0404175, 0.087847, 0.054273, 0.0916769) give an output slew of 0.084837 ns.
-
-**The next stage.** Now let a second `inv_1` follow, driving the same load. Its input is the first stage's rising output, so its output falls, and the arc used is `cell_fall`, at an input slew of 0.084837 ns. This slew also lies between rows 0.0531329 and 0.122474; the slew weight is (0.084837 − 0.0531329) / 0.0693411 = 0.45722, and the load weight is as before. With the corner values 0.0410519, 0.0615784, 0.0579953 and 0.087258, the interpolation gives 0.070789 ns. The two stages together take 0.098667 + 0.070789 = **0.169456 ns**, about 169 ps.
-
-Three points to take from it. First, the output slew of one stage is the input slew of the next, so errors and slow edges propagate along a path; this is why timing tools carry slew along with delay. Second, a rising and a falling transition of the same gate have different delays, so a tool tracks both. Third, the method is the standard one: the Liberty manual says nonlinear delays are computed by table lookup and interpolation, and OpenSTA's `TableModel.cc` performs linear interpolation with weights computed as above, and extrapolates when a point falls outside the table (as the manual says a tool may). Other tools may differ in detail, so a hand calculation will match a tool report closely, not always to the last digit.
-
-```figure
-id: nldm-interpolation
-kind: plot
-what: A 3D surface plot or heat map of the inv_1 cell_rise table (x axis: input slew 0.01 to 1.5 ns on a log scale, y axis: load 0.0005 to 0.181 pF on a log scale, z axis: delay in ns), with a zoomed inset showing the four surrounding table points around slew 0.08 ns and load 0.008906 pF as dots, the interpolation weights 0.38746 and 0.89679 as labelled fractions along each axis, and the interpolated value 0.098667 ns as a marker.
-teaches: A delay table is a surface sampled on a grid, and the tool reads between the grid points by weighting the four nearest values.
-```
-
-### Constraints: SDC
-
-Synthesis and timing tools need to be told the timing intent that is not in the RTL: which clock, how fast, when inputs arrive, and what the outside world needs. This goes in a **Synopsys Design Constraints (SDC)** file, a script in Tcl with a set of timing commands. The open timing analyser OpenSTA reads SDC, as do the commercial tools, and its command reference is the source for the descriptions below.
-
-```tcl
-create_clock -name clk -period 5.0 [get_ports clk]
-set_clock_uncertainty 0.25 [get_clocks clk]
-set_input_delay  1.0 -clock clk [get_ports {in_valid in_data[*]}]
-set_output_delay 1.5 -clock clk [get_ports {out_valid out_data[*]}]
-set_false_path -from [get_ports rst_n]
-```
-
-- **`create_clock`** defines a clock: a name, a period (here 5.0 time units, which a tool reads in the library's time unit, so 5.0 ns in the SKY130 file) and the port it enters on. If no waveform is given the clock rises at 0 and falls at half the period. A clock with no pin attached is a virtual clock, usable as a reference for input and output delays.
-- **`set_clock_uncertainty`** takes margin off the available period for jitter and, before a clock tree exists, for skew you expect later. It is a number the designer chooses.
-- **`set_input_delay`** states that an input arrives this long after the clock edge, which leaves the remaining period for the logic inside. OpenSTA's reference notes that paths from inputs with no input delay are not reported, so an unconstrained input silently goes unchecked.
-- **`set_output_delay`** states how much of the period the outside world needs after the signal leaves, so the inside logic has the rest.
-- **`set_false_path`** tells the tools to ignore timing along a path, for example from a static reset or configuration input. It removes checking; use it only for paths that really cannot matter and write down why.
-- **`set_multicycle_path`** tells the tools a path is allowed more than one cycle between launch and capture (the default is one). A multicycle setup exception normally has to be paired with a hold exception; the chapter on timing closure works through why.
-
-With a 5.0 ns clock, an input delay of 1.0 ns, and uncertainty of 0.25 ns, a path from an input to the first flip-flop has 5.0 − 1.0 − 0.25 = 3.75 ns, less the flip-flop's setup time, for its logic. That is the budget the synthesis tool maps against. A wrong constraint (a clock period too long, a missing input delay) gives a netlist that looks fast and fails on the real clock.
-
-### The synthesis flow in an open tool
-
-The open flow's synthesis step is a script that drives Yosys. The following are the passes it runs, read from LibreLane's script, and the reports it leaves.
-
-1. Read the Verilog, build the hierarchy with the named top module, and run the process-to-gates passes.
-2. Flatten the hierarchy (according to the hierarchy-mode setting), run the generic optimisations, map memories to cells, and technology-map the arithmetic and the remaining generic gates.
-3. Run `dfflibmap -liberty <lib>` to map flip-flops to library flip-flops.
-4. Write a small SDC for ABC containing a driving-cell and an output-load setting, and run `abc` with a generated script, the Liberty file, and the clock period in picoseconds as a delay target.
-5. Tie undriven constants with tie cells (`hilomap`), optionally insert buffers, and write the netlist with `write_verilog`.
-
-It also writes reports into a `reports` directory in the step's folder: a `check` report before synthesis (`pre_synth_chk.rpt`), `stat` area and cell-count reports at several points (`pre_techmap.rpt`, `post_dff.rpt`, and the final `stat.rpt` with a JSON version), and a final `chk.rpt`.
-
-Yosys's help text describes what these passes report. `check` identifies combinational loops, two or more conflicting drivers on one wire, used wires with no driver, and cells of an unknown internal type. `stat` prints the number of objects in the design and, given a Liberty file, extracts cell areas from it, which gives the total area.
-
-## How to read a gate-level netlist
-
-A synthesised netlist is Verilog in which every instance is a library cell. Here is a small one in the style of Yosys's `write_verilog` output (written by hand for this chapter to show the structure, with real SKY130 cell and pin names, not copied from a tool run):
+The design in the drawing, as RTL:
 
 ```verilog
-module aoi_reg (clk, a, b, c, q);
-  input clk, a, b, c;
+module aoi_reg (
+  input  wire clk,
+  input  wire a, b, c,
+  output reg  q
+);
+  always @(posedge clk)
+    q <= ~((a & b) | c);
+endmodule
+```
+
+Synthesis runs in stages, and each is a place where your RTL style matters.
+
+1. **Elaboration.** The tool reads the Verilog, builds the module hierarchy and turns each `always` block into registers, latches and multiplexers (in Yosys, the `proc` passes). A block that infers a latch produces a latch here.
+2. **Generic optimisation.** Constant propagation, removal of unused logic, merging of identical logic, state-machine recoding, sharing of arithmetic and width reduction (`opt`, `fsm`, `wreduce`, `alumacc`, `share` in the LibreLane script).
+3. **Mapping flip-flops.** Each generic flip-flop or latch becomes a library cell with the same behaviour (`dfflibmap -liberty`). Its help text notes it may add inverters where the library's flip-flops differ from what the design asked for.
+4. **Mapping logic.** The rest is covered with library cells chosen for area or delay. Yosys hands this to the ABC tool (`abc -liberty`), with the clock period as a delay target in picoseconds (`-D`).
+5. **Sizing, buffering and clean-up.** Choosing drive strengths, buffering nets with many loads, and tying constant inputs to tie cells (`hilomap`).
+
+Yosys 0.71 on this RTL: `synth -top aoi_reg` gives three generic cells, `$_AND_`, `$_NOR_` and `$_DFF_P_`. Adding `dfflibmap -liberty` and `abc -liberty` with the SKY130 high-density file, then `stat -liberty`, prints:
+
+```text
+        2   25.024 cells
+        1    5.005   sky130_fd_sc_hd__a21oi_1
+        1   20.019   sky130_fd_sc_hd__dfxtp_1
+   Chip area for module '\aoi_reg': 25.024000
+     of which used for sequential elements: 20.019200 (80.00%)
+```
+
+and `write_verilog -noattr` writes this netlist (port and wire declarations shortened):
+
+```verilog
+module aoi_reg(clk, a, b, c, q);
+  input clk; input a; input b; input c;
   output q;
   wire _0_;
   sky130_fd_sc_hd__a21oi_1 _1_ (.A1(a), .A2(b), .B1(c), .Y(_0_));
@@ -230,84 +93,283 @@ module aoi_reg (clk, a, b, c, q);
 endmodule
 ```
 
-Read it in four steps.
+**Reading it.** Ports and nets first: four inputs, one output, one internal wire. Names like `_0_` are generated and carry no meaning. Each instance is a cell: `a21oi` is AND-OR-invert, `_1` is drive strength 1, `hd` is the high-density library. Its Liberty entry gives `Y` as `(!A1&!B1) | (!A2&!B1)`, which equals !((A1 & A2) | B1). Follow net `_0_` from `Y` to the flip-flop's `D`, and you have the RTL back. The area is 5.0048 + 20.0192 = 25.024 µm².
 
-1. **Ports and nets first.** Four inputs, one output, one internal wire `_0_`. Names like `_0_` and `_1_` are generated; they carry no meaning, and if you need meaningful names, trace back to the RTL by the nets that connect to ports.
-2. **Each instance is a cell.** `sky130_fd_sc_hd__a21oi_1` is the function `a21oi` (AND-OR-invert), drive strength 1, in the high-density library. Its pins are named by the library: `A1`, `A2`, `B1`, `Y`. Look the cell up in the Liberty file to see what `Y` computes: `(!A1&!B1) | (!A2&!B1)`, which equals !((A1 & A2) | B1).
-3. **Follow the connections.** Net `_0_` is driven by `Y` of the first cell and read by `D` of the flip-flop. So the circuit computes q ← !((a & b) | c) on each clock edge. The RTL was `q <= ~((a & b) | c)`.
-4. **Check cost against the library.** Area is 5.0048 + 20.0192 = 25.024 µm². The load on net `_0_` is the flip-flop's `D` pin capacitance, 0.001678 pF, plus wire after placement.
+At scale you query a netlist rather than read it: count cells by type, look for cells you did not expect (latches, very large drive strengths), check that no generic `$` cells remain, and follow one critical path.
 
-At scale you do not read a netlist line by line; you query it. Count cells by type (the `stat` report does this), check for cells you did not expect (latches, tri-state buffers, very large drive strengths), check that no unmapped generic cells remain, and follow one critical path from register to register.
+Two consequences of the order. Synthesis does not know where cells will sit, so it cannot know wire delay: its timing uses cell delays and rough loads, and the real answer comes after placement and routing. And it steers by the constraints you give (the last two lessons).
+
+</details>
+
+## A standard cell is a tile of fixed height
+
+A **standard cell** is one gate's finished layout, drawn to a template. Every cell is the same height, and its width is a whole number of **sites**, the smallest placement step. Cells sit side by side in rows, and their power rails join up along each row's edges.
 
 ```figure
-id: netlist-schematic
-kind: schematic
-what: A schematic of the aoi_reg netlist. Inputs a, b feed an AND-OR-invert symbol labelled sky130_fd_sc_hd__a21oi_1 (instance _1_) at pins A1 and A2; input c feeds B1. Output Y drives net _0_ to the D pin of a flip-flop symbol sky130_fd_sc_hd__dfxtp_1 (instance _2_), with clk to CLK and Q to the output port q. Beside it, a table with the cell areas 5.0048 and 20.0192 µm² and the total 25.024 µm².
-teaches: How a netlist's instances and nets map onto a schematic, and how to look up each cell's function and area in the library.
+id: cell-row-layout
+kind: interactive
+what: Two SKY130 high-density cell rows, 40 sites wide, drawn to scale with a 0.46 µm site grid. The lower row has ground (VGND) at the bottom and power (VPWR) at the top; the upper row is flipped so both rows share the VPWR rail in the middle. Each placed cell is a block labelled with its name and width in sites, coloured as logic, flip-flop or physical-only (tap, filler). A palette of cells (inv_1, inv_4, nand2_1, a21oi_1, xor2_1, mux2_1, dfxtp_1, dfrtp_1, tap, filler) is drawn below; clicking one adds it to the selected row, clicking a placed cell removes it. A panel gives the last cell's width, height and area, and the row's use of its sites.
+teaches: All cells share one height and a site grid, so any cell fits next to any other and the rails connect by themselves; area is width × 2.72 µm, and a flip-flop is far wider than a gate.
 ```
 
-## How to read a synthesis report
+<details class="more"><summary>More detail: the SKY130 grid, real cell sizes, library families and special cells</summary>
 
-Reports from `stat` with a Liberty file have the same shape: a count of cells by type, then the area. Read them for these things, in order.
+**The grid.** In the SKY130 technology LEF (the layout file that describes layers and sites), the site `unithd` is 0.46 µm wide and 2.72 µm tall. The first metal layer, `met1`, has a routing pitch of 0.34 µm, so the cell height is 2.72 / 0.34 = 8 pitches; SkyWater's documentation describes it as 9 met1 tracks. `inv_1` is 1.38 × 2.72 µm: 3 sites.
 
-1. **Did it map?** The cell list should contain only library cells. Generic cells with names beginning with a dollar sign mean something was not mapped.
-2. **Cell mix.** The flip-flop count should match your RTL (compare the number of register bits you wrote). Extra flip-flops hint at duplicated logic; fewer hint at something optimised away (check it was meant to be). Latches that you did not intend are a red flag from the RTL chapter. Large numbers of buffers or very large drive strengths mean the timing target is tight.
-3. **Area.** Compare the total with your estimate from cell areas. A multiplier-based design is dominated by the multiplier cells and the accumulator flip-flops; if the report says something else, find out why.
-4. **Warnings in the check report.** Combinational loops, multiple drivers and undriven wires are design errors, not tool noise.
-5. **Timing is not here.** The synthesis report area and cell count say nothing about whether the clock target is met on real wires. That needs placement, and a static timing report, covered in the chapters that follow.
+**Rails and pins.** In the cell LEF, ground (`VGND`) is a `met1` rail centred on the bottom edge (y from −0.24 to 0.24 µm) and power (`VPWR`) one centred on the top edge (y from 2.48 to 2.96 µm). Rows are placed alternately flipped so neighbours share a rail. Signal pins are small rectangles: `inv_1`'s input `A` is 0.33 × 0.24 µm on `li1`, the local-interconnect layer below `met1`. **Pin access** is whether the router can reach them; crowded pins are harder to route.
+
+**Sizes** (LEF width × height, equal to the Liberty `area`):
+
+| Cell | Function | Sites | Area (µm²) | Relative to `nand2_1` |
+|---|---|---|---|---|
+| `nand2_1` | 2-input NAND | 3 | 3.7536 | 1.00 |
+| `a21oi_1` | Y = !((A1 & A2) \| B1) | 4 | 5.0048 | 1.33 |
+| `xor2_1` | 2-input XOR | 7 | 8.7584 | 2.33 |
+| `mux2_1` | 2:1 multiplexer | 9 | 11.2608 | 3.00 |
+| `dlxtp_1` | D latch | 12 | 15.0144 | 4.00 |
+| `dfxtp_1` | D flip-flop | 16 | 20.0192 | 5.33 |
+| `dfrtp_1` | D flip-flop with asynchronous reset | 20 | 25.024 | 6.67 |
+
+A flip-flop costs as much as five or six simple gates, so pipeline stages are not free, and a reset flip-flop is 25.024 / 20.0192 = 1.25 times the plain one, so resetting every datapath register has a visible cost.
+
+**Families.** SkyWater provides seven libraries for SKY130. `hd` (high density) and `hdll` (high density, low leakage, which the documentation puts at 5 to 10 times lower leakage) use the 2.72 µm site; `hs`, `ms`, `ls` and `lp` (high, medium and low speed, and low power) use a 0.48 × 3.33 µm site; `hvl` is a 5 V library on a 0.48 × 4.07 µm site. The speed difference comes from the transistors: the documentation lists low-threshold (`lvt`) transistors in `hs`, and high-threshold (`hvt`) p-type ones in `ls`, `lp` and `hdll`. Commercial libraries offer the same trade-off as **threshold-voltage flavours** of each cell: low threshold switches faster and leaks more, so tools use it only on the slowest paths.
+
+**Special cells**, all in the SKY130 high-density files, exist for the flow rather than the function:
+
+- **Clock gate** (`dlclkp_1`): a latch plus an AND gate that stops a clock when `GATE` is low; marked `clock_gating_integrated_cell : "latch_posedge"` in the Liberty file.
+- **Isolation cell** (`lpflow_isobufsrc_1`, function `A & !SLEEP`): holds a known value when a power domain is switched off.
+- **Level shifter**: carries a signal between supply voltages (`lsbufhv2lv`, `lsbuflv2hv` in the high-voltage library).
+- **Tap cell** (`tapvpwrvgnd_1`, class `WELLTAP`): ties the wells to the supplies at intervals, the usual guard against latch-up. Placed by the floorplanner.
+- **Filler** (`fill_1`, class `SPACER`) and **decap** (`decap_3`): fill gaps so rails and wells continue; decaps add capacitance between the rails.
+- **Antenna diode** (`diode_2`, class `ANTENNACELL`): protects a gate from charge collected on a long wire during manufacture.
+- **Tie cell** (`conb_1`): a constant 1 or 0.
+
+**Memories are macros.** Synthesis turns an RTL array into flip-flops and multiplexers (Yosys's `memory_map`), at 20.0192 µm² per bit for `dfxtp_1` alone. Real memories are **hard macros**: pre-built blocks with their own LEF, Liberty and layout, made by a memory compiler such as OpenRAM or supplied with the PDK. Your RTL instantiates them as a module that is a model in simulation and a black box in synthesis.
+
+</details>
+
+## Bigger cells drive harder, and weigh more
+
+Most gates come in several **drive strengths**: `inv_1`, `inv_2`, `inv_4`. A stronger cell charges a big load faster, but its bigger input is a heavier load on the gate before it. So the fastest choice depends on how much the cell drives.
+
+```figure
+id: drive-strength-netlist
+kind: interactive
+what: A three-part netlist. A fixed inv_1 (U1) drives one inverter U2, which drives a column of N inv_1 inputs. Clicking U2, or its x1, x2 and x4 chips, swaps it between sky130_fd_sc_hd__inv_1, inv_2 and inv_4, and the symbol grows. Dragging an orange handle along a track beside the receivers sets N from 1 to 32. Below, three stacked bars compare the delay of U1 and U2 for all three sizes at the current N, computed from the real SKY130 Liberty tables, with the fastest marked; read-outs give U2's input capacitance and area.
+teaches: Upsizing a cell speeds up its own stage but slows the stage before it, so a small cell wins on a light load and a large one on a heavy load.
+```
+
+<details class="more"><summary>More detail: what the library says about the three inverters</summary>
+
+Read from the SKY130 high-density Liberty file:
+
+| Cell | Area (µm²) | Input capacitance (pF) | Approx. effective drive resistance (kΩ) |
+|---|---|---|---|
+| `inv_1` | 3.7536 | 0.002302 | 5.7 |
+| `inv_2` | 3.7536 | 0.004459 | 3.1 |
+| `inv_4` | 6.256 | 0.009004 | 1.9 |
+
+The last column is the slope of each cell's rising-delay table against load between two neighbouring points at an input slew of 0.0531329 ns: an estimate, not a number the library states. Doubling the drive roughly halves the resistance and doubles the input capacitance, and area does not scale in proportion: `inv_1` and `inv_2` share one 3-site footprint.
+
+In the drawing, at a fan-out of 1 the plain `inv_1` is fastest (71.0 ps for both stages, against 75.8 ps for `inv_2` and 98.0 ps for `inv_4`). At 16 loads `inv_4` wins (163.1 ps against 185.2 and 267.2). Sizing tools make exactly this trade with the table values, cell by cell.
+
+</details>
+
+## A cell's delay is a table, not a number
+
+Each library comes with a **Liberty** file (`.lib`) that gives every cell's delay as a table over two things: the input **slew** (how long the input edge takes) and the output **load** (the capacitance it drives). Between the table's points, tools interpolate.
+
+```figure
+id: nldm-interpolation
+kind: plot
+what: A heat map of the SKY130 inv_1 cell_rise table (input slew 0.01 to 1.5 ns across, load 0.0005 to 0.181 pF up, both on log scales, darker for longer delay). An orange dot can be dragged anywhere on it; the four nearest table values light up, and a panel beside it shows the two interpolation steps (along load in each row, then along slew) and the resulting delay. A button returns to the worked example at slew 0.08 ns and load 0.008906 pF, which gives 0.098667 ns.
+teaches: A delay table is a surface sampled on a grid, and the tool reads between the grid points by weighting the four nearest values.
+```
+
+<details class="more"><summary>More detail: inside a Liberty file, and the interpolation by hand</summary>
+
+A Liberty file is nested groups of text: `library`, then `cell`, then `pin`, then `timing`, then the tables. The Liberty reference manual defines the format.
+
+```text
+library ("sky130_fd_sc_hd__tt_025C_1v80") {
+  time_unit : "1ns";  capacitive_load_unit(1.0, "pf");  leakage_power_unit : "1nW";
+  lu_table_template ("del_1_7_7") {
+    variable_1 : "input_net_transition";  variable_2 : "total_output_net_capacitance"; }
+  cell ("sky130_fd_sc_hd__inv_1") {
+    area : 3.7536;
+    pin ("A") { direction : "input"; capacitance : 0.002302; }
+    pin ("Y") { direction : "output"; function : "(!A)";
+      timing () { related_pin : "A"; timing_sense : "negative_unate";
+        cell_rise ("del_1_7_7") { index_1 (...); index_2 (...); values (...); }
+        cell_fall ... rise_transition ... fall_transition ... } } } }
+```
+
+(An excerpt: the structure is kept, most lines are left out and numbers are shortened.)
+
+**Units first.** This file uses ns, pF and nW. The name `tt_025C_1v80` encodes typical process, 25 °C, 1.80 V. Other libraries use other units, and a wrong unit is a factor of 1,000.
+
+**Timing arcs.** Each `timing` group is one input-to-output path. `timing_sense` says how the output moves: `positive_unate` (the same way, as in AND), `negative_unate` (the opposite way, as in an inverter or NAND) or `non_unate` (it depends, as in XOR). So a rising input on `inv_1` pairs with `cell_fall`. `cell_rise` and `cell_fall` give delay; `rise_transition` and `fall_transition` give the output slew. This is the **non-linear delay model (NLDM)**.
+
+**Flip-flops** have an `ff` group and `setup_rising` and `hold_rising` tables on `D`, indexed by clock slew and data slew. For `dfxtp_1` at both slews 0.01 ns, setup (rising data) is 0.0508281 ns and hold is −0.0285176 ns: the data may change slightly before the edge and still be captured.
+
+**Power.** `cell_leakage_power` is the average leakage (0.0053266820 nW for `inv_1`; 0.0104575 nW with `A` high and 0.0001958 nW with it low). `internal_power` tables give the energy inside the cell per output transition. Tools add the power of charging pin and wire capacitance, using how often each net switches.
+
+Four corners of `inv_1`'s 7 × 7 `cell_rise` table (ns; rows by input slew, columns by load):
+
+| Slew (ns) ↓ / load (pF) → | 0.0005 | 0.00356533 | 0.00952062 | 0.181284 |
+|---|---|---|---|---|
+| 0.01 | 0.0203433 | 0.0388749 | 0.0728467 | 1.0383745 |
+| 0.0531329 | 0.0373555 | 0.0566328 | 0.0903158 | 1.0619717 |
+| 0.122474 | 0.0547083 | 0.0847049 | 0.1211221 | 1.0860455 |
+| 1.5 | 0.1833476 | 0.2904738 | 0.4311227 | 1.6968695 |
+
+**Worked example.** An `inv_1` with input slew 0.08 ns drives three `inv_1` inputs plus 0.002 pF of wire (an assumed value): load = 3 × 0.002302 + 0.002 = 0.008906 pF. The slew lies between 0.0531329 and 0.122474, the load between 0.00356533 and 0.00952062. Weights: (0.08 − 0.0531329) / 0.0693411 = 0.38746 and (0.008906 − 0.00356533) / 0.00595529 = 0.89679. Along load: 0.0566328 + 0.89679 × 0.033683 = 0.086840 ns, and 0.0847049 + 0.89679 × 0.0364172 = 0.117364 ns. Along slew: 0.086840 + 0.38746 × 0.030524 = **0.098667 ns**. The same weights on `rise_transition` (corners 0.0404175, 0.087847, 0.054273, 0.0916769) give an output slew of 0.084837 ns.
+
+That slew is the next stage's input slew. A second `inv_1` with the same load falls, so it uses `cell_fall` (corners 0.0410519, 0.0615784, 0.0579953, 0.087258) at slew weight 0.45722: 0.070789 ns. Both stages: 0.169456 ns. Timing tools carry slew along a path for this reason. OpenSTA's `TableModel.cc` interpolates the same way and extrapolates outside the table, so a hand calculation matches a tool closely, though not always to the last digit.
+
+</details>
+
+## Constraints tell synthesis the clock
+
+Your RTL does not say how fast the clock is. A constraints file in **SDC** (Synopsys Design Constraints) format does: the clock period, when inputs arrive after the clock edge (**input delay**) and how early the outside needs outputs (**output delay**). The rest of the period is your logic's budget.
+
+```figure
+id: sdc-budget
+kind: interactive
+what: A clock waveform across the top with edges at 0 and at the period (5.0 ns at the start). Two bars below it share the time axis. The input path bar: input delay (outside the chip), then the logic budget, then a 0.25 ns uncertainty margin and the flip-flop's 0.05 ns setup time. The output path bar: the flip-flop's 0.307 ns clock-to-Q delay, the logic budget, the uncertainty margin, then the output delay (outside the chip). The learner drags the second clock edge, the end of the input delay and the start of the output delay. A box beside it shows the SDC lines, whose numbers change as they drag, and each budget turns red when it goes below zero.
+teaches: SDC turns a clock target and the outside world's timing into a budget for the logic inside, and every number you give takes time out of that budget.
+```
+
+<details class="more"><summary>More detail: the SDC commands, one by one</summary>
+
+```tcl
+create_clock -name clk -period 5.0 [get_ports clk]
+set_clock_uncertainty 0.25 [get_clocks clk]
+set_input_delay  1.0 -clock clk [get_ports {a b clear}]
+set_output_delay 1.5 -clock clk [get_ports {acc[*]}]
+set_false_path -from [get_ports rst_n]
+```
+
+- **`create_clock`** names a clock, its period (in the library's time unit, so ns here) and the port it enters on. With no waveform it rises at 0 and falls at half the period. A clock with no port is a **virtual clock**, used only as a reference for input and output delays.
+- **`set_clock_uncertainty`** takes margin off every period for jitter and, before a clock tree exists, for the skew you expect. You choose it.
+- **`set_input_delay`** says an input arrives this long after the clock edge. OpenSTA's reference notes that paths from inputs with no input delay are not reported, so an unconstrained input goes unchecked.
+- **`set_output_delay`** says how much of the period the outside needs after the signal leaves.
+- **`set_false_path`** tells the tools to ignore a path, for example a static reset. It removes checking; write down why.
+- **`set_multicycle_path`** allows a path more than one cycle (the default is one). A setup exception normally needs a matching hold exception.
+
+With a 5.0 ns clock, 1.0 ns input delay, 0.25 ns uncertainty and the `dfxtp_1` setup of about 0.05 ns, an input path has 5.0 − 1.0 − 0.25 − 0.05 = 3.70 ns for its logic. An output path loses the clock-to-Q delay instead: 0.307 ns for `dfxtp_1` (rising, at a clock slew of 0.0531329 ns and a 0.0034346 pF load), leaving 5.0 − 0.307 − 1.5 − 0.25 = 2.943 ns. A wrong constraint gives a netlist that looks fast and fails on the real clock.
+
+</details>
+
+## A faster target costs area and power
+
+Synthesis looks for the smallest netlist that meets the target. Tighten the target and it restructures the logic and swaps in stronger cells, so area and leakage grow. Past some point no netlist is fast enough, and only a change to the RTL helps.
+
+```figure
+id: synthesis-area-delay
+kind: interactive
+what: A scatter plot of twelve real Yosys and ABC runs of one 4-bit multiply-accumulate (mac4): ABC's estimated logic delay (1.8 to 3.3 ns) across, total cell area (750 to 1,400 µm²) up. A vertical line marks the logic budget and is dragged left and right; runs to its right are greyed as too slow, and the smallest run to its left is ringed. A bar splits the chosen netlist's area into the twelve flip-flops (240.2 µm²) and the logic, and read-outs give its cell count, upsized cells and leakage. Below 1.91 ns no run fits, and a note says so.
+teaches: Cutting delay costs area and leakage at a growing rate, flip-flop area stays fixed, and below some delay no amount of synthesis effort helps.
+```
+
+<details class="more"><summary>More detail: how the runs were made, and how to read a synthesis report</summary>
+
+The RTL:
+
+```verilog
+module mac4 (
+  input  wire        clk,
+  input  wire        clear,
+  input  wire [3:0]  a, b,
+  output reg  [11:0] acc
+);
+  always @(posedge clk)
+    if (clear) acc <= 12'd0;
+    else       acc <= acc + a * b;
+endmodule
+```
+
+Each run was Yosys 0.71 with `synth -top mac4`, `dfflibmap -liberty`, then `abc -liberty` with the SKY130 high-density file and a constraints file for ABC (inputs driven by `inv_2`, 10 fF on each output, both assumed). One run used an area script (`strash; dch -f; amap; topo; stime -p`); the others used `map -D T; buffer -p; upsize -D T; dnsize -D T` for targets T from 3,000 to 1,600 ps. Low-power and clock cells were excluded with `-dont_use`, as real flows exclude cells meant for special jobs. The delay is ABC's own estimate from the Liberty tables, with no wires; leakage is the sum of `cell_leakage_power` over the cells.
+
+| Run | Delay (ps) | Area (µm²) | Cells | Leakage (nW) |
+|---|---|---|---|---|
+| area script | 3,176.51 | 807.024 | 132 | 0.354 |
+| target 2,400 ps | 2,393.34 | 975.936 | 148 | 0.452 |
+| target 1,800 ps | 1,960.11 | 1,103.5584 | 181 | 0.521 |
+| target 1,700 ps | 1,914.59 | 1,236.1856 | 190 | 0.535 |
+| target 1,600 ps | 1,959.22 | 1,356.3008 | 206 | 0.577 |
+
+Cutting the delay by 40 % (3.18 to 1.91 ns) cost 53 % more area. Asking for 1.6 ns gave a bigger netlist that was no faster. The tool is a heuristic: some tighter targets gave slightly slower or larger results than looser ones. Leakage is only part of the power; switching power also grows with the extra cells and their larger input capacitance.
+
+The area-script `stat -liberty` report (cell lines trimmed):
+
+```text
+      132  807.024 cells
+       12   60.058   sky130_fd_sc_hd__a21oi_1
+       12   240.23   sky130_fd_sc_hd__dfxtp_1
+       37  138.883   sky130_fd_sc_hd__nand2_1
+       27   135.13   sky130_fd_sc_hd__o21ai_1
+   Chip area for module '\mac4': 807.024000
+     of which used for sequential elements: 240.230400 (29.77%)
+```
+
+**Reading a report**, in order. Did it map: only library cells, no generic `$` cells? Is the flip-flop count right: 12 here, one per accumulator bit; extra ones hint at duplicated logic, fewer at logic optimised away, and an unexpected latch is a red flag. Many buffers or large drive strengths mean the target is tight. Does the area match your estimate from cell areas? Are the `check` report's combinational loops, multiple drivers and undriven wires all absent? Timing is not in this report at all.
+
+**Strategies.** LibreLane, an open RTL-to-layout flow, offers named strategies (`AREA 0` to `AREA 3`, `DELAY 0` to `DELAY 4`), each a different ABC script, and passes the clock period to ABC with `-D`. Commercial tools have similar compile options.
+
+</details>
 
 ## Common mistakes
 
-- **Reading a delay table with the wrong units.** Delay in ns, load in pF, leakage in nW in SKY130; check the header of any other library.
-- **Confusing the two axes.** In a delay table the first index is the input slew and the second is the output load. In a setup or hold table the axes are the clock slew and the data slew. The template names say which.
-- **Assuming a cell's delay is one number.** It depends on input slew, load, the edge direction and which input switched. A "typical delay" of a gate in a datasheet is one point of a table.
-- **Treating synthesis timing as final.** It uses no real wires. A design that just meets timing at synthesis will usually fail after routing.
-- **Under-constraining.** An input without an input delay is not checked at all, and a clock defined with the wrong period gives results for a design you did not mean.
-- **Over-using false paths and multicycle paths.** Each one removes checking. If the path can matter, the exception hides a real failure.
-- **Describing a memory as an array in RTL and expecting an SRAM.** Synthesis builds flip-flops and multiplexers from it unless you instantiate a macro.
-- **Ignoring the cost of flip-flops.** One flip-flop is about five simple gates. Adding pipeline stages and wide resets is a real area cost.
-- **Reading generated net names as meaning.** `_0_` is not a signal name from your design.
+- **Treating synthesis timing as final.** It has no wires yet; a design that only just meets timing here usually fails after routing.
+- **Giving a gate one delay.** Its delay depends on input slew, load and which edge switched.
+- **Upsizing everything.** A stronger cell loads the gate before it, and adds area and leakage.
+- **Leaving an input without an input delay.** The tools then do not check that path at all.
+- **Mixing units.** SKY130 tables use ns and pF; another library may use ps and fF.
 
 ## Check yourself
 
-<details><summary>1. An `inv_1` has input slew 0.0531329 ns and drives 0.00952062 pF. What is its rising delay, and what do you need to do if the slew were 0.07 ns?</summary>
+<details><summary>1. What three things does synthesis produce from `q <= ~((a & b) | c)` on SKY130, and how big is the result?</summary>
 
-Both values are on the table's axes (row 3, column 4), so the delay is read directly: 0.0903158 ns. For a slew of 0.07 ns, which lies between rows 3 and 4, interpolate along the slew axis: weight (0.07 − 0.0531329) / (0.122474 − 0.0531329) = 0.24325, and the delay is 0.0903158 + 0.24325 × (0.1211221 − 0.0903158) = 0.0903158 + 0.24325 × 0.0308063 = 0.09781 ns.
+First generic gates (an AND, a NOR and a flip-flop), then two library cells: `a21oi_1`, an AND-OR-invert that does the whole expression in one cell, and the flip-flop `dfxtp_1`. The netlist lists those two cells and the wire between them. The area is 5.0048 + 20.0192 = 25.024 µm², 80 % of it the flip-flop.
 </details>
 
-<details><summary>2. Why do `inv_1` and `inv_2` have the same area, and what does the larger one cost you?</summary>
+<details><summary>2. An `inv_1` drives 16 gate inputs and its stage is slow. Would you swap in `inv_4`? What does it cost, and when would it not help?</summary>
 
-In the SKY130 high-density library both occupy 1.38 µm × 2.72 µm, three sites, so they have the same area of 3.7536 µm². The `inv_2` has wider transistors inside the same footprint, so it drives about 1.8 times as hard (effective drive resistance 3.1 kΩ against 5.7 kΩ) but its input capacitance is 0.004459 pF against 0.002302 pF, nearly double. Whatever drives it sees a bigger load and slows down. Area is not the cost; the load on the previous stage is.
+Yes: at 16 loads the `inv_4` version takes about 163 ps for both stages against about 267 ps with `inv_1`. It costs area (6.256 against 3.7536 µm²) and nearly four times the input capacitance, which slows the gate that drives it. With one load it does not help: `inv_1` is fastest there.
 </details>
 
-<details><summary>3. A design has 40,000 register bits. Using the SKY130 areas, how much area do they take with plain flip-flops, and how much more if every one is an asynchronous-reset flip-flop?</summary>
+<details><summary>3. A clock is 5.0 ns, an input arrives 1.0 ns after the edge, the uncertainty is 0.25 ns and the flip-flop's setup is 0.05 ns. How long may the logic between the input and the flip-flop take? What if you forget the input delay?</summary>
 
-Plain `dfxtp_1`: 40,000 × 20.0192 µm² = 800,768 µm², about 0.80 mm². Asynchronous-reset `dfrtp_1`: 40,000 × 25.024 µm² = 1,000,960 µm², about 1.00 mm². The difference is 200,192 µm², about 0.20 mm² or 25 %, in flip-flop area alone. This is why only control state is reset in large datapaths.
+5.0 − 1.0 − 0.25 − 0.05 = 3.70 ns. Without `set_input_delay`, the tools do not check that path at all, so it may be far too slow and nothing reports it.
 </details>
 
-<details><summary>4. A path starts at an input with `set_input_delay 1.0` on a 5.0 ns clock with `set_clock_uncertainty 0.25` and ends at a flip-flop with a setup time of 0.05 ns. How much time is left for the logic between them?</summary>
+<details><summary>4. Why does a tighter clock target make the netlist bigger, and what do you do when no netlist is fast enough?</summary>
 
-5.0 − 1.0 − 0.25 − 0.05 = 3.70 ns. The input delay uses 1.0 ns of the period before the signal reaches the design, the uncertainty reserves 0.25 ns, and the flip-flop needs the data 0.05 ns before the edge. Wire and cell delays on the path must fit in the remaining 3.70 ns.
+To cut delay, synthesis restructures the logic into faster but larger forms and swaps in stronger cells, which adds area and leakage. When even the biggest netlist is too slow, change the RTL: split the logic over more clock cycles (pipelining) or simplify it.
 </details>
 
-<details><summary>5. You read a netlist and find a cell named `sky130_fd_sc_hd__dlxtp_1` that your RTL did not describe. What is it and what do you do?</summary>
+<details><summary>Challenge (uses More detail): 5. An `inv_1` has input slew 0.07 ns and drives 0.00952062 pF. What is its rising delay?</summary>
 
-It is a D latch. The RTL has probably inferred a latch from an incomplete assignment in a combinational block. Find the signal it drives, trace back to the `always` block, and give the output a default value on every path (the previous chapter's rule). Check the synthesis `check` output and the lint warnings for the same signal.
+The load is on the table's axis, so only slew needs interpolating, between rows 0.0531329 and 0.122474: weight (0.07 − 0.0531329) / 0.0693411 = 0.24325. Delay = 0.0903158 + 0.24325 × (0.1211221 − 0.0903158) = 0.09781 ns.
 </details>
 
-<details><summary>6. Why can a synthesis tool not tell you whether you will meet your clock target?</summary>
+<details><summary>Challenge (uses More detail): 6. A design has 40,000 register bits. How much area do they take as `dfxtp_1`, and how much more if every one is the reset flip-flop `dfrtp_1`?</summary>
 
-It maps to cells using cell delays from the Liberty tables and rough load estimates, but it does not know where cells will be placed or how long the wires will be. Wire resistance and capacitance, congestion and clock-tree skew all come later. A design with tight margin at synthesis can fail after placement and routing, which is why timing is checked again at each later stage.
+40,000 × 20.0192 = 800,768 µm², about 0.80 mm². With `dfrtp_1`: 40,000 × 25.024 = 1,000,960 µm², about 1.00 mm². That is 0.20 mm² (25 %) more, which is why large datapaths reset only their control state.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. You find `sky130_fd_sc_hd__dlxtp_1` in a netlist, though your RTL describes no latch. What happened, and what do you do?</summary>
+
+It is a D latch, inferred from a combinational `always` block that does not assign its output on every path. Find the signal it drives, trace it to the block, and give the output a default value. Check the lint warnings and the `check` report for the same signal.
 </details>
 
 ## Go deeper
 
-**Read a real Liberty file.** Download the SKY130 high-density Liberty file from the OpenROAD-flow-scripts platform directory (about 6 MB), open `inv_1`, and reproduce the worked example with a short script. Then compare `inv_1`, `nand2_1` and `dfxtp_1`. For the file format itself, the Liberty reference manual (listed under Sources) defines every group and attribute.
+**Run it yourself.** Install Yosys, download the SKY130 high-density Liberty file from the OpenROAD-flow-scripts sky130hd platform (under Sources), and repeat this chapter's runs: `synth -top`, `dfflibmap -liberty`, `abc -liberty`, `stat -liberty`. Change the delay target and watch the cells change.
 
-**Read the LEF.** In the same directory, the technology LEF gives the site, the layers and their pitches, and the merged cell LEF gives every cell's size and pin shapes. Check the area of five cells against the Liberty `area` values.
+**Read the files.** Open `inv_1` in the Liberty file and reproduce the worked example with a short script. Check five cells' LEF sizes against their Liberty areas.
 
-**Run synthesis yourself.** Follow the LibreLane newcomer tutorial or run Yosys directly on a small design: read a Verilog module, run `synth -top`, then `dfflibmap -liberty` and `abc -liberty` with the SKY130 library, and `stat -liberty`. Compare the cell count and area with your estimate from the library areas. Change the clock period constraint and see which cells change size.
+**Write an SDC** for the multiply-accumulate unit from the AI hardware part, using the OpenSTA command reference.
 
-**Read the SDC reference.** The OpenSTA command reference lists every option of each command with examples. Write an SDC file for the MAC from the earlier chapters and decide what input and output delays are reasonable for its interfaces.
-
-**Where this goes next.** The next chapter takes the netlist into physical design: floorplanning, placement, clock-tree synthesis and routing. Static timing analysis in depth, and the closure loop that fixes the violations it finds, come in the chapter after that.
+**Next:** physical design, where the netlist gets a floorplan, placed cells, a clock tree and real wires.

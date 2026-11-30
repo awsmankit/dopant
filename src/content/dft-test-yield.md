@@ -1,14 +1,24 @@
 ---
 title: Design for test, yield and binning
-summary: Why every chip must be built to be tested, how scan, ATPG, BIST and JTAG work, how defect density turns die area into yield, and how binning and harvesting turn imperfect dies into products.
+summary: Why every chip must be built to be tested, how scan, ATPG, memory self-test and JTAG boundary scan work, how defect density turns die area into yield, and how harvesting and binning turn imperfect dies into products.
 level: advanced
-minutes: 50
+minutes: 30
+format: lessons
 prerequisites: [timing-closure-signoff]
-reviewed: 2026-11-27
+needs:
+  - flip-flops, and how they load on a clock edge | latches-flip-flops
+  - AND, OR and NOT gates and their truth tables | boolean-algebra-combinational
+  - on-chip SRAM as a grid of one-bit cells | memory-sram-dram
+  - the JTAG debug port on a board | debugging-and-bring-up
+  - tape-out, and the die that comes back from the factory | chip-design-flow-overview
+  - setup and hold checks at signoff | timing-closure-signoff
+reviewed: 2026-11-30
 sources:
   - Leachman, Yield modeling and analysis (UC Berkeley IEOR 130 notes, 2014) | https://fog.misty.com/perry/cod/references/yield_models.pdf
   - Ababei, Testing and design for testability (Marquette University COEN 4730, lecture 13) | https://dejazzer.com/coen4730/doc/lecture13_testing.pdf
   - XJTAG, a technical guide to JTAG (IEEE 1149.1 boundary scan) | https://www.xjtag.com/about-jtag/jtag-a-technical-overview/
+  - JTAG (name, IEEE 1149.1, boundary scan) | https://en.wikipedia.org/wiki/JTAG
+  - Parvathi, Modified March C− with concurrency in testing for embedded memory applications (VLSICS vol. 3 no. 5, 2012), March C− notation and 10n length | https://www.aircconline.com/vlsics/V3N5/3512vlsics04.pdf
   - Sartori, Pant, Kumar and Gupta, Variation-aware speed binning of multi-core processors (ISQED 2010) | https://passat.crhc.illinois.edu/isqed_10_cam.pdf
   - NVIDIA, NVIDIA Hopper architecture in depth (technical blog) | https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/
   - Cerebras, Wafer-scale deep learning (Hot Chips 31, 2019) | https://old.hotchips.org/hc31/HC31_1.13_Cerebras.SeanLie.v02.pdf
@@ -18,50 +28,32 @@ sources:
 
 ## Why this matters
 
-Manufacturing is imperfect. A modern die has billions of transistors and tens of kilometres of wire, and a single particle, void or misprint can break one of them. Nobody can look inside a packaged chip, so the only way to separate good parts from bad ones is to test them electrically, and the only way to make that test affordable and thorough is to design the chip for it. Design for test (DFT) is the part of the chip that is there only so the chip can be checked.
-
-For AI chips the link to economics is direct. An accelerator die is often one of the largest a foundry will print, close to the size limit of the lithography machine, and the chance that a die is defect-free falls steeply with area. Two decisions follow from this and both are made at design time: how much of the die can be disabled and the chip still sold (redundancy and harvesting), and whether to split the design into several smaller dies (the chiplet approach, covered in the chapter on advanced packaging and chiplets). The numbers behind both are computed in this chapter.
-
-DFT is also a power and timing problem. Scan mode switches far more nodes at once than normal operation, and scan paths have no logic between flops, which makes them the classic hold-time trouble spots. You have just seen the signoff methods in the previous chapter, so this is where they are put under test-mode stress.
+Any chip from the factory may carry a speck of dust that broke one wire. **Design for test (DFT)** is the extra hardware that lets a tester find those chips in seconds. And the bigger the die, as AI chips are, the more of them are bad, which drives their price, their product tiers and the move to chiplets.
 
 ## What you will be able to do
 
-- Explain the difference between a defect, a fault and an error, and generate a test vector for a stuck-at fault by hand.
-- Describe how scan insertion, ATPG, test compression, logic BIST, memory BIST and JTAG boundary scan work and what each costs.
-- Estimate scan test time from the number of flip-flops, chains and patterns.
-- Compute die yield with the Poisson, Murphy, Seeds and negative-binomial models, and say when each is a reasonable choice.
-- Show with numbers why a big die costs more than its area suggests, and what redundancy and harvesting recover.
-- Read a wafer bin map and say whether a failure pattern points to random defects, an edge effect or a systematic problem.
+- Find a test that catches a broken wire, and explain how scan chains reach every flip-flop.
+- Say what memory self-test and boundary scan check.
+- Estimate die yield and cost from die area, and explain harvesting and binning.
 
-## Core ideas
+## Testing finds factory defects, not design bugs
 
-### Testing is not verification
+Verification checked the design once. Testing checks every chip made, for **defects**: a particle or void that breaks a wire. Tools model each one as a **stuck-at fault**, a wire stuck at 0 or 1. A test must drive that wire the other way and let the difference reach an output.
 
-**Verification** asks whether the design, as described, is right. **Testing** asks whether this physical copy of the chip was manufactured correctly. A design can be perfect and still be built wrongly, because the manufacturing process is statistical. Test is applied to every single chip that is shipped. Verification happens once, before tape-out.
+```figure
+id: stuck-at-fault-finder
+kind: interactive
+what: The circuit y = (a AND b) OR c with an internal net n1 between the gates. Inputs a, b and c are clickable switches, and a circle on each of the five wires makes it stuck at 0, then stuck at 1, then mended. A box shows y for a good chip and for this chip and says caught or not caught; a panel explains whether the fault was activated and whether it reached y. Vectors can be added to a test set, and a strip of the ten stuck-at faults lights up as the set catches them, with the fault coverage.
+teaches: A test vector must activate a fault (drive the wire to the opposite value) and propagate it to an output; four vectors catch all ten single stuck-at faults of this circuit.
+```
 
-Three terms need to be kept apart (definitions as in standard test-engineering teaching, for example the Marquette lecture in the Sources):
+<details class="more"><summary>More detail: fault models, and the full fault table</summary>
 
-- A **defect** is the actual physical imperfection: a short between two wires, an open via, a thin oxide.
-- A **fault** is the model of that defect that test tools work with, for example "this net is stuck at 0".
-- An **error** is a wrong output produced by a faulty chip when some input exercises the fault.
+Three words are kept apart in test engineering (as in the Marquette lecture under Sources). A **defect** is the physical flaw: a short between two wires, an open via, a thin oxide. A **fault** is the model of it that tools use, such as "this net is stuck at 0". An **error** is the wrong output a faulty chip produces when some input exercises the fault. The same lecture states the "rule of 10x": finding a bad part costs about ten times more at each higher level of assembly (chip, board, system, field). It is a rule of thumb, not a law, but it is why chips are tested before they are packaged.
 
-A test is a set of input patterns with the expected responses. A chip passes when it gives the expected response to every pattern. The art is to make the set small, because tester time costs money, while covering as many faults as possible.
+The **single stuck-at model** assumes exactly one line is permanently 0 or 1. Each fault site (a gate input or output, including each branch of a wire that fans out) has two faults, so this circuit, with five sites and no fan-out, has ten. The model is crude, but decades of experience show that tests catching all stuck-at faults also catch most real defects: an empirical result, not a guarantee. Many defects only slow a signal, so the **transition fault** model tests at full speed: one clock edge launches a change and the next captures it. Bridging faults, path-delay faults and quiescent-current (IDDQ) tests are further models.
 
-A long-standing rule of thumb in test engineering says that finding a faulty part costs about ten times more at each higher level of assembly: chip, then board, then system, then the field. It is a rule of thumb and not a law, but it explains why chip makers test aggressively before the die is packaged, and especially before it goes into an expensive package with several dies in it.
-
-### Fault models: the stuck-at model and the transition model
-
-The **single stuck-at fault model** assumes that exactly one net in the circuit is permanently tied to 0 or 1, regardless of what drives it. A circuit with n nets has at most 2n such faults (stuck-at-0 and stuck-at-1 on each net). The model sounds crude, but decades of experience show that a test set which detects all stuck-at faults also detects most real defects, and it is simple enough to compute on a billion-gate design. Standard textbooks and lecture notes report this empirical result; it is not a mathematical guarantee.
-
-Many real defects slow a signal down without breaking it permanently, and a stuck-at test, applied slowly, misses them. The **transition fault model** (or "delay fault") assumes a node is slow to rise or slow to fall, and tests it at speed: the tester launches a transition with one clock edge and captures the result one functional clock period later. This catches small resistive defects that only show up at the target frequency. Bridging faults (two nets shorted), path-delay faults (a specific path is too slow) and quiescent-current (IDDQ) tests are further models that vary in cost and use. A signoff team chooses the set according to the quality target and the test budget.
-
-### A fault you can compute by hand
-
-Take the circuit y = (a AND b) OR c, where the internal net n1 = a AND b. The five nets (a, b, c, n1, y) give 10 stuck-at faults. To detect a fault, a vector must do two things: **activate** it (drive the net to the opposite of the stuck value) and **propagate** the difference to an output you can observe.
-
-Try n1 stuck-at-0. Activate: set n1 = 1, which needs a = 1 and b = 1. Propagate: n1 feeds an OR gate with c, and the OR passes n1 only if c = 0. So the vector (a, b, c) = (1, 1, 0) gives y = 1 in a good chip and y = 0 in a chip with the fault. That is one test vector for one fault. This is what an automatic test pattern generation (ATPG) tool does, with algorithms that search for such vectors for every fault in the list at once.
-
-Running all 8 input vectors against all 10 faults (computed by a script) shows these detections:
+Running all 8 vectors against all 10 faults:
 
 | Fault | Vectors (a b c) that detect it |
 |---|---|
@@ -72,77 +64,118 @@ Running all 8 input vectors against all 10 faults (computed by a script) shows t
 | c s-a-1, n1 s-a-1, y s-a-1 | 000, 010, 100 |
 | y s-a-0 | 001, 011, 101, 110, 111 |
 
-Four vectors are enough to detect all ten faults: 001, 010, 100 and 110. Fewer is not possible, because four faults each have a different set of detecting vectors with no overlap: only 110 detects "a s-a-0", only 010 detects "a s-a-1", only 100 detects "b s-a-1", and "c s-a-0" needs one of 001, 011 or 101, none of which is any of the other three. Notice that several faults share a test: the three stuck-at-0 faults on the AND gate's inputs and output are detected by the same vector. Tools exploit this by **fault collapsing**, keeping one representative per group.
+Four vectors are enough: 001, 010, 100 and 110. Fewer is impossible, because "a s-a-0" needs 110, "a s-a-1" needs 010, "b s-a-1" needs 100, and "c s-a-0" needs one of 001, 011 or 101, none of which is any of the other three. Faults with the same tests, like the three stuck-at-0 faults around the AND gate, are merged by **fault collapsing**.
 
-**Fault coverage** is the fraction of modelled faults the pattern set detects. A real design has some faults that no vector can detect (redundant logic, or faults that are blocked by constraints), so tools report coverage in a few forms, and a target such as "over 99 %" is typical for stuck-at in the industry, as a target and not a result of a calculation.
+</details>
 
-### Why coverage matters: defect level
+## Scan chains reach every flip-flop
 
-Test is imperfect, so some bad parts get through. A classic model by Williams and Brown (IEEE Transactions on Computers, 1981) links the fraction of shipped parts that are bad, the **defect level** DL, to the process yield Y and the fault coverage T:
-
-**DL = 1 − Y<sup>(1 − T)</sup>**
-
-The model assumes defects follow the Poisson statistics of the next section and that fault coverage represents defect coverage. Take Y = 0.44, a low yield for a very large die. With T = 0.95, DL = 1 − 0.44<sup>0.05</sup> = 4.0 %, which is 40,200 bad parts per million shipped. With T = 0.99 it is 0.82 %, or about 8,200 per million. With T = 0.999 it is about 820 per million. At Y = 0.90 the same coverage values give 5,250, 1,050 and 105 per million. Two lessons: coverage has to be very high to ship a low defect rate, and the lower the yield, the higher the coverage you need. AI chips go into data centres where one faulty part can corrupt a long training run, so customers ask for low defect levels.
-
-### Scan: turning flip-flops into a shift register
-
-Testing a sequential circuit through its normal inputs is hard, because the state inside is hidden. **Scan design** fixes this by replacing each flip-flop with a **scan flip-flop**: a flip-flop with a multiplexer in front of its D input, which chooses between the normal data and a scan-in input, under control of a **scan enable** signal. The scan flip-flops are connected in chains, the scan-in of one to the Q of the previous, so that in test mode the whole chain is a shift register (as drawn in the Marquette lecture).
-
-A test then has three steps. **Shift in** the pattern, one bit per clock, through the chain into all flip-flops. **Capture**: switch scan enable off and pulse the functional clock once, so that the flip-flops load the response of the combinational logic to that state. **Shift out** the captured values, while the next pattern shifts in. This turns every flip-flop into a point where the tester can control and observe, which makes the problem purely combinational, and that is what ATPG tools can solve at scale.
-
-The costs are real. Each scan flip-flop is larger and its input mux adds delay to the functional D path, which you will see in the setup slack. The scan wiring takes routing resources. And the shift paths are flop to flop with nothing in between, so they are hold-critical: the physical-design tools insert hold buffers, and if a chain crosses between two clock domains, a lock-up latch is usually added to prevent hold failure. Scan also adds a test clock and test-mode pins that need constraints in the SDC, as seen in the multi-mode analysis of the signoff chapter.
-
-**Test time** follows from the structure. Each pattern needs about L shift cycles, where L is the length of the longest chain, plus a few capture cycles, and unloading one pattern overlaps loading the next. So:
-
-time ≈ patterns × (L + c) / f<sub>shift</sub>
-
-where c is the number of capture cycles and f<sub>shift</sub> is the shift clock rate. For 10 million flip-flops in 1,000 balanced chains, L = 10,000. With 5,000 patterns (an invented but plausible size), one capture cycle and a 100 MHz shift clock, that is 5,000 × 10,001 / 100 MHz = 0.5 s per die. Ten times as many chains would give a tenth of the time. But chains need tester pins, and there are not thousands of pins to spare.
-
-### Test compression
-
-**Test compression** gets around the pin limit by adding a decompressor between a few tester pins and many short internal chains, and a compactor at the output end that merges the many chain outputs into a few. The tester delivers a small amount of data that the decompressor expands into the full scan load; the compactor summarises the responses. In the example above, expanding the 1,000 chains into 10,000 internal chains of 1,000 flip-flops each gives L = 1,000 and 5,000 × 1,001 / 100 MHz = 0.05 s, with the same pin count. Compression has limits: X values (unknown states, for example from uninitialised memory) can corrupt the compacted signature, so the design must be made X-free or masked, and the compactor can hide some faults ("aliasing"). The achievable ratio depends on how many bits of each pattern actually need to be specified, which is design dependent.
-
-### Built-in self-test
-
-**Built-in self-test (BIST)** puts the pattern generator and the response checker on the chip, so that the chip tests itself and the tester needs only to start it and read a pass or fail flag. The Marquette lecture lists the motivation (tester cost, tester speed lagging the chip, and test data volume) and the drawbacks (extra area and pins, some performance impact, extra design effort).
-
-- **Memory BIST (MBIST).** Embedded SRAMs are too dense and too large for scan to test them. A small state machine runs **march tests** through each memory: sequences of reads and writes in ascending and descending address order that are designed to find stuck cells, coupling between neighbouring cells and address-decoder faults. The standard March C− test performs 10 operations per address, so its time grows linearly with the number of words, n. For AI chips this matters a great deal because on-chip SRAM holds much of the die area.
-- **Logic BIST (LBIST).** A pseudo-random pattern generator, built from a linear-feedback shift register, drives the scan chains, and a multiple-input signature register compresses the responses into a single signature compared with the expected one. It needs no external test data, which makes it useful for in-system and power-on self-test (for example in automotive parts). Random patterns reach lower coverage than ATPG patterns, so LBIST usually needs extra test points or top-up patterns.
-- **Memory repair.** When MBIST finds a failing row or column, spare rows and columns built into the memory can be switched in to replace it, with the mapping stored in fuses or non-volatile storage. This is built-in repair, and it is the cheapest form of redundancy, which is why it applies to the most defect-prone and most numerous structure on the die.
-
-### Boundary scan and JTAG
-
-The IEEE 1149.1 standard, known as JTAG, defines a test access port with four required pins: TCK (test clock), TMS (test mode select, which steps a state machine), TDI (data in) and TDO (data out), and one optional reset, TRST. A **boundary-scan register** is a chain of cells sitting between the core logic and each I/O pin, so a tester or debugger can set and read pin values without touching the board. The XJTAG technical guide summarises the mandatory instructions: BYPASS (a one-bit register, so other chips in the chain are skipped), EXTEST (drive and read the pins through the boundary register) and SAMPLE/PRELOAD (observe pins while the chip runs normally). IDCODE reads a device identifier.
-
-Boundary scan was designed to test the connections between chips on a board, where solder joints under a BGA package cannot be probed. On the same four pins, chips also carry access to internal test controllers (scan, BIST) and to debug logic, so on a modern SoC the JTAG port is the front door to all the test features in this chapter. That also makes it a security surface, which is why products often lock it after manufacturing.
+The state inside a chip's flip-flops is hidden. **Scan** puts a two-way switch (a multiplexer) in front of each one. In test mode they join into one long shift register: the tester shifts a pattern in, lets the logic run for one clock (capture), and shifts the answer out.
 
 ```figure
 id: scan-chain-mechanics
-kind: schematic
-what: Two views of the same block. Top: a muxed-D scan flip-flop (a 2:1 multiplexer in front of D, selecting D_func when scan_enable = 0 and SI when scan_enable = 1), with the clock. Bottom: four such flip-flops chained, SI of each connected to Q of the previous one, with scan_in on the left and scan_out on the right, and a cloud of combinational logic between the flip-flop outputs and the D_func inputs. A three-row table underneath names the steps: shift in (scan_enable = 1, N clocks), capture (scan_enable = 0, one clock), shift out (scan_enable = 1).
-teaches: How the same flip-flops serve as a normal register and as a shift register, and the three phases of one scan test pattern.
+kind: interactive
+what: Four flip-flops F1 to F4, each with a 2:1 multiplexer in front that picks the logic (scan enable = 0) or the previous flip-flop (scan enable = 1), and a logic cloud above with four small equations feeding the multiplexers. Scan enable and scan in are clickable switches, and a Clock button applies one clock edge; the active path is drawn in orange. Values move along the chain on each shift, capture loads the logic's answer, and four more shifts read it out at scan out and compare it with what a good chip gives. A toggle puts a stuck-at-0 defect in one logic output so the read-out shows a mismatch.
+teaches: The same flip-flops work as a normal register and as a shift register; one scan test is shift in, capture with scan enable at 0, and shift out.
 ```
 
-### The test flow: wafer sort, final test, burn-in
+<details class="more"><summary>More detail: what scan costs, test time and compression</summary>
 
-The test flow runs at several points because the cost of testing and the cost of a failure differ at each.
+Scan has costs. Each scan flip-flop is larger, and its multiplexer adds delay to the normal data path, which shows up in setup slack. The chain wiring takes routing space. Shift paths run flip-flop to flip-flop with no logic between them, so they are hold-critical: tools insert hold buffers, and a chain that crosses between two clock domains usually gets a lock-up latch. Scan also brings a test clock and test-mode pins that need timing constraints, analysed as a separate mode at signoff. Scan mode switches far more nodes at once than normal use, so it is a power problem too.
 
-1. **Wafer sort** (also called wafer probe). Before the wafer is cut, a **prober** steps across it and a **probe card** touches the pads or bumps of each die, while automatic test equipment (ATE) applies the test patterns and records a result per die. The output is a **wafer map** with a bin code for every die. The point is to avoid paying for packaging dies that are already known to be bad, and, for multi-die products, to supply **known good dies**.
-2. **Packaging**, which uses the map to pick only the dies that passed.
-3. **Final test.** The packaged part is tested again, at its pins, because assembly adds its own defects (bad wire bonds or solder joints, cracked dies) and because some tests need the real package and cooling. Parts are often tested at more than one temperature.
-4. **Burn-in** (for parts that need it). Parts are run at high temperature and voltage for a period, to make weak devices fail now rather than in a customer's data centre. Failures that happen early in life are called infant mortality. Burn-in costs time and oven capacity, so it is used selectively, and some products are screened with a short, stressed test instead.
+**Test time** follows from the chain length L (the longest chain), the capture cycles c and the shift clock rate: time ≈ patterns × (L + c) ÷ f<sub>shift</sub>, because unloading one pattern overlaps loading the next. For 10 million flip-flops in 1,000 balanced chains, L = 10,000. With 5,000 patterns (an invented but plausible number), one capture cycle and a 100 MHz shift clock: 5,000 × 10,001 ÷ 100 MHz = 0.5 s per die.
 
-Test cost is a real part of the product cost. Tester time is charged by the second. This is why scan compression, parallel testing of several dies at once and BIST (which cuts tester dependence) are worth their silicon area. It also means that a multi-die package makes known-good-die testing at wafer sort much more important, because the failure of any one die after assembly loses the whole package. The packaging chapter picks this up.
+More chains would be faster, but each needs tester pins. **Test compression** puts a decompressor between a few pins and many short internal chains, and a compactor that merges their outputs. Splitting the same flip-flops into 10,000 chains of 1,000 gives 5,000 × 1,001 ÷ 100 MHz = 0.05 s from the same pins. Unknown values (X, for example from uninitialised memory) can corrupt the compacted result, so designs must be made X-free or masked, and the compactor can hide some faults (aliasing). How far compression goes depends on how many bits of each pattern actually matter.
 
-### Yield: why area is expensive
+</details>
 
-**Die yield** Y is the fraction of dies on a wafer that work. Take a first, simple picture: defects land at random on the wafer, with an average density D<sub>0</sub> (defects per unit area), and any one defect inside the die area A kills the die. The expected number of defects in a die is then λ = A × D<sub>0</sub>, and the probability that a die has none comes from the Poisson distribution:
+## Fault coverage, and the bad chips that escape
 
-**Y = e<sup>−A·D<sub>0</sub></sup>** (the Poisson model)
+**Automatic test pattern generation (ATPG)** software does what you did by hand, for every fault in the chip. The share of faults its patterns catch is the **fault coverage**. Even 99 % lets thousands of bad chips per million through when many dies are bad.
 
-Real defects are not uniform: they cluster, so some dies collect several while others collect none, which raises the yield above the Poisson value for large dies. Murphy's model (1964) lets the density itself vary, and for a triangular spread gives **Y = ((1 − e<sup>−A·D<sub>0</sub></sup>) / (A·D<sub>0</sub>))²**. The **Seeds model**, with an exponential density, is **Y = 1 / (1 + A·D<sub>0</sub>)**. The **negative-binomial model**, **Y = (1 + A·D<sub>0</sub> / α)<sup>−α</sup>**, has a cluster parameter α: for α of about 10 or more it approaches the Poisson result, for α = 5 it is close to Murphy's, and for α = 1 it matches Seeds (all from the Leachman notes). Choose by the data you have: Leachman states that Poisson is accurate for small dies (about 0.25 cm² and below, or A·D<sub>0</sub> below 1), while for large dies negative binomial is the most flexible, and if there is no data to fit α, the Murphy model is frequently used.
+```figure
+id: defect-level-coverage
+kind: interactive
+what: Bad chips shipped per million (log scale, 10 to 300,000) against fault coverage from 80 % to 99.95 %, spaced so 90 %, 99 % and 99.9 % are equally far apart. Two curves from the Williams-Brown model, for a die yield of 44 % (red) and 90 % (blue). An orange coverage line is dragged along the axis, and dots on both curves read out the bad chips per million and "1 in N".
+teaches: Fault coverage and the share of bad chips shipped are different things; at 99 % coverage a 44 % yield still ships about 8,200 bad chips per million, and lower yield needs higher coverage.
+```
 
-Take a defect density of D<sub>0</sub> = 0.1 per cm². This value is illustrative. For scale, Cerebras's January 2025 blog quotes a figure of 0.001 defects per mm² (which is the same thing) for TSMC's 5 nm process as reported by a trade publication; real densities are foundry secrets and change as a process matures. Computed with a script:
+<details class="more"><summary>More detail: the Williams-Brown model, and coverage targets</summary>
+
+Williams and Brown (IEEE Transactions on Computers, 1981) link the share of shipped parts that are bad, the **defect level** DL, to the die yield Y and the fault coverage T: **DL = 1 − Y<sup>(1 − T)</sup>**. The model assumes defects fall at random (the Poisson picture of the yield lesson) and that fault coverage stands for defect coverage.
+
+At Y = 0.44 (a low yield for a very large die): T = 0.95 gives 1 − 0.44<sup>0.05</sup> = 4.0 %, about 40,200 bad parts per million; T = 0.99 gives about 8,200 per million; T = 0.999 about 820. At Y = 0.90 the same coverages give about 5,250, 1,050 and 105 per million.
+
+A real design has faults no vector can detect (redundant logic, or logic blocked by test-mode constraints), so tools report coverage in a few forms. Over 99 % for stuck-at faults is a common industry target, not a computed result. AI chips go into data centres where one faulty part can corrupt a long training run, which is why buyers ask for low defect levels, and why at-speed tests, burn-in and system-level tests are added on top.
+
+</details>
+
+## Memories test themselves
+
+On-chip SRAM holds millions of tiny cells, too many for scan. **Memory built-in self-test (MBIST)** adds a small on-chip controller that writes and reads every word in a fixed order, a **march test**, and reports pass or fail.
+
+```figure
+id: march-test-mbist
+kind: animation
+what: An 8-word, one-bit memory drawn as a column of cells, with the six March C− elements in a row above (⇕ w0, ⇑ r0,w1, ⇑ r1,w0, ⇓ r0,w1, ⇓ r1,w0, ⇕ r0). Clicking a word gives it a fault: stuck at 0, stuck at 1, or flipped when its neighbour is written from 0 to 1. Play, step or scrub through all 80 operations; an arrow marks the word being accessed, a panel shows the operation, the expected and read values and FAIL in red, and a progress bar marks the first failing read.
+teaches: A march test writes and reads every word up and down the addresses, 10 operations per word for March C−, and catches stuck cells and cells disturbed by a neighbour.
+```
+
+<details class="more"><summary>More detail: March C−, memory repair and logic BIST</summary>
+
+**Built-in self-test (BIST)** puts the pattern generator and the checker on the chip, so the tester only starts it and reads a pass or fail flag. The Marquette lecture lists the reasons (tester cost, testers lagging chip speed, test data volume) and the drawbacks (extra area and pins, some performance impact, design effort).
+
+**March C−** is written {⇕(w0); ⇑(r0,w1); ⇑(r1,w0); ⇓(r0,w1); ⇓(r1,w0); ⇕(r0)}: 6 elements and 10 operations per word, so its time grows linearly with the number of words n ("10n"). Going both up and down the addresses lets it find address-decoder faults as well as stuck-at and coupling faults (Parvathi, 2012, citing van de Goor's work). For AI chips this matters because on-chip SRAM takes much of the die.
+
+**Memory repair.** When MBIST finds a failing row or column, spare rows and columns built into the memory replace it, with the mapping stored in fuses or non-volatile storage. It is the cheapest form of redundancy, applied to the densest and most numerous structure on the die.
+
+**Logic BIST (LBIST).** A pseudo-random generator built from a linear-feedback shift register drives the scan chains, and a signature register compresses the responses into one value to compare. It needs no external test data, which suits power-on self-test (for example in cars), but random patterns reach lower coverage than ATPG, so LBIST usually needs extra test points or top-up patterns.
+
+</details>
+
+## Boundary scan tests the board
+
+**JTAG** (named after the Joint Test Action Group; standard IEEE 1149.1) puts a **boundary-scan cell** between each pin and the chip's logic, all chained together. One chip's pins drive a pattern onto the board, and the next chip captures what arrives, so hidden solder joints are tested without a probe.
+
+```figure
+id: boundary-scan-extest
+kind: interactive
+what: A circuit board with two chips, U1 and U2, joined by four traces (nets 1 to 4). Each pin has a boundary-scan cell, and a dashed chain runs from TDI through U1's cells and U2's cells to TDO. U1's cells are clicked to set the bits they drive; each trace is clicked to make it an open joint or a short to the next net. U2's cells show what they capture, marked in red where it differs from what was sent, with buttons for the patterns 1010, 0101 and all 0 and a panel that names the faulty net or says the pattern hid the fault.
+teaches: Boundary scan tests the connections between chips by driving known values from one chip's pins and capturing them at another's; several patterns are needed because one pattern can hide a fault.
+```
+
+<details class="more"><summary>More detail: JTAG pins and instructions, and the test flow</summary>
+
+IEEE 1149.1 defines a test access port with four required pins: TCK (test clock), TMS (test mode select, which steps a small state machine), TDI (data in) and TDO (data out), plus an optional reset, TRST. The XJTAG guide lists the mandatory instructions: BYPASS (a one-bit register, so other chips in the chain are skipped), EXTEST (drive and read the pins through the boundary register) and SAMPLE/PRELOAD (watch the pins while the chip runs normally). IDCODE, which reads a device identifier, is common but optional. In the drawing, EXTEST runs as: shift the pattern in, update (drive it onto the pins), capture at the far chip, shift the result out.
+
+On the same four pins, chips also reach their internal scan chains, BIST controllers and debug logic, so on a modern chip the JTAG port is the front door to every test feature in this chapter. That makes it a security surface too, which is why products often lock it after manufacturing.
+
+**The test flow.** (1) **Wafer sort** (wafer probe): before the wafer is cut, a probe card touches each die's pads or bumps while automatic test equipment (ATE) runs the patterns; the result is a wafer map with a bin for every die, so known-bad dies are never packaged. (2) **Final test** of the packaged part, because assembly adds its own defects and some tests need the real package and cooling, often at more than one temperature. (3) **Burn-in** for parts that need it: running at high temperature and voltage so weak parts fail early (infant mortality) instead of in a data centre. Tester time is charged by the second, which is why compression, testing several dies at once and BIST are worth their area. In a multi-die package one bad die loses the whole package, so testing dies at wafer sort matters even more.
+
+</details>
+
+## Yield falls fast as dies grow
+
+Random defects land at an average density D<sub>0</sub> per unit area. The share of dies of area A with none is about **Y = e<sup>−A·D<sub>0</sub></sup>** (the Poisson model). Bigger dies also fit fewer per wafer, so each good one costs far more.
+
+```figure
+id: yield-vs-area-plot
+kind: interactive
+what: Two stacked plots against die area from 0 to 860 mm² at D0 = 0.1 per cm² on 300 mm wafers. Top, die yield for four models (Poisson, Murphy, negative binomial with alpha = 5, Seeds) with markers at 100, 200, 400 and 814 mm² labelled 0.905, 0.819, 0.670 and 0.443. Bottom, the cost of a good die relative to a 100 mm² die (Poisson), rising through 2.3, 6.0 and 20.6, with a dashed line for cost that grew only with area. An orange vertical line is dragged across both plots and reads out area and cost ratios.
+teaches: Yield falls exponentially with area and dies per wafer fall about inversely with area, so cost per good die rises much faster than area; the models agree for small dies and spread apart for large ones.
+```
+
+<details class="more"><summary>More detail: four yield models, compared</summary>
+
+Poisson assumes defects fall evenly. Real defects cluster, so some dies collect several and others none, which raises large-die yield above the Poisson value. With λ = A·D<sub>0</sub> (expected defects per die), the Leachman notes give:
+
+- **Murphy** (B. T. Murphy, 1964, a triangular spread of density): Y = ((1 − e<sup>−λ</sup>) / λ)²
+- **Seeds** (an exponential spread): Y = 1 / (1 + λ)
+- **Negative binomial** with cluster parameter α: Y = (1 + λ / α)<sup>−α</sup>. For α of about 10 or more it is essentially Poisson, α = 5 is close to Murphy, and α = 1 is exactly Seeds.
+
+Leachman says Poisson is accurate for small dies (about 0.25 cm² or less) or A·D<sub>0</sub> below 1; for large dies the negative binomial is the most flexible, and Murphy is often used when there is no data to fit α.
+
+At D<sub>0</sub> = 0.1 per cm², an **illustrative** value (real densities are foundry secrets and change as a process matures; Cerebras's 2025 blog quotes a reported ~0.001 per mm², the same number, for TSMC's 5 nm process):
 
 | Die area | Poisson | Murphy | Negative binomial (α = 5) | Seeds |
 |---|---|---|---|---|
@@ -151,116 +184,118 @@ Take a defect density of D<sub>0</sub> = 0.1 per cm². This value is illustrativ
 | 400 mm² | 0.670 | 0.679 | 0.681 | 0.714 |
 | 814 mm² | 0.443 | 0.468 | 0.470 | 0.551 |
 
-For small dies the models agree. For large dies they spread apart, and that spread is exactly the uncertainty a chip planner faces before a new die has been measured. Where Poisson says 44 %, the others say 47 % to 55 %.
+For small dies the models agree; for large ones the spread (44 % to 55 %) is the uncertainty a planner faces before a new die has been measured.
 
-The yield is only half of the cost problem. A 300 mm wafer holds fewer large dies. A common approximation for the number of whole dies is DPW = π(d/2)² / A − π·d / √(2A), where d is the wafer diameter and the second term accounts for partial dies lost at the edge (it is an approximation, and it ignores scribe lanes and other layout detail). For d = 300 mm: 100 mm² gives 640 dies per wafer, 200 mm² gives 306, 400 mm² gives 143, 814 mm² gives 63. Multiplying by the Poisson yield gives the good dies per wafer, 579, 251, 96 and 28. Since a wafer costs the same whatever is printed on it, the cost of a good die scales as 1 / (good dies per wafer), so relative to the 100 mm² die the 814 mm² die costs 579 / 28.1 = **20.6 times** as much, though its area is only 8.14 times larger. Silicon cost grows faster than area. This is the basic economic force behind the reticle limit and chiplets.
+</details>
 
-The reticle limit is the maximum size of a pattern a lithography scanner can expose in one shot. ASML lists a maximum exposure field of 26 mm × 33 mm for its NXE:3600D EUV system, which is 858 mm². NVIDIA states a die size of 814 mm² for the full GH100 die of the H100 (2022), already about 95 % of that limit (814 / 858). No single chip can be larger without stitching exposures. The manufacturing chapter explains the optics behind the number.
+<details class="more"><summary>More detail: dies per wafer, the reticle limit, and chiplets</summary>
 
-```figure
-id: yield-vs-area-plot
-kind: plot
-what: Line chart, die area on the x axis from 0 to 860 mm², and die yield on the y axis from 0 to 1. Four curves for Poisson, Murphy, negative binomial (alpha = 5) and Seeds at D0 = 0.1 per cm2. Markers at 100, 200, 400 and 814 mm2 with the table values. A second panel below shows relative cost per good die (normalised to 1.0 at 100 mm2), rising through 2.3, 6.0 and 20.6 at 200, 400 and 814 mm2 (Poisson, 300 mm wafer, edge-loss approximation).
-teaches: Yield falls exponentially with area, dies per wafer fall inversely with area, so cost per good die rises much faster than area, and the models agree for small dies but diverge for large ones.
-```
+A common approximation for whole dies per wafer is DPW = π(d/2)² / A − π·d / √(2A), with d the wafer diameter; the second term counts partial dies lost at the edge, and scribe lanes are ignored. For d = 300 mm: 100 mm² gives 640, 200 mm² gives 306, 400 mm² gives 143 and 814 mm² gives 63. Times the Poisson yield, that is 579, 251, 96 and 28.1 good dies. A wafer costs the same whatever is printed on it, so the 814 mm² die costs 579 ÷ 28.1 = **20.6 times** as much per good die, for 8.14 times the area. (Counting square dies that fit wholly on the wafer, centred on a grid with no scribe lanes, gives 648, 308, 148 and 68: close to the formula, which is only an edge-loss estimate.)
 
-### Redundancy and harvesting
+The **reticle limit** is the largest pattern a lithography scanner prints in one shot: ASML lists a 26 mm × 33 mm field (858 mm²) for its NXE:3600D EUV (extreme ultraviolet) scanner. NVIDIA gives 814 mm² for the full GH100 die of the H100 (2022), about 95 % of it.
 
-If part of the die can be switched off or replaced, a defect there no longer kills the whole die. Two things are used:
+**One 814 mm² die:** π × 150² / 814 − π × 300 / √1628 = 86.8 − 23.4 = 63.5 dies; yield e<sup>−0.814</sup> = 0.443; wafer area per good die 814 / 0.443 = 1,837 mm². **Four dies of 203.5 mm²** in one package: yield e<sup>−0.2035</sup> = 0.816 each; area per good set of four, if only tested-good dies are assembled, 4 × 203.5 / 0.816 = 998 mm², about 54 % of the big die. That overstates the gain: the split pays for packaging, die-to-die interface area, extra test steps, and bandwidth and latency between dies. Yield is a strong reason to split large designs; the chapter on advanced packaging and chiplets weighs the costs.
 
-- **Redundancy** is spare hardware included on purpose, such as spare memory rows and columns, or spare cores. The Cerebras Hot Chips 31 slides describe the first wafer-scale engine this way: uniform small cores that allow redundancy "at very low cost", with redundant cores and redundant fabric links so that a defective core is replaced and the 2D mesh is restored. In its 2025 blog, Cerebras describes its latest part, WSE-3, as having about 970,000 physical cores of which 900,000 are active (a vendor statement).
-- **Harvesting** is the practice of selling a die with some units disabled as a lower SKU. NVIDIA's documentation of the Hopper architecture lists 144 SMs (streaming multiprocessors, the compute building blocks) in the full GH100 die, and 132 in the SXM5 version of the H100 and 114 in the PCIe version. The document does not explain the gap, but this is the visible form of the practice: the full die is the design, the shipping SKUs enable fewer units.
+</details>
 
-A small model shows how much this can matter. Suppose (an invented split, to show the effect) an 814 mm² die contains 144 identical units of 3 mm² each, a total of 432 mm², and the other 382 mm² is logic that must be perfect. Use D<sub>0</sub> = 0.001 per mm² (0.1 per cm²). The chance a 3 mm² unit is defect-free is e<sup>−0.003</sup> = 0.997, and for the whole uncore region it is e<sup>−0.382</sup> = 0.682.
+## Harvesting and binning turn bad dies into products
 
-- Need all 144 units: 0.682 × 0.997<sup>144</sup> = 0.682 × 0.649 = **0.443**, the same as the whole-die Poisson figure, as it must be.
-- Accept any die with at least 132 good units: the probability of 132 or more good units out of 144 is almost 1, so the yield is about **0.682**.
-
-Harvesting lifts the usable fraction from 44 % to about 68 % in this model, and no more than 68 %, since a defect in the uncore cannot be harvested. The result is limited by the part of the die you cannot switch off, which is why designers try to make that share small and uniform, and why caches, memory controllers, and fabric are where the remaining yield loss concentrates. Real yield is also lowered by parametric failures (a die that works but misses frequency or power targets) and by clustered defects that take out several units together, neither of which are in this model.
-
-### Binning
-
-After sort and final test, working dies are not identical. Variation in the process means each die has a different maximum frequency, leakage current and minimum working voltage. **Binning** sorts the dies by measured characteristics into product grades. The ISQED 2010 paper by Sartori and co-authors defines speed binning as test procedures to determine the maximum operating frequency of a processor, and notes that it is common practice to speed-bin processors for graded pricing. The consequence is that a processor can be designed around typical conditions and not worst-case ones: parts that cannot reach the top frequency are sold as slower grades and not thrown away. The same paper points out that for multi-core chips the maximum frequency varies between cores on the same die, which makes the metric less obvious than for single-core parts.
-
-Bins can be set by frequency, by power (leakage), by the minimum voltage at which the die works, and by the number of working units. A leakier die that meets frequency may be unsuitable for a power-limited product. For an AI accelerator, the SKU ladder is typically a function of enabled compute units, clock and power limit. Note the link back to the signoff chapter: signoff sets the **guaranteed** frequency at worst-case corners, and binning places each die at the speed it actually achieves, so most parts run faster than the signoff number. The data-centre product you buy specifies a bin, and the datasheet number is a promise about the worst part in that bin.
-
-## How to read a wafer bin map
-
-A **wafer map** draws the wafer as a circle with a notch or flat that fixes its orientation, divided into the rectangular grid of dies. Each die is coloured or labelled by its test result (its bin). Bin numbering is a company convention, so the legend defines which bin is which. Read it in this order.
-
-1. **Legend and counts.** What does each bin mean (pass at speed A, pass at speed B, fail scan, fail memory, fail parametric, not tested)? What fraction is in each? The headline yield is the passing bins divided by the dies tested.
-2. **Edge.** A ring of failures at the rim usually comes from process non-uniformity near the wafer edge, not from defects. Leachman describes edge loss as the most common systematic pattern in a benchmarking study, and notes it affects large dies more than small ones.
-3. **Clusters and scratches.** A clump of failures or a streak across the wafer points to a particle event, a scratch or a localised process problem, as opposed to a random sprinkle of isolated failures that fits the Poisson picture.
-4. **Radial or zonal patterns.** A centre-to-edge gradient of speed bins suggests a process gradient across the wafer, not defects.
-5. **Repeating patterns.** If the same position in every exposure field fails across the wafer, the cause is repeated for each field: a mask defect, or a lens or reticle problem, because every field is printed from the same mask.
-6. **Fail type.** Check which test failed. Failures on a specific memory instance or a specific block are design or layout signals, not random defects.
+A die built from many identical units can switch off a broken one and still be sold as a lower product tier: **harvesting**. Tests also sort working dies by speed and power into **bins**. A wafer map colours each die by its bin, and the pattern hints at the cause.
 
 ```figure
 id: wafer-bin-map
-kind: diagram
-what: A 300 mm wafer drawn as a circle with a notch at the bottom, filled with a grid of about 60 rectangular dies (each of the order of 800 mm2). Colour code: green = bin 1 (full speed, all 144 units), yellow = bin 2 (132 units), orange = bin 3 (lower frequency), red = fail. About 40 percent green, 25 percent yellow, a ring of red and orange at the rim, one red cluster of 3 dies near the lower left, and a legend with counts. Inset: a close-up showing a single die flagged with the failing block name.
-teaches: How to read a bin map: legend first, then rim effects, clusters, gradients and repeating patterns, and how each pattern maps to a different cause.
+kind: interactive
+what: A simulated 300 mm wafer with a notch at the bottom, covered in square dies coloured by bin (green bin 1, full speed with all 144 units; yellow bin 2, 132 units enabled; orange bin 3, lower frequency; red fail), with the random defects drawn as dots, a dashed rim ring and a marked particle cluster. Dragging the orange corner of a die resizes every die, and a knob sets the defect density from 0.05 to 0.30 per cm². A legend counts each bin, read-outs give dies on the wafer, the passing share and the defect-free share against the Poisson model, and clicking a die shows a close-up of its 144 units and its shared logic with the defects marked.
+teaches: How to read a bin map (legend first, then rim effects, clusters and other patterns), that the same defects kill a larger share of big dies, and that harvesting saves dies whose defects fall in units that can be switched off.
 ```
 
-## Worked example: yield and cost of one big die against four small ones
+<details class="more"><summary>More detail: a harvesting model, and real examples</summary>
 
-Here are the calculations a planner would do early on, with all the inputs flagged as assumptions: D<sub>0</sub> = 0.1 per cm², Poisson yield, 300 mm wafers, and a known-good-die test that is perfect.
+Suppose (an **illustrative** split, invented to show the effect) an 814 mm² die holds 144 identical units of 3 mm² each, 432 mm² in total, and 382 mm² of shared logic that must be perfect. At D<sub>0</sub> = 0.1 per cm², a unit is defect-free with probability e<sup>−0.003</sup> = 0.997, and the shared logic with e<sup>−0.382</sup> = 0.682.
 
-**Option A: one die of 814 mm².** Dies per wafer: π × 150² / 814 − π × 300 / √(2 × 814) = 86.8 − 23.4 = 63.5. Yield: e<sup>−8.14 × 0.1</sup> = 0.443. Good dies per wafer: 28.1. The wafer area spent per good die is 814 / 0.443 = 1,837 mm².
+- Need all 144 units: 0.682 × 0.997<sup>144</sup> = 0.682 × 0.649 = **0.443**, the whole-die Poisson figure, as it must be.
+- Accept any die with at least 132 good units: that is almost certain, so the yield is about **0.682**.
 
-**Option B: four dies of 203.5 mm²**, joined in a package. Yield of each: e<sup>−2.035 × 0.1</sup> = 0.816. The wafer area spent per good set of four, assuming perfect testing so that only good dies are assembled: 4 × 203.5 / 0.816 = 998 mm². That is about 54 % of option A.
+Harvesting lifts the usable share from 44 % to about 68 %, and never above 68 %, because a defect in the shared logic cannot be switched off. That is why designers keep that share small. The model leaves out dies that work but miss speed or power targets, and clustered defects that hit several units at once.
 
-The ratio ignores some effects and so overstates the gain. More small dies fit on a wafer, which helps B further, because there is less edge loss. Against that, B pays for the packaging that joins the four dies, the die-to-die interface area on each die, the extra test steps, and the bandwidth and latency between chiplets. The calculation shows only that yield provides a strong reason to split large designs, and the next chapters show what it costs to do so.
+NVIDIA's Hopper documentation lists 144 SMs in the full GH100 die, 132 in the H100 SXM5 and 114 in the H100 PCIe. It does not say why; this is what harvesting looks like from outside, but some disabled units may be good ones switched off to fill a product tier. Cerebras's Hot Chips 31 slides describe uniform small cores with redundant cores and links, so a defective core is replaced and the mesh restored; its 2025 blog says WSE-3 has about 970,000 physical cores of which 900,000 are active (a vendor statement).
 
-With harvesting, option A improves too, as the previous section showed, so the comparison depends on how much of the big die can be disabled. That is why real designs pair the two: large regular arrays that can be harvested, and chiplets for the parts that cannot.
+</details>
+
+<details class="more"><summary>More detail: speed binning, and how to read a wafer bin map</summary>
+
+Process variation gives each working die its own maximum frequency, leakage and minimum voltage. **Binning** sorts dies by these into product grades. Sartori and co-authors (ISQED 2010) call speed binning common practice for graded pricing, and note that on multi-core chips the maximum frequency varies between cores on one die. Signoff guarantees a frequency at worst-case corners; binning places each die at the speed it actually reaches, and a datasheet number is a promise about the worst part in its bin.
+
+Reading a bin map:
+
+1. **Legend and counts.** What each bin means (a company convention) and the share in each.
+2. **Edge.** A ring of failures at the rim usually comes from process non-uniformity near the wafer edge; Leachman found edge loss the most common pattern in a benchmarking study, worse for large dies.
+3. **Clusters and scratches.** A clump or streak points to a particle event or a scratch, unlike the even sprinkle the Poisson model assumes.
+4. **Radial or zonal patterns.** A centre-to-edge gradient in speed bins suggests a process gradient, not defects.
+5. **Repeating patterns.** The same position failing in every exposure field points to the mask or the optics, because every field is printed from the same mask.
+6. **Fail type.** Failures in one particular block or memory point to the design or layout.
+
+</details>
 
 ## Common mistakes
 
-- **Treating a yield model as a measurement.** Poisson, Murphy, Seeds and negative binomial are models with different assumptions about how defects cluster, and the defect density comes from the fab, not from the model. For large dies, the choice of model is itself a source of uncertainty.
-- **Quoting a defect density without a source, a process and a date.** It changes with process maturity and differs between layers. A number from a blog about one process in one year is not a general constant.
-- **Assuming 99 % coverage means 1 % bad parts.** Fault coverage and defect level are different things, and at modest yield even high coverage leaves thousands of bad parts per million (the Williams-Brown arithmetic above).
-- **Forgetting that scan adds delay and hold risk.** The scan mux sits in the functional data path, and shift paths have no logic between the flops. Both show up in signoff.
-- **Believing a harvested part is a defective part.** A harvested SKU passes its own specification. The units disabled in it, or some of them, may be perfectly good ones switched off to fill a product tier. Do not infer from SM counts which reason applied.
-- **Believing harvesting can fix any defect.** It only helps for defects in units you can disable. A defect in the shared logic still kills the die.
-- **Reading a wafer map as only pass and fail.** The spatial pattern is the diagnosis. The same yield from random defects, an edge ring and a repeating-field pattern calls for three different fixes.
-- **Treating JTAG as only a debug port.** It is also the standard way to reach scan, BIST and boundary-scan, and it is a security surface.
+- **Treating test as verification.** Verification checks the design once; testing checks every chip made.
+- **Reading 99 % coverage as 1 % bad chips.** Escapes depend on yield too: at 44 % yield, 99 % coverage still ships about 8,200 bad chips per million.
+- **Forgetting what scan costs.** The multiplexer slows the normal path, and shift paths are hold-time risks.
+- **Treating a yield model as a measurement.** Defect density comes from the factory and changes over time.
+- **Believing harvesting saves any die.** A defect in logic that cannot be switched off still kills it.
 
 ## Check yourself
 
-<details><summary>1. A die of 300 mm² is made at a defect density of 0.2 per cm². What yield do the Poisson and Murphy models give, and which one would you trust more for a die of this size?</summary>
+<details><summary>1. For the circuit y = (a OR b) AND c, which vector catches the internal wire n = a OR b stuck at 1? Explain each step.</summary>
 
-Area is 3.0 cm², so A·D<sub>0</sub> = 0.6. Poisson: e<sup>−0.6</sup> = 0.549. Murphy: ((1 − e<sup>−0.6</sup>) / 0.6)<sup>2</sup> = (0.4512 / 0.6)<sup>2</sup> = 0.565. They differ by under 2 points. Leachman says Poisson is accurate for dies of about 0.25 cm² and below, or A·D<sub>0</sub> below 1. This die is larger than 0.25 cm², though A·D<sub>0</sub> is below 1, so both are reasonable; a fitted negative-binomial model would be best if defect-cluster data were available, and Murphy is the usual fallback when it is not.
+Activate: a good chip must have n = 0, so a = 0 and b = 0. Propagate: the AND gate passes n only if c = 1. With (a, b, c) = (0, 0, 1) a good chip gives y = 0 and the broken one (n forced to 1) gives y = 1. With c = 0, y would be 0 in both and nothing would be caught.
 </details>
 
-<details><summary>2. For the circuit y = (a OR b) AND c, give a test vector that detects the internal net n = a OR b stuck-at-1, and explain each step.</summary>
+<details><summary>2. A chip has a million flip-flops but only a few test pins. How can a tester set and read every flip-flop?</summary>
 
-To activate the fault, n must be 0 in the good circuit, so a = 0 and b = 0. To propagate, the AND gate passes n only if c = 1. With (a, b, c) = (0, 0, 1) the good circuit gives y = 0 and the faulty circuit (n forced to 1) gives y = 1, so the fault is observable at y. If c were 0, y would be 0 in both cases and nothing would be detected.
+Scan turns the flip-flops into shift registers in test mode. The tester shifts a pattern in one bit per clock through a scan-in pin, clocks once with scan enable at 0 so every flip-flop captures the logic's answer, and shifts the answers out through a scan-out pin. Each flip-flop becomes a point the tester can both set and read.
 </details>
 
-<details><summary>3. A block has 2 million scan flip-flops in 200 balanced chains, needs 3,000 patterns and shifts at 50 MHz. How long does the scan test take, and what happens if a decompressor lets you drive 4,000 internal chains from the same pins?</summary>
+<details><summary>3. A 300 mm² die is made at 0.2 defects per cm². What does the Poisson model give for its yield?</summary>
 
-L = 2,000,000 / 200 = 10,000. Cycles ≈ 3,000 × (10,000 + 1) = 30.0 million, and at 50 MHz that is 0.60 s. With 4,000 chains, L = 500, and 3,000 × 501 / 50 MHz = 0.030 s, which is 20 times less, from the same pins. The limit is how many bits each pattern really needs to specify and how many X values the compactor must handle.
+A = 3.0 cm², so A·D<sub>0</sub> = 0.6 and Y = e<sup>−0.6</sup> = 0.549, about 55 %. Almost half the dies have at least one defect.
 </details>
 
-<details><summary>4. Fault coverage is 98 % and the process yield is 70 %. Use the Williams-Brown model to estimate the defect level. Is that acceptable for a data-centre part?</summary>
+<details><summary>4. In the boundary-scan drawing, why can driving all ones miss an open solder joint, and what pattern finds it?</summary>
 
-DL = 1 − 0.70<sup>(1 − 0.98)</sup> = 1 − 0.70<sup>0.02</sup> = 1 − 0.99289 = 0.0071, about 7,100 bad parts per million shipped. That is far above what data-centre buyers usually accept, so you would need higher coverage (each tenth of a percent matters), extra tests such as at-speed and cell-aware patterns, burn-in, or a system-level test. The model assumes Poisson defects and that fault coverage represents defect coverage, so treat the number as an estimate of scale.
+An open input pin floats, and here it reads 1 (as if pulled up). If the driver also sends 1, the far chip captures the expected value and the break stays hidden. Driving a 0 on that net exposes it, which is why testers use several patterns, such as 1010 and 0101.
 </details>
 
-<details><summary>5. A wafer map shows the same die position failing in every exposure field across the whole wafer, while the rest of each field passes. A colleague suspects random particles. Why is that unlikely, and what is more likely?</summary>
+<details><summary>Challenge (uses More detail): 5. The same 300 mm² die at 0.2 per cm²: what does the Murphy model give, and which model would you trust more?</summary>
 
-Random particles fall independently of the exposure grid, so they would not line up with one position inside every field. A repeating pattern means something is repeated for each field: the same reticle (mask) was used for every exposure, so a mask defect, or a systematic problem at that location of the pattern, prints the same flaw in every field. The follow-up is to inspect the mask or look at the layout feature at that location.
+Murphy: ((1 − e<sup>−0.6</sup>) / 0.6)² = (0.4512 / 0.6)² = 0.565, under 2 points above Poisson. The die is larger than 0.25 cm² but A·D<sub>0</sub> is below 1, so both are reasonable. A negative binomial fitted to cluster data would be best; Murphy is the usual fallback without it.
 </details>
 
-<details><summary>6. An 814 mm² die has 382 mm² of logic that cannot be disabled. At 0.1 defects per cm², what is the best possible yield from harvesting, however many units you are willing to switch off?</summary>
+<details><summary>Challenge (uses More detail): 6. A block has 2 million scan flip-flops in 200 balanced chains, needs 3,000 patterns and shifts at 50 MHz. How long does the scan test take, and with compression to 4,000 internal chains?</summary>
 
-The yield cannot exceed the chance that the non-harvestable area is defect-free: e<sup>−(382 / 100) × 0.1</sup> = e<sup>−0.382</sup> = 0.682. Even if every other unit could be switched off, that is the limit, so shrinking the share of the die that cannot be disabled is what raises it.
+L = 2,000,000 / 200 = 10,000, so 3,000 × 10,001 ÷ 50 MHz = 0.60 s. With 4,000 chains, L = 500 and 3,000 × 501 ÷ 50 MHz = 0.030 s, 20 times less from the same pins. The limit is how many bits each pattern really needs and how many unknown values the compactor must handle.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. Fault coverage is 98 % and die yield is 70 %. Estimate the defect level. Is it acceptable for a data-centre part?</summary>
+
+DL = 1 − 0.70<sup>0.02</sup> = 1 − 0.99289 = 0.0071, about 7,100 bad parts per million. That is far too many for a data centre: you would raise coverage, add at-speed tests, burn-in or a system-level test. The model assumes random defects, so treat the number as a scale.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. An 814 mm² die has 382 mm² of logic that cannot be switched off. At 0.1 defects per cm², what is the best yield harvesting can reach?</summary>
+
+The chance the shared logic is defect-free: e<sup>−3.82 × 0.1</sup> = e<sup>−0.382</sup> = 0.682. However many units you can switch off, yield cannot exceed that, so shrinking the logic that must be perfect is what raises it.
+</details>
+
+<details><summary>Challenge (uses More detail): 9. A wafer map shows the same die position failing in every exposure field. A colleague blames random particles. Why is that unlikely?</summary>
+
+Random particles do not line up with the exposure grid. A flaw repeated in every field comes from something used for every field: the mask (reticle), or a feature of the layout at that spot printed the same way each time. Inspect the mask, or the layout at that location.
 </details>
 
 ## Go deeper
 
-**Try it.** Write a ten-line script that implements Poisson, Murphy, Seeds and negative-binomial yield and the dies-per-wafer approximation, and plot good dies per wafer against area for a defect density you choose. Then vary D<sub>0</sub> by a factor of 2 either way, and see how fast the large-die end changes. Then take the four-vector example above, write the circuit in Verilog, and check in simulation that each of the four vectors really distinguishes the good circuit from a copy with the fault forced in.
+**Try it.** Script the four yield models and the dies-per-wafer formula, plot good dies per wafer against area, and halve and double D<sub>0</sub>. Then write y = (a AND b) OR c in Verilog and check that the four vectors catch each fault you force in.
 
-**Read.** *VLSI Test Principles and Architectures: Design for Testability* by Laung-Terng Wang, Cheng-Wen Wu and Xiaoqing Wen (Morgan Kaufmann, 2006) is a standard graduate textbook on scan, ATPG and BIST. *Essentials of Electronic Testing for Digital, Memory and Mixed-Signal VLSI Circuits* by Michael Bushnell and Vishwani Agrawal (Springer, 2000) is another standard reference. For yield, B. T. Murphy's "Cost-size optima of monolithic integrated circuits" (Proceedings of the IEEE, 1964) is the origin of the Murphy model, and T. W. Williams and N. C. Brown's "Defect level as a function of fault coverage" (IEEE Transactions on Computers, 1981) is the origin of the defect-level formula. Leachman's notes in the Sources are a short, readable treatment.
+**Read.** *VLSI Test Principles and Architectures* by Wang, Wu and Wen (Morgan Kaufmann, 2006) and *Essentials of Electronic Testing* by Bushnell and Agrawal (Springer, 2000) cover scan, ATPG and BIST. Leachman's notes (Sources) are a short guide to yield.
 
-**Where this goes next.** The next chapter, Transistors at scale, explains the devices whose variation drives binning. After that, the chapter on manufacturing explains the reticle limit and where defects come from, and the chapter on advanced packaging and chiplets takes up the splitting of large dies and the known-good-die problem.
+**Next:** Transistors at scale, then manufacturing, then advanced packaging and chiplets.
