@@ -1,4 +1,4 @@
-// Figures for "High-speed boards: signal integrity, impedance and power integrity". The maths lives in
+// Figures for "High-speed boards and signal integrity". The maths lives in
 // siModel.js (tested in siModel.test.js). The chapter also reuses figures from src/figures/signals/
 // and src/figures/hardware3d/.
 export const figures = {

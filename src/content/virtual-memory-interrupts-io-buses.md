@@ -1,5 +1,5 @@
 ---
-title: Virtual memory, interrupts, I/O and on-chip buses
+title: Virtual memory, interrupts and I/O
 summary: How a processor gives each program its own addresses with page tables and a TLB, reacts to events with traps, talks to devices through registers and DMA, and moves data inside a chip with a valid/ready handshake.
 level: advanced
 minutes: 30

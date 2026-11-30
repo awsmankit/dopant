@@ -1,5 +1,5 @@
 ---
-title: "Verification: testbenches, coverage, assertions and formal"
+title: "Verifying a design"
 summary: How a design is shown to match its specification: testbench parts, constrained-random tests, coverage, UVM, assertions, formal proof, and how to check an AI accelerator against a bit-exact model.
 level: advanced
 minutes: 30

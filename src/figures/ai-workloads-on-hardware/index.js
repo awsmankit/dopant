@@ -1,4 +1,4 @@
-// Figures for "What neural networks ask of hardware: GEMM, convolution and attention".
+// Figures for "What AI models ask of hardware".
 // Data and maths live in workloadModel.js (tested in workloadModel.test.js). The chapter also reuses
 // two figures from src/figures/ai/: linear-layer-intensity-vs-tokens and attention-dataflow.
 export const figures = {

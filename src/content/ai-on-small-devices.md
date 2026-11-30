@@ -1,5 +1,5 @@
 ---
-title: "AI on small devices: running a model on a Pi or a microcontroller"
+title: "Running AI on small devices"
 summary: Run a trained model on a microcontroller or a Raspberry Pi. Check that it fits, shrink it to int8, count its multiply-accumulates to estimate the time, and pick the tools and an add-on AI chip.
 level: intermediate
 minutes: 25

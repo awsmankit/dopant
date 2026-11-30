@@ -1,5 +1,5 @@
 ---
-title: "Choosing a board: Arduino, ESP32, Raspberry Pi Pico, Raspberry Pi"
+title: "Choosing a board"
 summary: How a microcontroller board differs from a Linux single-board computer, what the Uno, ESP32, Pico and Raspberry Pi each offer, how to join 5 V and 3.3 V parts safely, and how to pick a board from what a project needs.
 level: foundation
 minutes: 20

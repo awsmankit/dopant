@@ -1,4 +1,4 @@
-// Numbers and small models for "Microcontrollers: programming a real chip (Arduino)".
+// Numbers and small models for "Microcontrollers and the Arduino".
 // Every constant comes from the chapter's sources (Uno tech-specs.yml, boards.txt, wiring.c and the
 // ATmega328P datasheet DS40002061B); the tests check them against the values printed in the chapter.
 

@@ -1,5 +1,5 @@
 ---
-title: "Number formats and quantization: FP16, BF16, FP8, INT8"
+title: "Number formats for AI"
 summary: The bit layouts, ranges and precisions of the formats AI hardware uses, how scaling and accumulation keep narrow formats accurate, how quantization works, and how format choice sets multiplier cost and the peak numbers on a spec sheet.
 level: advanced
 minutes: 25

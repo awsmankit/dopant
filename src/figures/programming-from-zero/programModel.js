@@ -1,4 +1,4 @@
-// Data and small simulators for "Programming from zero: your first Arduino sketch".
+// Data and small simulators for "Programming from zero: your first sketch".
 // Behaviour follows the Arduino language reference (docs.arduino.cc) and the official Blink and
 // Button examples. Tested in programModel.test.js.
 

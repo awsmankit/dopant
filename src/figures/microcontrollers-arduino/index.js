@@ -1,4 +1,4 @@
-// Figures for "Microcontrollers: programming a real chip (Arduino)". Numbers and models live in
+// Figures for "Microcontrollers and the Arduino". Numbers and models live in
 // mcuModel.js (tested in mcuModel.test.js). The block diagram and pinout of the ATmega328P are
 // registered in ../reading/ and reused here.
 export const figures = {

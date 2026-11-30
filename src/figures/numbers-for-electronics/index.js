@@ -1,4 +1,4 @@
-// Figures for "The numbers of electronics: units, powers of ten and graphs".
+// Figures for "Units, prefixes and reading graphs".
 // Data and maths live in numbersModel.js (tested in numbersModel.test.js).
 export const figures = {
   'prefix-ladder': {

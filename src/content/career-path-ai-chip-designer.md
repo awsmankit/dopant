@@ -1,5 +1,5 @@
 ---
-title: "Your path: from AI engineer to AI chip designer"
+title: "Your path to AI chip design"
 summary: The roles on a chip team and what each hands on, the three that an AI engineer can enter first, the projects that prove each one, and the open tools, communities and papers to keep learning with.
 level: advanced
 minutes: 20

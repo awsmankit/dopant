@@ -1,4 +1,4 @@
-// Virtual pages and the TLB, for the chapter "Virtual memory, interrupts, I/O and on-chip buses".
+// Virtual pages and the TLB, for the chapter "Virtual memory, interrupts and I/O".
 // Pure data and maths; the figures only draw what these functions return.
 
 export const PAGE_BYTES = 4096; // 4 KiB pages (RISC-V Sv39 base page size)

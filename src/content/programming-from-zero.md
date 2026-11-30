@@ -1,5 +1,5 @@
 ---
-title: "Programming from zero: your first Arduino sketch"
+title: "Programming from zero: your first sketch"
 summary: For someone who has never written code. Install the Arduino IDE, upload Blink, read it word by word, then use variables, if and else, the Serial Monitor, and bits, bytes and hex.
 level: foundation
 minutes: 25

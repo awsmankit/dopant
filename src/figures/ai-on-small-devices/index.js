@@ -1,4 +1,4 @@
-// Figures for "AI on small devices: running a model on a Pi or a microcontroller".
+// Figures for "Running AI on small devices".
 // Data and maths live in edgeAiModel.js (tested in edgeAiModel.test.js).
 export const figures = {
   'edge-or-cloud': {

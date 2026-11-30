@@ -1,5 +1,5 @@
 ---
-title: "Connected devices: Wi-Fi and Bluetooth with the ESP32"
+title: "Wi-Fi and Bluetooth with the ESP32"
 summary: What the ESP32's built-in radio adds, and how to put a reading on a web page, an MQTT topic or a phone over Bluetooth, run for months on a battery, and keep passwords out of your code.
 level: intermediate
 minutes: 25

@@ -1,5 +1,5 @@
 ---
-title: "Motors and motor drivers: DC, servo, stepper and brushless"
+title: "Motors and motor drivers"
 summary: Why a pin cannot run a motor, how an H-bridge and PWM set direction and speed, which driver chip to buy and how to wire it, and how servos, steppers and brushless motors are told where to go.
 level: foundation
 minutes: 20

@@ -1,4 +1,4 @@
-// Figures for "Verification: testbenches, coverage, assertions and formal".
+// Figures for "Verifying a design".
 // Data and maths live in verifyModel.js (tested in verifyModel.test.js).
 export const figures = {
   'state-space-explosion': {

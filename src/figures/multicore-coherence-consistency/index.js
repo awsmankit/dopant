@@ -1,4 +1,4 @@
-// Figures for "Multicore: cache coherence and memory consistency".
+// Figures for "Multicore: coherence and consistency".
 // Data and maths live in mesiModel.js, falseSharingModel.js, litmusModel.js and multicoreModel.js, each
 // tested against hand-worked values in its .test.js.
 export const figures = {

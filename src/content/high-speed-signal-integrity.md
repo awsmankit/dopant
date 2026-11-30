@@ -1,5 +1,5 @@
 ---
-title: "High-speed boards: signal integrity, impedance and power integrity"
+title: "High-speed boards and signal integrity"
 summary: When traces become transmission lines, how impedance, reflections, loss, crosstalk and jitter shape a link, how to read an eye diagram, and how a power delivery network is specified from a target impedance.
 level: advanced
 minutes: 35

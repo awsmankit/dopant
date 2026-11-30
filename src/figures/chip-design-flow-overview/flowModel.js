@@ -15,12 +15,12 @@ export const GROUPS = [
 const CH = {
   accel: { id: 'designing-an-ai-accelerator', title: 'Designing an AI accelerator', earlier: true },
   rtl: { id: 'rtl-design-for-synthesis', title: 'RTL design that synthesizes well' },
-  verif: { id: 'verification-uvm-formal', title: 'Verification: testbenches, coverage, assertions and formal' },
-  synth: { id: 'synthesis-standard-cells', title: 'Synthesis, standard cells and reading a netlist' },
-  pd: { id: 'physical-design-reading-layouts', title: 'Physical design: floorplan, place, route, and reading layouts' },
+  verif: { id: 'verification-uvm-formal', title: 'Verifying a design' },
+  synth: { id: 'synthesis-standard-cells', title: 'Synthesis and standard cells' },
+  pd: { id: 'physical-design-reading-layouts', title: 'Physical design: from netlist to layout' },
   signoff: { id: 'timing-closure-signoff', title: 'Timing closure, power integrity and signoff' },
   dft: { id: 'dft-test-yield', title: 'Design for test, yield and binning' },
-  fab: { id: 'manufacturing-lithography', title: 'Manufacturing: wafers, lithography and process steps' },
+  fab: { id: 'manufacturing-lithography', title: 'Manufacturing chips: wafers and lithography' },
   pkg: { id: 'advanced-packaging-chiplets', title: 'Advanced packaging and chiplets' },
   tapeout: { id: 'tapeout-economics-open-silicon', title: 'Tape-out, cost and open-source silicon' },
 };

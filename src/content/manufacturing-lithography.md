@@ -1,5 +1,5 @@
 ---
-title: 'Manufacturing: wafers, lithography and process steps'
+title: 'Manufacturing chips: wafers and lithography'
 summary: How a chip is built layer by layer on a silicon wafer, how lithography prints each layer and what limits it (the Rayleigh criterion, EUV, multi-patterning, OPC), how copper wiring is made, and why one exposure caps the size of a die.
 level: advanced
 minutes: 20

@@ -1,5 +1,5 @@
 ---
-title: "The numbers of electronics: units, powers of ten and graphs"
+title: "Units, prefixes and reading graphs"
 summary: The few maths tools every later chapter relies on, each tried on a part from the bench - unit prefixes, units inside a formula, percentages, squares, log axes, the 63 % rule and decibels.
 level: foundation
 minutes: 25

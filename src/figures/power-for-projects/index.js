@@ -1,4 +1,4 @@
-// Figures for "Power for projects: batteries, LiPo safety and a power budget".
+// Figures for "Batteries and power budgets".
 // Data and maths live in powerProjectsModel.js (tested in powerProjectsModel.test.js).
 export const figures = {
   'cell-discharge-curves': {

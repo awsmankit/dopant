@@ -1,4 +1,4 @@
-// Data and maths for "Connected devices: Wi-Fi and Bluetooth with the ESP32".
+// Data and maths for "Wi-Fi and Bluetooth with the ESP32".
 // Chip facts come from Espressif's datasheets (ESP32 v5.3, ESP32-S2 v1.9, ESP32-S3 v2.2, ESP32-C3 v2.5,
 // ESP32-C6 v1.6, ESP32-C5 v1.5, ESP32-H2 v1.3). Current figures come from the ESP32 datasheet v5.3,
 // Table 4-2 (power modes) and Table 5-4 (RF current). MQTT matching follows the MQTT 3.1.1 standard,

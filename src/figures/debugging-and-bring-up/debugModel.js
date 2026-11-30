@@ -1,4 +1,4 @@
-// Data and maths for the "Debugging hardware and bringing up a new board" figures.
+// Data and maths for the "Debugging and bringing up a new board" figures.
 // Every number here comes from the chapter text (src/content/debugging-and-bring-up.md) or is marked
 // illustrative in the figure that uses it. Tested in debugModel.test.js.
 

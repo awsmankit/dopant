@@ -1,5 +1,5 @@
 ---
-title: "What neural networks ask of hardware: GEMM, convolution and attention"
+title: "What AI models ask of hardware"
 summary: Count the FLOPs and the bytes of the operations inside a neural network, compute their arithmetic intensity, and see which operations a chip must feed with compute and which with memory bandwidth.
 level: advanced
 minutes: 25
