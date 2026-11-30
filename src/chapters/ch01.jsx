@@ -25,9 +25,11 @@ export const chapter = {
             supply, through the parts, and back to the other terminal.
           </p>
           <p>
-            On the bench: a 9 V battery, a switch (S1) and a 1 kΩ resistor (R1). The k stands for
-            kilo, a thousand, so that's 1,000 ohms. The multimeter is set to measure current, so it's
-            wired into the loop at J1.
+            On the bench: a 9 V battery, a switch (S1) and a 1 kΩ resistor (R1). V stands for volts,
+            the unit of how hard a supply pushes. A resistor holds current back, and its strength is
+            measured in ohms (Ω). The k stands for kilo, a thousand, so that's 1,000 ohms. The
+            multimeter is set to measure current, so it's wired into the loop at J1. Open the list of
+            labels under the board if you want to know what any of them mean.
           </p>
         </>
       ),

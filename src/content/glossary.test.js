@@ -18,7 +18,8 @@ test('glossary: no spelling belongs to two terms', () => {
   const owner = new Map();
   for (const g of GLOSSARY) for (const m of g.match) {
     const k = m.toLowerCase();
-    assert.ok(!owner.has(k), `"${m}" is in both ${owner.get(k)} and ${g.term}`);
+    // The same entry may list spellings that differ only by case (mΩ and MΩ); two entries may not share one.
+    assert.ok(!owner.has(k) || owner.get(k) === g.term, `"${m}" is in both ${owner.get(k)} and ${g.term}`);
     owner.set(k, g.term);
   }
 });

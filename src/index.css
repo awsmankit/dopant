@@ -603,6 +603,24 @@ aside.ch-about { padding: 12px 16px; border-radius: 12px; background: #fffaf0; b
 .fk-frame__desc { margin: 0 !important; border: 0 !important; border-top: 1px solid #dfc59a !important; border-radius: 0 !important; background: transparent !important; }
 .fk-frame__desc summary { padding: 8px 16px; font-size: 0.85rem; font-weight: 700; color: var(--ink-2); }
 .fk-frame__desc p { margin: 0 16px 12px; font-size: 0.9rem; }
+/* "Words in this drawing": the abbreviations a drawing uses, explained under it. */
+/* The bench's own label legend (chapter 2), same look as the drawings' word lists. */
+.bench__labels { margin: 8px 0 0; font-size: 0.88rem; }
+.bench__labels summary { cursor: pointer; padding: 6px 0; color: var(--ink-2); }
+.bench__labels summary span { font-weight: 800; }
+.bench__labels dl { margin: 0; padding: 2px 0 8px; display: grid; gap: 6px; }
+.bench__labels dl > div { display: grid; grid-template-columns: minmax(4.5rem, 8rem) 1fr; gap: 4px 12px; line-height: 1.45; }
+.bench__labels dt { font-family: var(--mono); font-weight: 700; }
+.bench__labels dd { margin: 0; }
+@media (max-width: 480px) { .bench__labels dl > div { grid-template-columns: 1fr; } }
+.fk-frame__terms { margin: 0; border-top: 1px solid #dfc59a; }
+.fk-frame__terms summary { padding: 8px 16px; font-size: 0.85rem; color: var(--ink-2); cursor: pointer; }
+.fk-frame__terms summary span { font-weight: 800; }
+.fk-frame__terms dl { margin: 0; padding: 2px 16px 12px; display: grid; gap: 6px; }
+.fk-frame__terms dl > div { display: grid; grid-template-columns: minmax(3.5rem, 7rem) 1fr; gap: 4px 12px; font-size: 0.88rem; line-height: 1.45; }
+.fk-frame__terms dt { font-family: var(--mono); font-weight: 700; overflow-wrap: anywhere; }
+.fk-frame__terms dd { margin: 0; }
+@media (max-width: 480px) { .fk-frame__terms dl > div { grid-template-columns: 1fr; } }
 .fk-loading, .fk-nowebgl { padding: 28px 16px; text-align: center; color: var(--ink-2); font-size: 0.95rem; }
 
 .fk-stage3d { position: absolute; inset: 0; touch-action: none; }

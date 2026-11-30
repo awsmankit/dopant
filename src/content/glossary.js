@@ -7,7 +7,12 @@
 // `exact` is set (used where the singular is an everyday word, such as "a bit").
 // The terms were drawn from a beginner audit of the first eighteen chapters (2026-11-29).
 
-export const GLOSSARY = [
+import { GLOSSARY_ADD_A } from './glossaryAddA.js';
+import { GLOSSARY_ADD_B } from './glossaryAddB.js';
+import { GLOSSARY_ADD_C } from './glossaryAddC.js';
+import { GLOSSARY_ADD_D } from './glossaryAddD.js';
+
+const BASE = [
   // ---- Everyday electricity ----
   { term: 'Voltage', match: ['voltage'], taught: 'voltage-current-resistance', def: 'How hard a supply pushes charge through a circuit, measured in volts (V) between two points.' },
   { term: 'Current', match: ['current'], taught: 'voltage-current-resistance', def: 'How much electric charge flows past a point each second, measured in amperes (A).' },
@@ -499,3 +504,7 @@ export const GLOSSARY = [
   { term: 'NLDM', match: ['NLDM'], taught: 'synthesis-standard-cells', def: "Non-linear delay model: a cell's delay looked up from a table of input slew against output load." },
   { term: 'Technology mapping', match: ['technology mapping'], taught: 'synthesis-standard-cells', def: 'Replacing generic gates with cells from a real library during synthesis.' },
 ];
+
+// Abbreviations, units and symbols found by the rendered-page audit (npm run check:abbreviations), written in
+// three files by first letter. Hover in chapter text, and the "Words in this drawing" list under drawings.
+export const GLOSSARY = [...BASE, ...GLOSSARY_ADD_A, ...GLOSSARY_ADD_B, ...GLOSSARY_ADD_C, ...GLOSSARY_ADD_D];

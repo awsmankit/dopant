@@ -61,6 +61,7 @@ Checks that keep the course honest:
 npm run check:content        # quality gate for every chapter (STRICT_CONTENT=1 for the CI version)
 npm run check:verilog        # compiles every Verilog block (needs iverilog, verilator and yosys)
 npm run check:arduino        # compiles every Arduino sketch (needs arduino-cli; runs in CI)
+npm run check:abbreviations   # lists abbreviations no glossary entry or chapter explains (needs the dev server on :5199)
 npm run figures              # rebuild docs/figure-worklist.md
 ```
 
@@ -92,6 +93,8 @@ and the ESP32.
 - Every physical number traces to a primary source (datasheet, specification, paper) or is marked
   `illustrative` on its drawing. Every simplification is stated to the learner.
 - Every drawing's maths lives in a pure model with a test against hand-worked values.
+- Abbreviations, units and symbols are explained where a learner first meets them: hover definitions in
+  the text, and a "Words in this drawing" list under every drawing, both from `src/content/glossary*.js`.
 - Code in chapters is compiled: Verilog with Icarus, Verilator and Yosys, Arduino with `arduino-cli`.
 - Prices, programmes and dates are dated where they appear ("as of November 2026").
 
