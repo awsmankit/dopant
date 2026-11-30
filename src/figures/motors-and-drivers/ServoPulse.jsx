@@ -5,6 +5,11 @@ import { DragHandle } from '../kit/drag.jsx';
 import { ui } from '../kit/theme.js';
 import { SchematicSvg, Label } from '../electronics/schematic.jsx';
 import { SERVO, servoAngle } from './motorsModel.js';
+import { PARTS, PART_CREDIT } from '../kit/parts/index.js';
+import { PartArt } from '../kit/parts/Part.jsx';
+
+const SERVO_ART = PARTS.servo9gTop;
+const SERVO_PPI = 100; // a 9 g micro servo at about 1.1 px per art unit
 
 // Aha: the servo's angle is set by how long the pulse is, nothing else; the pulse repeats every 20 ms.
 
@@ -30,14 +35,13 @@ export default function ServoPulse() {
   const [us, setUs] = useState(1500);
   const angle = servoAngle(us);
   const set = (v) => setUs(Math.round(Math.max(SERVO.minUs, Math.min(SERVO.maxUs, v))));
-  const [hx, hy] = polar(angle, R - 8);
 
   return (
     <FigureFrame
       title="Pulse width sets the servo angle"
       hint="Drag the orange handle on the end of the pulse and watch the horn turn."
       caption="Every 20 ms (50 times a second) the board sends one pulse. Its width, not the voltage or the duty cycle, tells the servo where to point."
-      illustrative="this servo turns 0° to 180° over 544 to 2400 µs, the Arduino Servo library's default range. Real servos vary: the library's notes put 1000 µs at one end and 2000 µs at the other on standard servos, and many respond from 700 to 2300 µs."
+      illustrative={`this servo turns 0° to 180° over 544 to 2400 µs, the Arduino Servo library's default range. Real servos vary: the library's notes put 1000 µs at one end and 2000 µs at the other on standard servos, and many respond from 700 to 2300 µs. ${PART_CREDIT}`}
       description={`Pulse width ${us} µs in a 20 ms frame: the horn points at ${angle.toFixed(0)} degrees, from 0 at 544 µs to 180 at 2400 µs.`}
       controls={
         <>
@@ -95,12 +99,25 @@ export default function ServoPulse() {
             </g>
           );
         })}
-        <rect x={CX - 70} y={CY - 6} width={140} height={58} rx="8" fill="#2b5fa8" />
-        <text x={CX} y={CY + 40} textAnchor="middle" fontSize="13" fill="#ffffff" fontWeight="700">servo</text>
-        <line x1={CX} y1={CY} x2={hx} y2={hy} stroke={ui.ink2} strokeWidth="18" strokeLinecap="round" />
-        <line x1={CX} y1={CY} x2={hx} y2={hy} stroke="#f7f3ea" strokeWidth="14" strokeLinecap="round" />
-        <circle cx={CX} cy={CY} r="11" fill="#f2efe8" stroke={ui.ink2} strokeWidth="1.5" />
-        <circle cx={CX} cy={CY} r="3.5" fill={ui.ink2} />
+        {/* the servo from above (Fritzing's Dagu 9 g micro servo) with a single-arm horn on its shaft */}
+        <defs>
+          <filter id="sp-drop" x="-10%" y="-20%" width="125%" height="160%">
+            <feDropShadow dx="2" dy="4" stdDeviation="3" floodOpacity="0.3" />
+          </filter>
+        </defs>
+        <g filter="url(#sp-drop)">
+          <PartArt part={SERVO_ART} ppi={SERVO_PPI} at={[CX, CY]} anchor={SERVO_ART.shaft} />
+        </g>
+        <text x={CX + 20} y={CY + 50} textAnchor="middle" fontSize="13" fill={ui.ink} fontWeight="700">servo</text>
+        <g transform={`translate(${CX} ${CY}) rotate(${180 + angle})`} filter="url(#sp-drop)">
+          <path d={`M0,-10 L${R - 10},-5.5 A5.5,5.5 0 0 1 ${R - 10},5.5 L0,10 Z`} fill="#f4f1ea" stroke="#9a948a" strokeWidth="1.2" />
+          {[24, 36, 48, 60, 72].map((d) => (
+            <circle key={d} cx={d} cy="0" r="1.9" fill="#b9b3a8" />
+          ))}
+          <circle r="13" fill="#f4f1ea" stroke="#9a948a" strokeWidth="1.2" />
+          <circle r="5" fill="#c9c4ba" stroke="#8a847a" strokeWidth="1" />
+          <circle r="2" fill="#6d675d" />
+        </g>
         <Label x={CX + 110} y={CY + 30} size={13} color={ui.accent} weight={800}>{`${angle.toFixed(0)}°`}</Label>
       </SchematicSvg>
     </FigureFrame>

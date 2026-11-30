@@ -3,6 +3,9 @@ import FigureFrame from '../kit/FigureFrame.jsx';
 import { Segmented } from '../kit/controls.jsx';
 import { DragHandle } from '../kit/drag.jsx';
 import { ui, signal } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { placeBoard, fitScale } from '../kit/boards/place.js';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { INPUTS, UNO_INPUT, dividerOut, classify, E12_RANGE, formatOhms } from './boardModel.js';
 import { useWidth, pressable } from './boardParts.js';
 
@@ -25,6 +28,20 @@ function zig(x1, y1, x2, y2, n = 6, amp = 7) {
   let d = `M${x1},${y1}`;
   for (let i = 1; i < n * 2; i += 2) d += ` L${x1 + dx * i + px * (i % 4 === 1 ? 1 : -1)},${y1 + dy * i + py * (i % 4 === 1 ? 1 : -1)}`;
   return `${d} L${x2},${y2}`;
+}
+
+// A board's real artwork fitted into a box, under a dark film so the readings on it stay legible.
+function BoardBox({ id, box: [x, y, w, h] }) {
+  const art = BOARD_ART[id];
+  const turn = id.startsWith('pico') ? 90 : 0;
+  const k = fitScale(art, w, h, turn);
+  const at = placeBoard(art, { x: 0, y: 0, k, turn });
+  return (
+    <g aria-hidden="true">
+      <BoardImage board={art} x={x + (w - at.w) / 2} y={y + (h - at.h) / 2} k={k} turn={turn} />
+      <rect x={x} y={y} width={w} height={h} rx="8" fill="#101010" opacity="0.55" />
+    </g>
+  );
 }
 
 const ZONE = {
@@ -86,7 +103,7 @@ export default function LogicLevelBridge() {
       kind="interactive"
       hint="Click the orange jumper wire to remove it, then drag the two resistor values. Pick other boards on the tabs."
       caption="The input sees Vout = Vin × R2 / (R1 + R2). With the jumper in place the full 5 V reaches a pin rated for 3.6 V or less. 1 kΩ and 2.2 kΩ give 3.44 V: safe for the ESP32 and Pico, still too high for the Pi 5, which allows 3.3 V."
-      illustrative="The output is taken as exactly 5 V or 3.3 V and the input draws no current. Limits are each datasheet's input-voltage range."
+      illustrative={`The output is taken as exactly 5 V or 3.3 V and the input draws no current. Limits are each datasheet's input-voltage range. ${boardCredits('uno', 'esp32', 'pico', 'pico2', 'pi5')}`}
       description={`${srcName} output at ${vin} V to the ${rxName} input. ${jumper ? 'Jumper in: connected directly.' : `Divider: R1 ${formatOhms(r1)}, R2 ${formatOhms(r2)}.`} Pin voltage ${fmt(vPin)}. ${verdict}`}
       controls={
         <Segmented
@@ -102,7 +119,7 @@ export default function LogicLevelBridge() {
     >
       <svg ref={svgRef} className="fk-svg" viewBox={`0 0 ${G.W} ${G.H}`} role="group" aria-label="Divider between two boards, and a voltage gauge">
         {/* source */}
-        <rect x={G.src[0]} y={G.src[1]} width={G.src[2]} height={G.src[3]} rx="8" fill={forward ? '#1f6e8c' : '#2f5d46'} />
+        <BoardBox id={forward ? 'uno' : other} box={G.src} />
         <text x={G.src[0] + G.src[2] / 2} y={G.src[1] + 24} fontSize={fs + 1} fontWeight="800" fill="#fff" textAnchor="middle">{srcName}</text>
         <text x={G.src[0] + G.src[2] / 2} y={G.src[1] + 42} fontSize={fs - 1} fill="#e8f2f6" textAnchor="middle">output HIGH</text>
         <text x={G.src[0] + G.src[2] / 2} y={G.src[1] + 74} fontSize={fs + 2} fontWeight="800" fill="#ffd9a8" textAnchor="middle">{vin} V</text>
@@ -153,7 +170,7 @@ export default function LogicLevelBridge() {
         </g>
 
         {/* receiver */}
-        <rect x={rxX} y={G.rx[1]} width={G.rx[2]} height={G.rx[3]} rx="8" fill={forward ? '#2f5d46' : '#1f6e8c'} />
+        <BoardBox id={forward ? other : 'uno'} box={G.rx} />
         <text x={rxX + G.rx[2] / 2} y={G.rx[1] + 24} fontSize={fs + 1} fontWeight="800" fill="#fff" textAnchor="middle">{rxName}</text>
         <text x={rxX + G.rx[2] / 2} y={G.rx[1] + 42} fontSize={fs - 1} fill="#e3efe7" textAnchor="middle">input pin</text>
         <text x={rxX + G.rx[2] / 2} y={G.rx[1] + 74} fontSize={fs + 2} fontWeight="800" fill={zone === 'over' ? '#ffb3b3' : '#ffd9a8'} textAnchor="middle">{fmt(vPin)}</text>

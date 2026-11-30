@@ -47,7 +47,7 @@ export default function PwmSpeed() {
       title="Duty cycle sets the average voltage, and the speed"
       hint="Drag the orange handle on the falling edge of the first pulse."
       caption="The motor gets either the full 6 V or nothing, 490 times a second. The share of time on sets the average voltage, and the speed follows the average."
-      illustrative="ideal motor with no load, whose speed is proportional to the average voltage; driver losses are ignored. Full speed is Adafruit's measured 250 rpm at 6 V for its TT motor."
+      illustrative="ideal motor with no load, whose speed is proportional to the average voltage; driver losses are ignored. Full speed is Adafruit's measured 250 rpm at 6 V for its TT motor. The wheel is the usual 65 mm one for TT motors, drawn by Dopant."
       description={`analogWrite value ${value}: duty cycle ${(d * 100).toFixed(1)} %, average ${avg.toFixed(2)} V of 6 V, ideal speed ${Math.round(rpm)} rpm of ${FULL_RPM}.`}
       controls={
         <>
@@ -92,13 +92,32 @@ export default function PwmSpeed() {
 
         {/* wheel and speed */}
         <Label x={WX} y={30} anchor="middle" size={13} color={ui.ink} weight={800}>Wheel</Label>
-        <circle cx={WX} cy={WY} r="48" fill="#3a3a3a" />
-        <circle cx={WX} cy={WY} r="34" fill="#d9d2c4" stroke={ui.ink2} />
-        <Spinner cx={WX} cy={WY} speed={(rpm / FULL_RPM) * 1.6} radius={34}>
-          {[0, 60, 120, 180, 240, 300].map((a) => (
-            <line key={a} x1={0} y1={0} x2={30 * Math.cos((a * Math.PI) / 180)} y2={30 * Math.sin((a * Math.PI) / 180)} stroke={ui.ink2} strokeWidth="3" strokeLinecap="round" />
+        {/* a 65 mm robot wheel, face on: rubber tyre with tread blocks on a yellow hub (drawn by Dopant) */}
+        <defs>
+          <radialGradient id="pwm-tyre" cx="0.5" cy="0.5" r="0.5">
+            <stop offset="0.72" stopColor="#2a2a2d" />
+            <stop offset="0.86" stopColor="#3b3c40" />
+            <stop offset="1" stopColor="#161618" />
+          </radialGradient>
+          <radialGradient id="pwm-hub" cx="0.42" cy="0.38" r="0.7">
+            <stop offset="0" stopColor="#ffe27a" />
+            <stop offset="0.7" stopColor="#f2c230" />
+            <stop offset="1" stopColor="#c99a12" />
+          </radialGradient>
+        </defs>
+        <circle cx={WX + 3} cy={WY + 5} r="49" fill="#000" opacity="0.15" />
+        <circle cx={WX} cy={WY} r="49" fill="url(#pwm-tyre)" />
+        <Spinner cx={WX} cy={WY} speed={(rpm / FULL_RPM) * 1.6} radius={50}>
+          {Array.from({ length: 28 }, (_, i) => (
+            <rect key={i} x="-2.2" y="-49.5" width="4.4" height="6" rx="1" fill="#141416" transform={`rotate(${(i * 360) / 28})`} />
           ))}
-          <circle r="7" fill={ui.accent} />
+          <circle r="33" fill="url(#pwm-hub)" stroke="#a87f0c" strokeWidth="1" />
+          {[0, 60, 120, 180, 240, 300].map((a) => (
+            <path key={a} d="M10,-6 L27,-11 A29,29 0 0 1 27,11 L10,6 Z" fill="#2a2a2d" opacity="0.85" transform={`rotate(${a + 30})`} />
+          ))}
+          <circle r="10" fill="#f2c230" stroke="#a87f0c" strokeWidth="1" />
+          <path d="M-3.2,-2 h6.4 v4 h-6.4 Z" fill="#3a2a05" />
+          <circle cx="-14" cy="-20" r="5" fill="#fff" opacity="0.25" />
         </Spinner>
         <rect x={WX - barW / 2} y={WY + 70} width={barW} height={14} rx="7" fill="#fffaf0" stroke={ui.grid} />
         <rect x={WX - barW / 2} y={WY + 70} width={(barW * rpm) / FULL_RPM} height={14} rx="7" fill={ui.ok} />

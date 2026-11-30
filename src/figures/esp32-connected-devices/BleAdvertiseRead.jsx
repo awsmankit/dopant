@@ -4,6 +4,8 @@ import { Button, Readout } from '../kit/controls.jsx';
 import { DragHandle } from '../kit/drag.jsx';
 import { useReducedMotion } from '../kit/hooks.js';
 import { ui } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { useContainerWidth } from '../signals/useContainerWidth.js';
 import { BLE_NAME, ESS_UUID, TEMP_UUID, encodeTemperature, decodeTemperature, rawFromBytes, hex2 } from './esp32Model.js';
 import { clickable, HALO } from './clickable.js';
@@ -72,7 +74,7 @@ export default function BleAdvertiseRead() {
       kind="interactive"
       hint="Tap the glowing item on the phone to connect and read; drag the thermometer to change the temperature."
       caption="The ESP32 advertises its name until a phone connects. The phone then sees a service holding a characteristic, and reading it returns two bytes that the Temperature standard turns into °C."
-      illustrative="the phone screen is a generic BLE scanner app; advertising and connecting take several radio packets each."
+      illustrative={`the phone screen is a generic BLE scanner app; advertising and connecting take several radio packets each. ${boardCredits('esp32')}`}
       description={description}
       controls={
         <>
@@ -106,10 +108,11 @@ export default function BleAdvertiseRead() {
 
         {/* ESP32 */}
         <g transform={`translate(${ex} ${ey})`}>
-          <rect x="-30" y="-36" width="60" height="72" rx="5" fill="#1f3b5a" />
-          <rect x="-18" y="-24" width="36" height="30" rx="2" fill="#c3c8cf" />
-          <text y="2" textAnchor="middle" fontSize="9" fontWeight="700" fill={ui.ink}>ESP32</text>
-          <path d="M -12 -32 h 24 v -6" stroke="#d8b04c" strokeWidth="2" fill="none" />
+          {/* the ESP32-DevKitC standing up, antenna on top */}
+          <BoardImage board={BOARD_ART.esp32} x={-21} y={-32} k={1.5} turn={-90} />
+          <rect x="-16" y="-7" width="32" height="12" rx="3" fill="#101010" opacity="0.78" />
+          <text y="2" textAnchor="middle" fontSize="9" fontWeight="700" fill="#fff">ESP32</text>
+          <rect x="-28" y="17" width="56" height="12" rx="3" fill="#101010" opacity="0.78" />
           <text y="26" textAnchor="middle" fontSize="9" fill="#e8e2d6">GATT server</text>
         </g>
 

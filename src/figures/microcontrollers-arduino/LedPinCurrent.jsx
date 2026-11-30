@@ -4,14 +4,17 @@ import FigureFrame from '../kit/FigureFrame.jsx';
 import { Readout, Button } from '../kit/controls.jsx';
 import { ui, signal } from '../kit/theme.js';
 import { SchematicSvg, Label, Wire, Resistor, Diode, Ground, Dot, CurrentArrow, ValueKnob } from '../electronics/schematic.jsx';
+import { PARTS, RESISTOR, resistorSrc, PART_CREDIT } from '../kit/parts/index.js';
+import { PartArt, Lead, LedGlowDef } from '../kit/parts/Part.jsx';
+import { colorBands } from '../../sim/resistors.js';
 import { UNO, LED_VF, LED_RESISTORS, ledCurrent, pinCurrentZone, fmtMa, fmtOhm } from './mcuModel.js';
 
 // Pin 8 driven HIGH feeds a series resistor and a red LED. Drag the resistor's knob: the current gauge
 // on the right shows where it sits against Arduino's 20 mA recommendation and the 40 mA absolute maximum.
 
-const WIDE = { W: 670, H: 290 };
-const NARROW = { W: 420, H: 372 };
-const HG = { left: 40, right: 390, top: 276, h: 26 }; // horizontal gauge on phones
+const WIDE = { W: 670, H: 352 };
+const NARROW = { W: 420, H: 470 };
+const HG = { left: 40, right: 390, top: 374, h: 26 }; // horizontal gauge on phones
 const Y = 112; // signal wire
 const G = { x: 520, top: 44, bottom: 244, maxA: 0.05 };
 const gy = (a) => G.bottom - (Math.min(a, G.maxA) / G.maxA) * (G.bottom - G.top);
@@ -20,6 +23,36 @@ const ZONE = {
   over: { tone: 'bad', text: 'Above the 20 mA recommendation. Do not design here.' },
   damage: { tone: 'bad', text: 'Above the 40 mA absolute maximum: the pin may be damaged.' },
 };
+
+// The same two parts as they look on the bench: the resistor's bands spell its value, and the LED
+// glows with the current. Fritzing artwork (see kit/parts).
+const R_PPI = 210;
+const LED = PARTS.led5mmRed;
+const L_PPI = 130;
+const BENCH = { x: 30, y: 296 };
+
+function BenchParts({ ohms, glow }) {
+  const bands = colorBands(ohms);
+  const k = R_PPI / RESISTOR.perInch;
+  const rw = RESISTOR.width * k;
+  const lk = L_PPI / LED.perInch;
+  const anode = [BENCH.x + rw + 8, BENCH.y];
+  const legTop = BENCH.y - 9;
+  const dome = [anode[0] + (LED.pins.anode[0] - LED.dome[0]) * lk, legTop - (LED.height - LED.dome[1]) * lk];
+  const cathodeX = anode[0] + (LED.pins.anode[0] - LED.pins.cathode[0]) * lk;
+  return (
+    <g aria-hidden="true">
+      <Label x={cathodeX + 26} y={BENCH.y - 22} size={11} weight={700} color={ui.ink}>on the bench</Label>
+      <Label x={cathodeX + 26} y={BENCH.y - 6} size={11} color={ui.ink2}>{`bands: ${bands.map((b) => b.name).join(', ')}`}</Label>
+      <Lead d={`M${BENCH.x + rw - 3},${BENCH.y} L${anode[0]},${BENCH.y}`} w={2.2} />
+      <PartArt part={RESISTOR} src={resistorSrc(bands.map((b) => b.hex))} ppi={R_PPI} at={[BENCH.x, BENCH.y]} anchor={[0, RESISTOR.pins[0][1]]} />
+      <Lead d={`M${anode[0]},${legTop} L${anode[0]},${BENCH.y}`} w={2.2} />
+      <Lead d={`M${cathodeX},${legTop} L${cathodeX},${BENCH.y + 8}`} w={2.2} />
+      <PartArt part={LED} ppi={L_PPI} at={[anode[0], legTop]} anchor={[LED.pins.anode[0], LED.height]} flip />
+      {glow > 0.02 && <circle cx={dome[0]} cy={dome[1]} r={10 + 22 * glow} fill="url(#lpc-glow)" opacity={0.3 + 0.7 * glow} />}
+    </g>
+  );
+}
 
 export default function LedPinCurrent() {
   const svgRef = useRef(null);
@@ -39,7 +72,7 @@ export default function LedPinCurrent() {
       kind="interactive"
       hint="Drag the orange knob under the resistor to change its value."
       caption="The resistor sets the current: (5 V − 2 V) ÷ R. Arduino recommends at most 20 mA per pin. The 40 mA in the datasheet is the absolute maximum, a damage limit, not a target."
-      illustrative="the red LED is treated as a fixed 2 V drop, and the pin's own resistance (at most about 40 Ω) is ignored, as in a first calculation."
+      illustrative={`the red LED is treated as a fixed 2 V drop, and the pin's own resistance (at most about 40 Ω) is ignored, as in a first calculation. ${PART_CREDIT}`}
       description={`Pin 8 at 5 V drives a ${fmtOhm(r)} resistor and a red LED to ground. Current ${fmtMa(i)}. ${ZONE[zone].text}`}
       controls={
         <>
@@ -51,6 +84,10 @@ export default function LedPinCurrent() {
       }
     >
       <SchematicSvg svgRef={svgRef} width={W} height={H} label="A pin driving a resistor and LED, with a current gauge">
+        <defs>
+          <LedGlowDef id="lpc-glow" />
+        </defs>
+        <BenchParts ohms={r} glow={glow} />
         {/* the chip and its output driver */}
         <rect x="16" y="40" width="140" height="150" rx="8" fill="#fffaf0" stroke={ui.ink} strokeWidth="2" />
         <Label x={86} y={64} anchor="middle" size={13} weight={700} color={ui.ink}>ATmega328P</Label>

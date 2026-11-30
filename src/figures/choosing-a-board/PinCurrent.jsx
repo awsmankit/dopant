@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
-import { ui, materials } from '../kit/theme.js';
+import { ui } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { placeBoard, fitScale } from '../kit/boards/place.js';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { log10 } from '../kit/scales.js';
 import { PIN_LIMITS, LOADS, loadCurrent, pinVerdict } from './boardModel.js';
 import { useWidth, pressable } from './boardParts.js';
@@ -10,7 +13,19 @@ import { useWidth, pressable } from './boardParts.js';
 
 const BOARD_IDS = ['uno', 'esp32', 'pico', 'pi5'];
 const NAMES = { uno: 'Uno', esp32: 'ESP32', pico: 'Pico', pi5: 'Pi 5' };
-const COLORS = { uno: '#1f6e8c', esp32: '#26262a', pico: materials.solderMask.color, pi5: materials.solderMask.color };
+// The real boards (kit/boards); the Pico is turned on its side to fit the same box.
+const TURN = { uno: 0, esp32: 0, pico: 90, pi5: 0 };
+
+/** Where the board sits in its box (room left for overhanging sockets) and where its output pin is. */
+function boardPlace(id, [bx, by, bw, bh]) {
+  const art = BOARD_ART[id];
+  const k = fitScale(art, bw * 0.86, bh, TURN[id]);
+  const at = placeBoard(art, { x: 0, y: 0, k, turn: TURN[id] });
+  const x = bx + (bw - at.w) / 2 + (id === 'esp32' ? -bw * 0.05 : id === 'uno' ? bw * 0.05 : 0);
+  const y = by + (bh - at.h) / 2;
+  const placed = placeBoard(art, { x, y, k, turn: TURN[id] });
+  return { art, x, y, k, pin: placed.point(art.pin) };
+}
 const LOAD_IDS = ['led', 'motorRun', 'motorStart', 'driver'];
 const FLOOR = 0.1;
 const fmtmA = (v) => (v === 0 ? '≈ 0 mA' : v >= 1000 ? `${+(v / 1000).toFixed(2)} A` : v >= 100 ? `${Math.round(v)} mA` : `${v.toFixed(1)} mA`);
@@ -46,7 +61,8 @@ export default function PinCurrent() {
     ? { W: 400, H: 400, fs: 13, b: [10, 30, 150, 110], tabs: [10, 172, 72], cards: [184, 20, 208, 48], bar: [20, 380, 320] }
     : { W: 780, H: 372, fs: 13, b: [20, 40, 190, 120], tabs: [20, 172, 92], cards: [440, 26, 320, 46], bar: [40, 740, 310] };
   const { fs } = G;
-  const pin = { x: G.b[0] + G.b[2], y: G.b[1] + G.b[3] / 2 };
+  const place = boardPlace(board, G.b);
+  const { pin } = place;
   const cardY = (i) => G.cards[1] + i * (G.cards[3] + 10);
   const sx = log10([FLOOR, 3000], [G.bar[0], G.bar[1]]);
   const by = G.bar[2];
@@ -68,17 +84,20 @@ export default function PinCurrent() {
       kind="interactive"
       hint="Click a load to wire it to the pin, and click a board to change the limit."
       caption="Every board’s pins supply milliamps: enough for an LED or a signal. A small motor needs hundreds of milliamps running and over an amp to start, so it always goes through a driver with its own supply."
-      illustrative="The LED is a red one taken as 2.0 V with 330 Ω. Motor currents are Adafruit’s bench measurements of its TT gear motor at 3 V: 150 mA running free, 1.1 A stalled, which is also what it draws for an instant as it starts. The axis is logarithmic."
-      description={`${NAMES[board]} pin: ${lim.pinText}; ${lim.totalText}. Load: ${LOADS[load].name}, ${fmtmA(mA)}. ${verdict}`}
+      illustrative={`The LED is a red one taken as 2.0 V with 330 Ω. Motor currents are Adafruit’s bench measurements of its TT gear motor at 3 V: 150 mA running free, 1.1 A stalled, which is also what it draws for an instant as it starts. The axis is logarithmic. ${boardCredits('uno', 'esp32', 'pico', 'pi5')}`}
+      description={`${NAMES[board]} pin (${BOARD_ART[board].pin.label}): ${lim.pinText}; ${lim.totalText}. Load: ${LOADS[load].name}, ${fmtmA(mA)}. ${verdict}`}
     >
       <svg ref={svgRef} className="fk-svg" viewBox={`0 0 ${G.W} ${G.H}`} role="group" aria-label="A board pin, four loads and a current scale">
-        {/* board */}
-        <rect x={G.b[0]} y={G.b[1]} width={G.b[2]} height={G.b[3]} rx="8" fill={COLORS[board]} />
-        <text x={G.b[0] + 14} y={G.b[1] + 26} fontSize={fs + 2} fontWeight="800" fill="#fff">{NAMES[board]}</text>
-        <text x={G.b[0] + 14} y={G.b[1] + 46} fontSize={fs - 1} fill="#e8f2f6">{`${lim.v} V output pin`}</text>
-        <rect x={pin.x - 8} y={pin.y - 7} width="14" height="14" rx="2" fill={materials.gold.color} stroke="#fff" />
+        {/* board: its real artwork, the output pin ringed */}
+        <BoardImage board={place.art} x={place.x} y={place.y} k={place.k} turn={TURN[board]} />
+        <g transform={`translate(${G.b[0] + 4} ${G.b[1] + G.b[3] - 44})`}>
+          <rect width={narrow ? 112 : 126} height="42" rx="7" fill="#141414" opacity="0.8" />
+          <text x="10" y="18" fontSize={fs + 2} fontWeight="800" fill="#fff">{NAMES[board]}</text>
+          <text x="10" y="34" fontSize={fs - 1} fill="#e8f2f6">{`${lim.v} V output pin`}</text>
+        </g>
         {/* wire to the chosen load */}
-        <path d={`M${pin.x + 6},${pin.y} C${pin.x + 50},${pin.y} ${cx - 50},${cy} ${cx},${cy}`} fill="none" stroke={ok ? ui.accent : ui.bad} strokeWidth={ok ? 3 : 5} strokeLinecap="round" />
+        <path d={`M${pin.x},${pin.y} C${pin.x + 50},${pin.y} ${cx - 50},${cy} ${cx},${cy}`} fill="none" stroke={ok ? ui.accent : ui.bad} strokeWidth={ok ? 3 : 5} strokeLinecap="round" />
+        <circle cx={pin.x} cy={pin.y} r="4.5" fill={ok ? ui.accent : ui.bad} stroke="#fff" strokeWidth="1.5" />
         {!ok && (
           <text x={(pin.x + cx) / 2} y={(pin.y + cy) / 2 - 10} fontSize={fs + 1} fontWeight="800" fill={ui.bad} textAnchor="middle">too much</text>
         )}

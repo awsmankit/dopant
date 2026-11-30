@@ -3,6 +3,8 @@ import FigureFrame from '../kit/FigureFrame.jsx';
 import { StepControls } from '../kit/controls.jsx';
 import { useStepper } from '../kit/hooks.js';
 import { ui } from '../kit/theme.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { useContainerWidth } from '../signals/useContainerWidth.js';
 import { WIFI_STEPS, EXAMPLE_IP, EXAMPLE_READING } from './esp32Model.js';
 import { clickable, HALO } from './clickable.js';
@@ -14,9 +16,8 @@ const NAMES = { esp: 'ESP32', router: 'Wi-Fi router', laptop: 'Laptop browser' }
 function Esp({ x, y, ip }) {
   return (
     <g transform={`translate(${x} ${y})`}>
-      <rect x="-34" y="-22" width="68" height="44" rx="5" fill="#1f3b5a" />
-      <rect x="-20" y="-14" width="30" height="24" rx="2" fill="#c3c8cf" />
-      <path d="M 14 -18 h 14 v 6 h -10 v 6 h 10" stroke="#d8b04c" strokeWidth="2" fill="none" />
+      {/* the ESP32-DevKitC, antenna end to the right */}
+      <BoardImage board={BOARD_ART.esp32} x={-34} y={-18} k={1.3} />
       {ip && (
         <text y="38" textAnchor="middle" fontSize="11.5" fontWeight="700" fill={ui.ok} {...HALO}>{ip}</text>
       )}
@@ -91,7 +92,7 @@ export default function WifiJoinServe() {
       kind="animation"
       hint="Click the glowing device to send the next message, or press Play."
       caption="Joining gives the ESP32 an address on your network; serving a page is answering a browser that asks for that address. Each message is one line of the sketch."
-      illustrative="the address 192.168.1.42 is an example; your router picks the real one. The password check and the address hand-out each take several radio messages, drawn here as one arrow."
+      illustrative={`the address 192.168.1.42 is an example; your router picks the real one. The password check and the address hand-out each take several radio messages, drawn here as one arrow. ${boardCredits('esp32')}`}
       description={`Step ${step + 1} of ${n}: ${s.caption} Code: ${s.code}`}
       controls={<StepControls stepper={stepper} count={n} caption={s.caption} />}
     >

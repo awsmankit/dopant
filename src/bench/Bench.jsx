@@ -112,7 +112,8 @@ export default function Bench({ bench, result, reading, dispatch, canRecord, onR
       <div className="bench__board">
         <BoardSvg bench={bench} result={result} dispatch={dispatch} />
         <p className="bench__legend">
-          Moving dots show conventional current, from + to −.
+          Moving dots show conventional current, from + to −. Part artwork: Fritzing project, CC-BY-SA 3.0;
+          the USB charger, bench supply and probes are drawn by Dopant.
         </p>
       </div>
 

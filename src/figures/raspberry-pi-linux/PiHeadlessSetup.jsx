@@ -4,6 +4,8 @@ import { StepControls } from '../kit/controls.jsx';
 import { useStepper } from '../kit/hooks.js';
 import { ui } from '../kit/theme.js';
 import { useContainerWidth } from '../signals/useContainerWidth.js';
+import BoardImage from '../kit/boards/BoardImage.jsx';
+import { BOARD_ART, boardCredits } from '../kit/boards/index.js';
 import { SETUP_STEPS, unplugVerdict } from './piModel.js';
 
 // Setting up a Pi with no screen, step by step: Imager on the laptop, the card moving to the Pi, SSH,
@@ -11,6 +13,7 @@ import { SETUP_STEPS, unplugVerdict } from './piModel.js';
 // safe to unplug now?".
 
 const MONO = 'ui-monospace, Menlo, monospace';
+const PI4 = BOARD_ART.pi4; // Imager's device choice in step 1
 const PROMPT = { laptop: 'you@laptop:~ $', pi: 'you@mypi:~ $' };
 
 function ImagerScreen({ x, y, w, h, step }) {
@@ -64,12 +67,15 @@ export default function PiHeadlessSetup() {
   // layout
   const W = narrow ? 420 : 700;
   const L = narrow ? { x: 14, y: 30, w: 190, h: 130 } : { x: 30, y: 30, w: 260, h: 160 };
-  const P = narrow ? { x: 250, y: 46, w: 150, h: 96 } : { x: 440, y: 50, w: 220, h: 140 };
+  const P0 = narrow ? { x: 250, y: 46, w: 150 } : { x: 440, y: 50, w: 220 };
+  const pk = P0.w / PI4.size.w; // px per mm
+  const P = { ...P0, h: PI4.size.h * pk };
+  const usbC = { x: P.x + (PI4.parts.power.x + PI4.parts.power.w / 2) * pk, y: P.y + (PI4.parts.power.y + PI4.parts.power.h) * pk };
   const T = narrow ? { x: 10, y: 252, w: 400 } : { x: 30, y: 300, w: 640 };
   const history = SETUP_STEPS.slice(0, step + 1).flatMap((st) => st.lines);
   const termLines = history.slice(-5);
   const H = T.y + 5 * 20 + 26;
-  const plug = { x: P.x + 30, y: P.y + P.h + 62 };
+  const plug = { x: usbC.x, y: P.y + P.h + 62 };
   const cardAt = s.card === 'laptop' ? { x: L.x + L.w + 2, y: L.y + L.h - 44 } : { x: P.x - 16, y: P.y + P.h / 2 - 19 };
   const screen = { x: L.x + 10, y: L.y + 10, w: L.w - 20, h: L.h - 24 };
   const ledColor = powered ? '#3fd17a' : '#555';
@@ -82,7 +88,7 @@ export default function PiHeadlessSetup() {
       kind="animation"
       hint="Step through the set-up with Next or Play. At any step, click the power plug under the Pi to ask whether unplugging now is safe."
       caption="Everything happens from your laptop: Imager writes the card, SSH gives you the Pi's command line. The only safe moment to pull the power is after sudo poweroff has finished."
-      illustrative="the hostname mypi and the username you are examples; you choose your own in Imager."
+      illustrative={`the hostname mypi and the username you are examples; you choose your own in Imager. The status light is drawn as a label, not where the board's LEDs sit. ${boardCredits('pi4')}`}
       description={`Step ${step + 1} of ${SETUP_STEPS.length}, ${s.title}: ${s.caption} The card is in the ${s.card === 'laptop' ? 'laptop' : 'Pi'}. ${verdict ? `Plug pulled: ${verdict.text}` : ''}`}
       controls={<StepControls stepper={{ ...stepper, setStep: (n) => stepper.setStep(n) }} count={SETUP_STEPS.length} caption={`${step + 1}. ${s.title}: ${s.caption}`} />}
     >
@@ -111,15 +117,17 @@ export default function PiHeadlessSetup() {
 
         {/* the Pi */}
         <text x={P.x + P.w / 2} y={P.y - 12} textAnchor="middle" fontSize="13" fontWeight="700" fill={s.where === 'pi' ? ui.accent : ui.ink}>Raspberry Pi (mypi)</text>
-        <rect x={P.x} y={P.y} width={P.w} height={P.h} rx="10" fill="#1d6b45" stroke={s.where === 'pi' ? ui.accent : 'none'} strokeWidth="3" />
-        <rect x={P.x + 14} y={P.y + 8} width={P.w - 50} height={12} fill="#2b2b2e" />
-        <rect x={P.x + P.w * 0.4} y={P.y + P.h * 0.38} width={P.w * 0.22} height={P.w * 0.22} rx="3" fill="#c3c8cf" />
-        <circle cx={P.x + P.w - 20} cy={P.y + P.h - 18} r="6" fill={ledColor} stroke="#000" />
-        <text x={P.x + P.w - 30} y={P.y + P.h - 14} textAnchor="end" fontSize="10.5" fill="#fff">{!powered ? 'off' : s.shutdown ? 'green: safe flashes' : 'running'}</text>
+        <BoardImage board={PI4} x={P.x} y={P.y} k={pk} />
+        <rect x={P.x - 3} y={P.y - 3} width={P.w + 6} height={P.h + 6} rx="9" fill="none" stroke={s.where === 'pi' ? ui.accent : 'none'} strokeWidth="3" />
+        <g transform={`translate(${P.x + 6} ${P.y + P.h * 0.62})`}>
+          <rect width={narrow ? 104 : 128} height="20" rx="6" fill="#101010" opacity="0.78" />
+          <circle cx="11" cy="10" r="5.5" fill={ledColor} stroke="#000" />
+          <text x="21" y="14" fontSize="10.5" fill="#fff">{!powered ? 'off' : s.shutdown ? 'green: safe flashes' : 'running'}</text>
+        </g>
         <Card {...cardAt} />
 
         {/* power cable and plug */}
-        <path d={`M${P.x + 30},${P.y + P.h} L${P.x + 30},${plug.y - 14}`} stroke="#2b2b2e" strokeWidth="5" />
+        <path d={`M${usbC.x},${usbC.y} L${usbC.x},${plug.y - 14}`} stroke="#2b2b2e" strokeWidth="5" />
         <g
           role="button"
           tabIndex={0}

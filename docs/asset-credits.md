@@ -42,3 +42,127 @@ asset copied into the repository. Assets under CC-BY-SA stay under CC-BY-SA, inc
   https://creativecommons.org/publicdomain/zero/1.0/ (no attribution required; credited anyway).
 - **Changes:** 2000 px copy cropped by 8 px on each side, rotated 90°, colour saturation reduced to
   72 %, resized to 768 × 848 px and saved as WebP quality 65 (188 KB).
+
+## Landing page "Zoom in" story: graphics card, GPU package, die, FinFET render
+
+- **Files:** `src/landing/assets/zoom-board-gtx780.webp`, `zoom-package-vega10.webp`,
+  `zoom-die-vega10.webp`, `zoom-finfet-render.webp`.
+- **Used by:** the landing page's zoom story (`src/landing/ZoomStory.jsx`) and, through its exports, the
+  figure `chip-zoom`. Credited under the stage: "Photos: NVIDIA (CC BY 2.0), Fritzchens Fritz (CC0)".
+  The board and the package/die are two different GPUs; the stage note says so.
+- **Graphics card (`zoom-board-gtx780.webp`, 108 KB):** NVIDIA GeForce GTX 780 board, heatsink removed.
+  Wikimedia Commons, https://commons.wikimedia.org/wiki/File:NVIDIA_GeForce_GTX_780_PCB-Front.jpg, from
+  NVIDIA's Flickr account (GBPublic_PR), https://www.flickr.com/photos/83620044@N06/8800935020
+  (photographer Raymond Yuen, copyright NVIDIA Corporation). **Licence:** Creative Commons Attribution 2.0
+  Generic (CC BY 2.0), https://creativecommons.org/licenses/by/2.0/. Fetched 2026-11-30. **Changes:**
+  1920 px copy; white background removed (flood fill from the edges), cropped to the board, a soft shadow
+  added, resized to 1100 × 524 px, WebP quality 78.
+- **GPU package (`zoom-package-vega10.webp`, 72 KB):** AMD Vega 10 (Radeon RX Vega 64 engineering
+  sample) package top: the die beside two HBM2 stacks on a silicon interposer. Wikimedia Commons,
+  https://commons.wikimedia.org/wiki/File:AMD@14nm@GCN_5th_gen@Vega10@Radeon_RX_Vega_64@ES-Sample@_DSC01120.jpg
+  (from https://www.flickr.com/photos/130561288@N04/39427642975/; FlickreviewR 2 confirmed CC0 on
+  2024-03-01). **Author:** Fritzchens Fritz. **Licence:** CC0 1.0,
+  https://creativecommons.org/publicdomain/zero/1.0/. Fetched 2026-11-30. **Changes:** 1920 px copy
+  cropped to a square, resized to 1000 × 1000 px, WebP quality 74.
+- **Die (`zoom-die-vega10.webp`, 181 KB):** the same Vega 10 die etched to the polysilicon layer,
+  26.10 × 19.53 mm. Wikimedia Commons,
+  https://commons.wikimedia.org/wiki/File:AMD@14nm@GCN_5th_gen@Vega10@Radeon_RX_Vega_64@ES-Sample@_DSCx6_polysilicon_microscope_stitched@5x.jpg
+  (from https://www.flickr.com/photos/130561288@N04/40482186211/; FlickreviewR 2 confirmed CC0 on
+  2020-11-06). **Author:** Fritzchens Fritz. **Licence:** CC0 1.0. Fetched 2026-11-30. **Changes:** 1920 px
+  copy resized to 1000 × 748 px, 0.5 px blur, WebP quality 55.
+- **FinFET array (`zoom-finfet-render.webp`, 31 KB):** made for Dopant. A three.js still with the
+  materials of `src/figures/silicon3d/realismSiliconKit.js` and the studio light of
+  `src/figures/hardware3d/realism.jsx`: fins 6 nm × 40 nm (the transistor-scaling chapter's sizes), gates
+  50 nm apart; fin pitch (30 nm) and gate length (16 nm) are typical values, not a foundry's. 900 × 900 px,
+  WebP quality 78.
+
+## Development boards (shared: `src/figures/kit/boards/`)
+
+Used through `src/figures/kit/boards/index.js` by figures in the chapters `choosing-a-board`,
+`raspberry-pi-linux`, `esp32-connected-devices` and `ai-on-small-devices`; each figure credits the boards it
+draws in its note. All fetched 2026-11-30.
+
+### Raspberry Pi 4 Model B artwork
+
+- **File:** `src/figures/kit/boards/pi4-fritzing.svg` (54 KB, 11 KB gzipped)
+- **Source:** Fritzing parts library, breadboard view of the part "Raspberry Pi 4B"
+  (`core/raspberry-pi-4B_1.fzp`; author Anudit Nagar, modified for 4B by vanepp, updated by arnab.blue):
+  https://github.com/fritzing/fritzing-parts/blob/dee00e9113553a3d16c4aa6b471d1c748866a38d/svg/core/breadboard/raspberry-pi-4B_1_breadboard.svg
+- **Licence:** CC-BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/), per the repository's
+  `LICENSE.txt` ("All graphics and documentation of Fritzing are licensed under CC-BY-SA 3.0").
+- **Changes:** optimised with svgo 3 (163 KB to 54 KB; Fritzing attributes and editor metadata removed); the
+  `OCRA` and `Droid Sans` fonts given fallbacks; a comment with source and licence added. Shapes unchanged.
+
+### Raspberry Pi Pico and Pico 2 artwork
+
+- **Files:** `src/figures/kit/boards/pico-rpi-fritzing.svg` (52 KB, 9 KB gzipped),
+  `src/figures/kit/boards/pico2-rpi-fritzing.svg` (27 KB, 6 KB gzipped)
+- **Source:** Raspberry Pi Ltd's official Fritzing parts (authors Alasdair Allan, Jack Wills, James Hughes;
+  modified by vanepp), breadboard view: https://datasheets.raspberrypi.com/pico/Pico-R3-Fritzing.fzpz and
+  https://pip.raspberrypi.com/documents/RP-008300-DS (Pico-2-Fritzing-20240708).
+- **Licence:** Raspberry Pi's Pico documentation lists the Fritzing parts among the design files that "are
+  openly available with no limitations", and "Raspberry Pi grants permission to use, copy, modify, and
+  distribute the following designs for any purpose"
+  (https://www.raspberrypi.com/documentation/microcontrollers/pico-series.html). The same terms are in
+  `LICENSE.txt` of the Pico design files (RPi-Pico-R3-PUBLIC-20200119.zip).
+- **Changes:** optimised with svgo 3 (114 KB to 52 KB and 42 KB to 27 KB); fonts given fallbacks; a comment
+  added. Shapes unchanged.
+
+### ESP32-DevKitC V4 drawing
+
+- **File:** `src/figures/kit/boards/esp32-devkitc-v4.svg` (25 KB, 3 KB gzipped)
+- **Made by Dopant** in the style of the Fritzing parts: no open artwork of this board was found (the
+  Fritzing core library has none; the community parts carry no licence). Board size (48.26 × 27.94 mm,
+  antenna 6.04 mm past the edge) from Espressif's DevKitC V4 dimensions drawing; every part's position
+  traced from Espressif's top-view photo `docs/_static/esp32-devkitc/esp32-devkitc-v4-functional-overview.png`
+  in https://github.com/espressif/esp-dev-kits (documentation licensed CC BY-SA 4.0). The code on the
+  module's shield is a pattern, not a real code.
+- **Licence:** CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), as a work based on
+  Espressif's photo. Credit: Espressif Systems, esp-dev-kits documentation.
+
+### Raspberry Pi 5 drawing
+
+- **File:** `src/figures/kit/boards/pi5.svg` (14 KB, 3 KB gzipped)
+- **Made by Dopant** in the style of the Fritzing Raspberry Pi 4B part: there is no Fritzing core part for
+  the Pi 5. Board outline, holes and every drawn component's outline and position come from Raspberry Pi
+  Ltd's 1:1 mechanical drawing (https://datasheets.raspberrypi.com/rpi5/raspberry-pi-5-mechanical-drawing.pdf),
+  used as a dimensional reference only. Colours follow the Fritzing Pi 4B part; silkscreen text placement
+  is illustrative.
+- **Trademarks:** Raspberry Pi, Arduino and Espressif names appear as on the real boards (nominative use).
+
+## Breadboard-level parts (shared kit)
+
+- **Files:** in `src/figures/kit/parts/`: `breadboard-half.svg` (19.0 KB), `resistor.svg` (2.5 KB),
+  `led-5mm-red.svg` (3.3 KB), `pushbutton.svg` (2.3 KB), `pushbutton-pressed.svg` (2.3 KB),
+  `slide-switch-left.svg` (1.6 KB), `slide-switch-right.svg` (1.5 KB), `battery-9v.svg` (10.8 KB),
+  `battery-4xaa.svg` (4.4 KB), `tt-gear-motor.svg` (6.3 KB), `tb6612fng-breakout.svg` (9.5 KB),
+  `servo-9g-top.svg` (26.7 KB). Sizes and pin positions in `index.js`.
+- **Used by:** the chapter 1 bench (`src/bench/`, chapter `voltage-current-resistance`) and the figures
+  `button-pullup-wiring`, `led-pin-current` (chapter `microcontrollers-arduino`), `line-follower-parts`,
+  `line-follower-wiring` (chapter `project-line-follower`), `motor-pwm-speed`, `servo-pulse-angle` (chapter
+  `motors-and-drivers`), credited in each note (the bench credits it under the board).
+- **Source:** Fritzing parts library, breadboard views, at commit
+  `27535f2fd02097be9bed229b75aa8e9be282a4a0` (`develop`, fetched 2026-11-30), under
+  https://github.com/fritzing/fritzing-parts/blob/27535f2fd02097be9bed229b75aa8e9be282a4a0/svg/ :
+  `core/breadboard/Half_breadboard56a.svg` ("Half breadboard"), `core/breadboard/resistor_220.svg`
+  ("220 Ω Resistor"), `core/breadboard/LED-5mm-red-leg.svg` ("Red LED - 5mm"),
+  `core/breadboard/basic_pbutton.svg` and `basic_pbutton_pressed.svg` ("Pushbutton"),
+  `core/breadboard/basic_toggle_switch.svg` and `basic_toggle_switch_pressed.svg` ("Toggle Switch"),
+  `core/breadboard/Battery_block_9V85_leg.svg` ("Battery block 9V"),
+  `contrib/breadboard/4xAA_Switchable_Battery_Pack_w_JST_conne__breadboard__ccb01dc6970cf2e65ead1a93d392c07a_A4.svg`
+  ("4xAA Switchable Battery Pack w/JST connector"), `core/breadboard/gear-motor_2_breadboard.svg`
+  ("gear-motor"), `core/breadboard/TB6612FNG Breakout v11.svg` ("Motor Driver 1A Dual TB6612FNG"),
+  `core/breadboard/Dagu_DGServo_9g_Top_view_breadboard.svg` ("Dagu DGServo 9g (Top view)").
+- **Licence:** Creative Commons Attribution-ShareAlike 3.0 Unported (CC-BY-SA 3.0),
+  https://creativecommons.org/licenses/by-sa/3.0/, per the repository's `LICENSE.txt` ("All graphics and
+  documentation of Fritzing are licensed under CC-BY-SA 3.0").
+- **Credit shown:** "Part artwork: Fritzing project, CC-BY-SA 3.0." in the figures' notes.
+- **Changes:** optimised with svgo 3 (multipass, 3 decimals); Fritzing ids, invisible connector markers
+  and editor metadata removed; in the breadboard, the 400 identical holes rewritten as `<use>` copies of
+  one hole at the same positions (110 KB to 19 KB); in the resistor, the band ids renamed `band1`–`band4`
+  so Dopant can repaint them for each value; `Droid Sans` and `OCRA` fonts given fallbacks; a comment with
+  source and licence added. The shapes are unchanged.
+- **Drawn by Dopant (no open artwork found), not in these files:** the jumper wires, component legs,
+  meter probes, USB charger, bench power supply and the meter's input jacks (`src/bench/`,
+  `kit/parts/Part.jsx`); the TCRT5000 sensor bar (housing and lens spacing from Vishay's TCRT5000
+  datasheet), robot wheels, ball caster and acrylic plate (`kit/parts/drawn.jsx`, `PwmSpeed.jsx`).
