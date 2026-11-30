@@ -189,3 +189,22 @@ draws in its note. All fetched 2026-11-30.
   CSTCE16M0V53-R0, Abracon ABM8-272, Panasonic FK case D, C&K PTS645 and PTS810, JST SH (SMxxB-SRSS-TB)
   datasheets; the USB Type-C specification. Values marked "typical" or "illustrative" there are not from a
   specific part's drawing.
+
+## Landing page 3D zoom: AMD Vega 10 card, package, die and transistors
+
+- **Files:** `src/landing/zoom3d/` (code only). The only image it loads is the CC0 Vega 10 die photo above
+  (`src/landing/assets/zoom-die-vega10.webp`, Fritzchens Fritz), used as the die's top face; every other
+  surface (board, solder mask, traces, silkscreen, substrate, memory stacks, connectors, bracket) is drawn
+  in code. The photo version above remains the fallback.
+- **Used by:** the landing page's zoom story (`src/landing/ZoomStory.jsx`), credited under the stage:
+  "Die photo: Fritzchens Fritz (CC0). Board layout approximate."
+- **References used for sizes and positions only (nothing copied or traced):** AMD, M. Mantor, "Vega10",
+  Hot Chips 29 (2017) (die 19 × 25.6 mm, 486 mm², 12.5 billion transistors, package 47.5 × 47.5 mm,
+  3.42 mm high); SK hynix, K. Tran, "The Era of High Bandwidth Memory", Hot Chips 28 (2016) (HBM2
+  7.75 × 11.87 × 0.72 mm); AMD Radeon Vega Frontier Edition specifications (267 mm, two 8-pin, 3 × DP 1.4
+  + HDMI 2.0); Tom's Hardware and Guru3D RX Vega 64 board analyses (Aug 2017: power-stage layout,
+  190 nH chokes, IR35217); GamersNexus Vega FE tear-down (64 × 64 mm mounting holes); PCI Express CEM
+  specification (card height, edge contacts); WikiChip Fuse, "VLSI 2018: GlobalFoundries 12LP" (14LPP fin
+  pitch 48 nm, poly pitch 84 nm, 9-track 576 nm cells); Wikipedia "14 nm process" (fin 8 nm wide, about
+  38 nm tall); the CC0 package photo above (interposer size, capacitor rings). Full citations, and which
+  values are illustrative, are in `src/landing/zoom3d/vega10.js`.
