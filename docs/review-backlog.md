@@ -5,9 +5,8 @@ Nothing here is known to be wrong; each item is either unverified, sourced secon
 between chapters.
 
 ## Consistency across chapters
-- H100 figures: `real-ai-chips-case-studies` uses the preliminary V1.02 whitepaper (about 1,000 TFLOPS
-  FP16 dense, 3,000 GB/s), while `roofline-bottleneck-analysis` uses the datasheet (989.5 TFLOPS,
-  3.35 TB/s). Pick the datasheet values everywhere, or explain the difference once.
+- Resolved 2026-11-30: every AI chapter now uses the H100 datasheet values (989.5 TFLOPS FP16 dense,
+  3.35 TB/s) through the `h100.*` keys; the case-studies chapter explains the preliminary whitepaper once.
 - Chapters are 3,200 to 6,400 words, well over the 1,800 to 3,500 target. The diagram-first rewrite will
   move most detail into fold-out sections.
 
@@ -40,15 +39,16 @@ between chapters.
   removed because they could not be reproduced.
 - Resolved 2026-11-30: RVWMO does permit the message-passing outcome (r1=1, r2=0) without fences; checked
   against the RISC-V unprivileged specification's memory-model chapter.
-- `systolic-arrays-dataflow`, `roofline-bottleneck-analysis`, `designing-an-ai-accelerator`: the
-  reading that the TPU v1 ridge of about 1,350 counts multiply-accumulates (independently recomputed:
-  65,536 × 700 MHz / 34 GB/s = 1,349).
+- Resolved 2026-11-30: the TPU v1 paper's x axis counts a multiply-accumulate once (ridge 1,349 MACs per
+  byte, 2,699 as operations); 92 TOPS / 34 GB/s = 2,706 shows the y axis counts two. The roofline chapter
+  states this as a reading of the paper's numbers.
 - `transistor-scaling-devices`: SRAM bit-cell areas taken from paper titles in the IRDS references.
 - `dft-test-yield`, `advanced-packaging-chiplets`: illustrative defect densities, harvesting split,
   UCIe shoreline direction (one way or both).
 - `tapeout-economics-open-silicon`: prices and program details are a 2026-11-27 snapshot; recheck
   before release.
-- `designing-an-ai-accelerator`: assumed thermal resistances and sizing assumptions.
+- `designing-an-ai-accelerator`: thermal resistance, usable bandwidth, utilisation and clock are assumed
+  design-exercise numbers, labelled as such in the chapter (2026-11-30).
 
 ## Code never run in a real toolchain
 Verilog and SystemVerilog in the logic, CPU, verification and RTL chapters; Arduino C in the board

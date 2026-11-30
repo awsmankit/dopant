@@ -26,7 +26,3 @@ dist-ssr
 # Browser test artifacts
 .playwright-mcp
 
-# Held back until reviewed: figures produced after their agent was stopped by a safety check.
-# Moved out of src/ (2026-11-30); CPU chapter agents copy reviewed pieces into their own folders.
-src/figures/architecture/
-.unreviewed/

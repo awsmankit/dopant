@@ -36,7 +36,7 @@ export default function AcceleratorMemoryHierarchy() {
       title="The memory hierarchy of an A100-class accelerator"
       kind="interactive"
       hint="Drag the orange marker to the size of your data, or pick one below, and see the fastest memory that can hold it."
-      caption="Capacity grows by orders of magnitude as you move away from the arithmetic units while bandwidth falls, and each level has a different manager. All on-chip SRAM together is about 87 MB, 0.7% of the 12.9 GB weight set: on-chip memory holds tiles and partial results, never the model."
+      caption="Capacity grows by orders of magnitude as you move away from the arithmetic units while bandwidth falls, and each level has a different manager. All on-chip SRAM together is about 87 MiB, 0.7% of the 12.9 GB weight set: on-chip memory holds tiles and partial results, never the model."
       illustrative="L1/shared and register bandwidths are not stated per level in the sources; the 19 TB/s SRAM figure is the FlashAttention paper's on-chip number."
       description={`Levels from the arithmetic outward: registers 256 KB per SM (27,648 KB in total, managed by the compiler); L1 and shared memory up to 192 KB per SM (about 19 TB/s for on-chip SRAM per FlashAttention); L2 cache 40 MB (hardware-managed); HBM2 40 GB at 1555 GB/s (managed by the programmer and runtime); host memory over PCIe. Working set of ${bytes(size)}: the fastest level that holds it chip-wide is ${fit.name}.`}
       controls={

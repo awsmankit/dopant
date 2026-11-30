@@ -8,7 +8,7 @@ test('A100 hierarchy numbers match the chapter', () => {
   assert.equal(Number((by.reg.total / by.l2.total).toFixed(3)), 0.675);
   assert.equal(by.l2.total / 1024, 40960);
   assert.equal(Math.round(onChipBytes() / 1024 / 1024), 87);
-  // "about 87 MB ... which is 0.7% of the weights"
+  // "about 87 MiB ... which is 0.7% of the weights"
   assert.equal(Number(((onChipBytes() / WORKING_SETS[2].bytes) * 100).toFixed(1)), 0.7);
   assert.equal(Number((WORKING_SETS[2].bytes / 1e9).toFixed(1)), 12.9);
   assert.equal(Number((WORKING_SETS[3].bytes / 1e9).toFixed(1)), 128.8);
