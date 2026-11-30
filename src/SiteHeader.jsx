@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ALL_CHAPTERS, PARTS } from './course/curriculum.js';
+import { nextChapter, shortTitle, useAllProgress } from './progress.js';
 
-// Site header: a top bar on every page (brand, Home, Roadmap, Parts menu, Glossary, My progress, Continue) and,
+// Site header: a top bar on every page (brand, Home, Roadmap, Parts menu, Glossary, My progress, and a
+// Continue button to the learner's next chapter) and,
 // inside a chapter, a second strip with where you are and previous/next chapter buttons.
 // On narrow screens the top bar's links fold into a Menu button.
 
@@ -62,8 +64,9 @@ const COUNTED = ALL_CHAPTERS.filter((c) => !c.planned);
 
 export default function SiteHeader({ route, entry, completion, isAvailable }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const records = useAllProgress();
   const done = COUNTED.filter((c) => completion[c.id]).length;
-  const next = ALL_CHAPTERS.find((c) => isAvailable(c.id) && !completion[c.id]) ?? ALL_CHAPTERS[0];
+  const next = nextChapter(ALL_CHAPTERS, records, isAvailable);
   const inChapter = route.type === 'chapter' && entry;
   const index = inChapter ? ALL_CHAPTERS.findIndex((c) => c.id === entry.id) : -1;
   const prev = index > 0 ? ALL_CHAPTERS[index - 1] : null;
@@ -83,6 +86,9 @@ export default function SiteHeader({ route, entry, completion, isAvailable }) {
       </a>
       <a className="hdr-link" href="#/progress" aria-current={route.type === 'progress' ? 'page' : undefined} onClick={() => setMenuOpen(false)}>
         My progress
+        <span className="hdr-link__count">
+          {done} of {COUNTED.length} chapters
+        </span>
       </a>
     </>
   );
@@ -103,18 +109,33 @@ export default function SiteHeader({ route, entry, completion, isAvailable }) {
         </nav>
 
         <div className="hdr-right">
-          <a className="hdr-progress" href="#/progress" title={`My progress: ${done} of ${COUNTED.length} chapters complete`}>
+          <a className="hdr-progress" href="#/progress">
             <span className="hdr-progress__bar" aria-hidden="true">
               <span style={{ width: `${(done / COUNTED.length) * 100}%` }} />
             </span>
             <span className="hdr-progress__text">
-              {done}/{COUNTED.length}
-              <span className="sr-only"> chapters complete. Open my progress</span>
+              {done} of {COUNTED.length} chapters
+              <span className="sr-only"> done. Open my progress</span>
             </span>
           </a>
-          <a className="hdr-cta" href={`#/chapter/${next.id}`} onClick={() => setMenuOpen(false)}>
-            {done ? 'Continue' : 'Start learning'}
-          </a>
+          {next ? (
+            <a className="hdr-cta" href={`#/chapter/${next.id}`} onClick={() => setMenuOpen(false)}>
+              {done ? (
+                <>
+                  <span>Continue</span>
+                  <span className="hdr-cta__wide">: <span className="hdr-cta__title">{shortTitle(next.title)}</span></span>
+                  <span className="hdr-cta__mid">: chapter {next.number}</span>
+                  <span className="hdr-cta__narrow">, chapter {next.number}: {next.title}</span>
+                </>
+              ) : (
+                `Start chapter ${next.number}`
+              )}
+            </a>
+          ) : (
+            <a className="hdr-cta" href="#/progress" onClick={() => setMenuOpen(false)}>
+              Course done ✓
+            </a>
+          )}
           <button
             type="button"
             className="hdr-burger"

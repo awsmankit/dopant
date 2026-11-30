@@ -2,7 +2,8 @@ import { Fragment, useEffect, useRef, useState } from 'react';
 import { loadTextChapter } from '../content/index.js';
 import { ALL_CHAPTERS, CHAPTER_BY_ID } from '../course/curriculum.js';
 import FigureMount from '../figures/FigureMount.jsx';
-import { readProgress, writeProgress } from '../progress.js';
+import { readProgress, useAllProgress, writeProgress } from '../progress.js';
+import { AboutBlock, Milestone, NeedsBox } from './ChapterTop.jsx';
 import { GlossaryTips, markGlossary } from './Glossary.jsx';
 
 const LEVEL_LABEL = {
@@ -13,6 +14,23 @@ const LEVEL_LABEL = {
 };
 
 const chapterHref = (id) => `#/chapter/${id}`;
+
+// The two opening sections are shown in the compact block beside the title, not in the lesson flow.
+const INTRO = ['why-this-matters', 'what-you-will-be-able-to-do'];
+
+/** True while the media query matches. */
+function useMedia(query) {
+  const get = () => typeof window !== 'undefined' && window.matchMedia(query).matches;
+  const [matches, setMatches] = useState(get);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const onChange = () => setMatches(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, [query]);
+  return matches;
+}
 
 /** Lessons are the sections between "What you will be able to do" and "Common mistakes". */
 function lessonIds(data) {
@@ -83,6 +101,9 @@ export default function ReadingView({ id, isAvailable }) {
   const [state, setState] = useState({ id: null, data: null, error: null });
   const [progress, setProgress] = useState(() => readProgress(id));
   const entry = CHAPTER_BY_ID[id];
+  const records = useAllProgress();
+  const wide = useMedia('(min-width: 900px)');
+  const lastOfPart = entry.part.chapters[entry.part.chapters.length - 1].id === id;
   const index = ALL_CHAPTERS.findIndex((c) => c.id === id);
   const prev = ALL_CHAPTERS[index - 1];
   const next = ALL_CHAPTERS[index + 1];
@@ -120,17 +141,26 @@ export default function ReadingView({ id, isAvailable }) {
   const toggleComplete = () => setProgress(writeProgress(id, { complete: !completed }));
 
   // Render the chapter, adding a lesson check after the last piece of each lesson.
-  const segs = data?.segments ?? [];
-  const headingIds = state.id === id && data ? data.headings.map((h) => h.id) : [];
+  const allSegs = data?.segments ?? [];
+  const segs = allSegs.filter((s) => !INTRO.includes(s.section));
+  const outcomes = allSegs.filter((s) => s.section === 'what-you-will-be-able-to-do' && s.type === 'html');
+  const why = allSegs.filter((s) => s.section === 'why-this-matters' && s.type === 'html');
+  const headings = data ? data.headings.filter((h) => !INTRO.includes(h.id)) : [];
+  const headingIds = state.id === id && data ? headings.map((h) => h.id) : [];
+  // The milestone card goes right after "Check yourself" on the last chapter of a part.
+  const milestoneAfter = lastOfPart && entry.part.canNow ? segs.findLastIndex((s) => s.section === 'check-yourself') : null;
+  const milestone = lastOfPart && entry.part.canNow && (
+    <Milestone part={entry.part} currentId={id} records={records} isAvailable={isAvailable} />
+  );
   const active = useActiveSection(headingIds);
   const tocRef = useRef(null);
-  const proseRef = useRef(null);
+  const proseRef = useRef(null); // the whole article: the glossary marks text in the intro and the lessons
 
   // Mark the first use of each glossary term once the chapter's HTML is on the page.
   useEffect(() => {
     if (!proseRef.current || state.id !== id || !state.data) return undefined;
     return markGlossary(proseRef.current, id);
-  }, [state, id]);
+  }, [state, id, wide]);
 
   // Keep the highlighted entry visible when the sidebar itself is taller than the window.
   useEffect(() => {
@@ -147,11 +177,11 @@ export default function ReadingView({ id, isAvailable }) {
 
   return (
     <div className="reader">
-      {data && data.headings.length > 0 && (
+      {data && headings.length > 0 && (
         <nav className="reader__toc" aria-label="On this page" ref={tocRef}>
           <p className="reader__toc-title">On this page</p>
           <ol style={{ '--read': `${active.progress * 100}%` }}>
-            {data.headings.map((h) => (
+            {headings.map((h) => (
               <li
                 key={h.id}
                 data-toc={h.id}
@@ -173,61 +203,36 @@ export default function ReadingView({ id, isAvailable }) {
         </nav>
       )}
 
-      <article className="reader__article" id="lesson" aria-labelledby="reader-title">
-        <p className="reader__kicker">
-          {entry.part.title} · Chapter {entry.number}
-        </p>
-        <h2 id="reader-title" className="reader__title">{entry.title}</h2>
-
-        {loading && !error && <p className="small">Loading…</p>}
-        {error && <p className="note note--danger">This chapter could not be loaded: {String(error.message ?? error)}</p>}
+      <article className="reader__article" id="lesson" aria-labelledby="reader-title" ref={proseRef}>
+        <div className="ch-top">
+          <div className="ch-top__main">
+            <p className="reader__kicker">
+              {entry.part.title}, chapter {entry.number}
+            </p>
+            <h2 id="reader-title" className="reader__title">{entry.title}</h2>
+            {loading && !error && <p className="small">Loading…</p>}
+            {error && <p className="note note--danger">This chapter could not be loaded: {String(error.message ?? error)}</p>}
+            {data && (
+              <>
+                <p className="reader__summary">{data.meta.summary}</p>
+                <ul className="reader__meta">
+                  <li><span className={`badge badge--${data.meta.level}`}>{LEVEL_LABEL[data.meta.level]}</span></li>
+                  <li>{data.meta.minutes} min</li>
+                  {lessons.length > 0 && <li>{lessons.length} lessons</li>}
+                  {entry.optional && <li><span className="badge badge--optional">Optional on a first pass</span></li>}
+                </ul>
+              </>
+            )}
+          </div>
+          {data && wide && <AboutBlock outcomes={outcomes} why={why} wide />}
+        </div>
 
         {data && (
           <>
-            <p className="reader__summary">{data.meta.summary}</p>
-            <ul className="reader__meta">
-              <li><span className={`badge badge--${data.meta.level}`}>{LEVEL_LABEL[data.meta.level]}</span></li>
-              <li>{data.meta.minutes} min</li>
-              {lessons.length > 0 && <li>{lessons.length} lessons</li>}
-              {data.meta.prerequisites.length > 0 && (
-                <li>
-                  Builds on:{' '}
-                  {data.meta.prerequisites.map((p, i) => (
-                    <span key={p}>
-                      {i > 0 && ', '}
-                      {isAvailable(p) ? <a href={chapterHref(p)}>{CHAPTER_BY_ID[p].title}</a> : CHAPTER_BY_ID[p].title}
-                    </span>
-                  ))}
-                </li>
-              )}
-              {entry.optional && <li><span className="badge badge--optional">Optional on a first pass</span></li>}
-            </ul>
+            <NeedsBox meta={data.meta} records={records} isAvailable={isAvailable} />
+            {!wide && <AboutBlock outcomes={outcomes} why={why} wide={false} />}
 
-            {data.meta.needs?.length > 0 && (
-              <aside className="needs" aria-labelledby="needs-title">
-                <p id="needs-title" className="needs__title">Before this chapter, you should know</p>
-                <ul>
-                  {data.meta.needs.map((raw) => {
-                    const [idea, ref] = raw.split('|').map((x) => x.trim());
-                    const target = CHAPTER_BY_ID[ref];
-                    const done = !!readProgress(ref).complete;
-                    return (
-                      <li key={raw} className={done ? 'is-done' : undefined}>
-                        <span className="needs__idea">{idea}</span>
-                        {target && (
-                          <a className="needs__where" href={chapterHref(ref)}>
-                            {done ? '✓ ' : ''}Chapter {target.number}: {target.title}
-                          </a>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-                <p className="needs__hint">Not sure about one? Open that chapter first; it is short.</p>
-              </aside>
-            )}
-
-            <div className="prose" ref={proseRef}>
+            <div className="prose">
               {segs.map((seg, i) => {
                 const endsLesson = lessons.includes(seg.section) && segs[i + 1]?.section !== seg.section;
                 return (
@@ -237,6 +242,7 @@ export default function ReadingView({ id, isAvailable }) {
                     ) : (
                       <FigureMount figure={seg.figure} />
                     )}
+                    {i === milestoneAfter && milestone}
                     {endsLesson && (
                       <LessonCheck
                         title={titleOf(seg.section)}
@@ -250,6 +256,8 @@ export default function ReadingView({ id, isAvailable }) {
                 );
               })}
             </div>
+
+            {milestoneAfter === -1 && milestone}
 
             <GlossaryTips rootRef={proseRef} />
 
