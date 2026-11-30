@@ -1,10 +1,18 @@
 ---
 title: "Modern CPUs: superscalar, out-of-order, branch prediction, SIMD"
-summary: How a high-performance CPU finds parallelism in one instruction stream, the machinery that does it, what that machinery costs in energy and security, and why AI accelerators leave most of it out.
+summary: How a fast CPU starts several instructions per cycle, guesses branches, runs ahead out of order while committing in order, and adds many numbers with one instruction, and why AI accelerators leave most of this out.
 level: advanced
-minutes: 50
+minutes: 30
+format: lessons
 prerequisites: [pipelining-hazards, caches-memory-hierarchy]
-reviewed: 2026-11-27
+needs:
+  - instructions such as lw and add, and registers x0 to x31 | instruction-sets-riscv
+  - a pipeline, its stalls, and flushing wrong instructions after a branch | pipelining-hazards
+  - CPI, the average clock cycles per instruction | pipelining-hazards
+  - a cache miss makes a load wait many cycles | caches-memory-hierarchy
+  - a counter that steps between a few states | state-machines-counters
+  - a precise exception stops after exactly the instructions before it | virtual-memory-interrupts-io-buses
+reviewed: 2026-11-30
 sources:
   - Intel 64 and IA-32 Architectures Optimization Reference Manual, Volume 1, order number 248966-049 (January 2024), section 2.3 Golden Cove | https://cdrdv2-public.intel.com/814198/248966-Optimization-Reference-Manual-V1-049.pdf
   - Kocher et al., Spectre Attacks - Exploiting Speculative Execution (IEEE S&P 2019 paper) | https://spectreattack.com/spectre.pdf
@@ -17,58 +25,117 @@ sources:
 
 ## Why this matters
 
-The processor you built in the earlier chapters finishes at most one instruction per cycle. Server and laptop CPUs routinely start several per cycle, from a program written as if each instruction ran after the last. The machinery that makes that work is the most elaborate logic on a CPU die, and it is exactly what an AI accelerator removes.
-
-If you design AI chips, you need both halves of that story. You need to know what a big out-of-order core buys, so you understand why the host CPU is good at branchy, irregular code and poor at dense tensor math. And you need to know what it costs, so you can argue, with numbers, for a design that spends the same silicon on multiply-accumulate units and on-chip memory instead. The vector (SIMD) extensions at the end of the chapter are the CPU's own small step toward accelerator-style execution, and the chapter on GPUs generalises them.
+The processor from the earlier chapters finishes at most one instruction per clock cycle. Laptop and server processors start several per cycle, from code written as if each instruction ran after the last. The machinery that does this fills much of a CPU core, and it is exactly what an AI accelerator leaves out.
 
 ## What you will be able to do
 
-- State the three limits on instruction-level parallelism (true dependences, control flow, memory) and say which hardware structure attacks each.
-- Schedule a short instruction sequence on in-order and out-of-order cores and find the critical-path lower bound.
-- Explain what register renaming, reservation stations and the reorder buffer each do, and why precise exceptions survive out-of-order execution.
-- Simulate a two-bit counter and a history-based branch predictor by hand and estimate the CPI cost of mispredictions.
-- Read a vendor's CPU block diagram front to back and extract the width of each stage.
-- Strip-mine a loop with RISC-V vector instructions.
-- Explain, at the concept level, how speculation leaks secrets, and give a sourced argument for why accelerators drop out-of-order machinery.
+- Say when a wider core runs a program faster.
+- Trace a two-bit branch predictor and price a wrong guess.
+- Explain how a core runs instructions out of order yet commits them in order, and how SIMD lanes lead to GPUs.
 
-This chapter assumes you know the five-stage pipeline, hazards and forwarding, and how caches work.
+## Start several instructions per cycle
 
-## Core ideas
+A **superscalar** core starts several instructions in the same clock cycle. Its **issue width** is the most it can start per cycle. An instruction that needs an earlier result must wait for it, so extra width only helps when there is independent work.
 
-### Instruction-level parallelism and its limits
+```figure
+id: superscalar-issue-width
+kind: interactive
+what: Eight instructions A to H in a row, with a clickable circle between each pair that makes the second need the first one's result (drawn as an orange arrow). Below, an issue grid with one row per clock cycle and one column per issue slot; each instruction sits in the cycle and slot where it starts, and unused slots are tinted red. An orange handle on the grid's right edge drags the width from 1 to 4. Read-outs give the cycles, instructions per cycle and slots used.
+teaches: Width sets the most instructions a core can start per cycle, but dependences decide how many it actually starts; with pairs of dependent instructions, 4 wide is no faster than 2 wide.
+```
 
-**Instruction-level parallelism (ILP)** is the number of instructions in a program that could run at the same time because none needs another's result. A pipeline overlaps the stages of consecutive instructions. A **superscalar** core goes further and starts several instructions in the same cycle. Its **issue width** is the maximum number it starts per cycle. A core with width 4 can reach an **IPC** (instructions per cycle) of up to 4, so CPI as low as 0.25.
+<details class="more"><summary>More detail: IPC, the three limits, and reading a real core's widths</summary>
 
-Three things stop real programs reaching the width.
+**Instructions per cycle (IPC)** is the inverse of CPI. A 4-wide core can reach an IPC of up to 4, a CPI as low as 0.25. Three things stop real programs reaching the width:
 
-1. **True (RAW) data dependences.** An instruction that needs another's result must wait for it. No amount of hardware removes this. The longest chain of dependent instructions, weighted by latency, is the **critical path**, and it is a lower bound on execution time.
-2. **Control dependences.** As a rule of thumb, typical programs have a branch every few instructions, and the instructions after a branch are not known to be needed until it resolves.
+1. **True dependences.** An instruction that needs another's result must wait for it. The longest chain of dependent instructions, weighted by how long each takes, is the **critical path**, and no machine finishes sooner.
+2. **Branches.** Instructions after a branch are not known to be needed until it is decided.
 3. **Memory.** A load that misses the cache takes many cycles, and everything that depends on it waits.
 
-The techniques below find independent instructions further ahead in the program (dynamic scheduling), guess the direction of branches (prediction and speculation), and hide cache misses (memory-level techniques).
+**Reading a vendor diagram.** Follow an instruction's path. Intel's manual for its Golden Cove core (section 2.3, 2024) gives these widths:
 
-### Out-of-order execution: three problems, three structures
+| Stage | Golden Cove, per Intel |
+|---|---|
+| Front end | 32 KB instruction cache; fetch 32 bytes per cycle; six decoders; a micro-op cache delivering up to 8 micro-ops per cycle |
+| Allocate and rename | 6 micro-ops per cycle, the narrowest point |
+| Execution | 12 ports, including three load ports and two store-data ports |
+| Retirement (commit) | 8 micro-ops per cycle |
+| Data caches | 48 KB first level; 1.25 MB mid-level on client parts, 2 MB on server parts |
 
-An **in-order** core issues instructions in program order, so one stalled instruction blocks every later one even when the later ones are independent. An **out-of-order (OoO)** core lets younger instructions run while an older one waits. It needs to solve three problems.
+An x86 instruction can be up to 15 bytes long, which makes decoding several per cycle hard, so these cores split instructions into simpler **micro-ops** and keep decoded ones in a micro-op cache. Peak IPC cannot exceed the narrowest stage, here 6. The diagram does not show latencies, the reorder buffer's size or the clock; the manual says only that key buffers grew significantly. Never infer numbers a figure does not give.
 
-**Problem 1: false dependences.** Two instructions can share a register name without sharing data. A write-after-read (WAR) or write-after-write (WAW) conflict only exists because the program reuses an architectural register, not because a value flows between them. (The earlier hazard chapter noted these cannot occur in a simple in-order pipeline; they become real when instructions complete in a different order than they start.) **Register renaming** removes them. The core has more **physical registers** than the ISA has architectural registers, plus a map table from architectural to physical names. Each instruction that writes a register gets a fresh physical register, and later readers are pointed at it. Only true RAW dependences remain.
+</details>
 
-**Problem 2: waiting for operands.** Renamed instructions go into a **scheduler** (also called reservation stations or an issue queue). Each entry holds an instruction and tracks which of its source operands are ready. When a result is produced, its tag is broadcast to the entries; an entry whose operands are all ready and whose execution unit is free is selected to execute. This is the **wakeup and select** loop, and it runs every cycle on the critical path of the core, which is one reason scheduler size is limited.
+## Guess which way a branch goes
 
-**Problem 3: giving the illusion of order.** Instructions finish out of order, but the architecture must look in-order. The **reorder buffer (ROB)** is a queue holding every in-flight instruction in program order. An instruction enters at allocation, executes whenever its operands arrive, marks itself done, and **retires (commits)** only when it is at the head of the ROB and all older instructions have retired. Architectural state (registers, memory) is only updated at retirement. If an instruction faults, or a branch it followed turns out to be mispredicted, everything younger than it in the ROB is simply discarded. This is how **precise exceptions** (see the chapter on virtual memory and interrupts) survive out-of-order execution: a handler sees the effects of exactly the retired instructions.
+A **branch** (the test of an if or a loop) is decided several stages into the pipeline, but fetching cannot wait. A **branch predictor** guesses. A **two-bit saturating counter** counts from 0 to 3: taken adds 1, not taken subtracts 1, and 2 or 3 predicts taken. One surprise does not flip it.
+
+```figure
+id: branch-predictor-fsm
+kind: interactive
+what: The two-bit counter as four states in a row, 0 strongly not taken, 1 weakly not taken, 2 weakly taken, 3 strongly taken, with taken arrows to the right, not-taken arrows to the left and loops at the ends. Below, a trace of 12 runs of a loop branch (taken 9 times, not taken once, then taken again) showing the counter, its prediction, the actual outcome, a tick or cross, and what a one-bit predictor would score. Clicking an outcome flips it; clicking a state sets the start; the transition used at the current step is highlighted. Read-outs give the accuracy of both predictors.
+teaches: A two-bit counter mispredicts a loop branch only at the loop exit (11 of 12 right here), while a one-bit predictor also misses the first branch of the next run.
+```
+
+<details class="more"><summary>More detail: from fixed rules to history, and where the target comes from</summary>
+
+- **Static prediction.** A fixed rule, such as "backward branches are taken (they close loops), forward ones are not."
+- **One bit.** Remember the last outcome. A loop of 10 iterations misses twice per run: at the exit, and again at the first branch of the next run. Over 100 runs (1,000 branches), starting from not taken, that is 200 misses.
+- **Two bits.** The exit costs one miss per run: 100 in the same test. A table of these counters, chosen by the branch's address, is a **bimodal** predictor.
+- **History.** A counter alone cannot learn a pattern: a branch that alternates taken, not taken is missed 500 times in 1,000. If the counter is also chosen by the outcomes of the last few branches (the **history**), it learns that after "taken, not taken" comes "taken". With counters starting at 1 and an empty history, 2 bits of history learn the alternation (2 misses, the warm-up), but not the 10-iteration loop (104 misses per 1,000); 10 bits learn the loop too (18 misses). **Gshare** chooses the counter by combining the history with the branch address (XOR). Real predictors combine several and are not fully published.
+
+The core must also know **where** a taken branch goes before it is decoded. A **branch target buffer** (BTB) is a small cache of recent branch targets, chosen by the branch's address. Returns from functions go to different places depending on the caller, so many cores predict them with a **return stack**, a small hardware copy of the call stack.
+
+</details>
+
+## A wrong guess costs a flush
+
+Running ahead on a guess is **speculation**. When the guess is wrong, the core throws away everything fetched after the branch and restarts. The lost cycles are the **misprediction penalty**, roughly the stages between fetch and where the branch is decided. On a wide core, a few wrong guesses per hundred branches cost almost half the speed.
+
+```figure
+id: mispredict-cost
+kind: interactive
+what: A plot of instructions per cycle (0 to 6) against the share of branches guessed wrong (0 to 10 %) for an illustrative 6-wide core where 20 % of instructions are branches. An orange dot is dragged along the curve. Below, a bar splits the cycles to run 100 instructions into useful work (green) and cycles lost to flushes (red). A choice of 5, 15 or 25 cycles sets the penalty.
+teaches: The cost of wrong guesses is branches × miss rate × penalty, and on a wide core it quickly dominates: 5 % wrong with a 15-cycle penalty drops 6 instructions per cycle to about 3.2.
+```
+
+<details class="more"><summary>More detail: the arithmetic, and how speculation leaked secrets</summary>
+
+CPI rises by (branches per instruction) × (misprediction rate) × (penalty). With 20 % branches and a 15-cycle penalty, that adds 0.06 at 2 % wrong, 0.15 at 5 % and 0.30 at 10 %. A 6-wide core has an ideal CPI of 1/6 = 0.167; at 5 % wrong it becomes 0.317, an IPC of about 3.2. These rates and the penalty are illustrative.
+
+**Spectre and Meltdown.** Wrong-path work is discarded, so registers and memory are unchanged. But it can change which data sits in the cache, and an attacker can measure that by timing. In Spectre (Kocher et al.), the first example is a bounds check:
+
+```c
+if (x < array1_size)
+    y = array2[array1[x] * 4096];
+```
+
+The attacker calls this with valid `x` until the predictor learns the branch is taken, then passes an out-of-bounds `x` so that `array1[x]` is a secret byte. While `array1_size` is slow to arrive from memory, the core guesses "in bounds" and loads `array2[secret * 4096]` into the cache. The result is thrown away, but timing which line of `array2` is cached reveals the secret. The paper's mitigations include a serialising instruction (such as `lfence`) after bounds checks, masking indexes so they cannot go far out of range, and keeping untrusted code in a separate process.
+
+Meltdown (Lipp et al.) "exploits side effects of out-of-order execution on modern processors to read arbitrary kernel-memory locations": on affected processors a forbidden load passed its data to later instructions before the permission fault took effect. Operating systems changed how kernel memory is mapped, and later processors changed the hardware. Any shared structure whose timing can be observed can leak.
+
+</details>
+
+## Run ahead, then commit in order
+
+An **out-of-order** core lets later instructions run while an earlier one waits, for example on a load that misses the cache. A **reorder buffer** (ROB) holds every instruction in program order. Results **commit**, becoming official, only from its head, so a wrong guess or a crash is undone cleanly.
 
 ```figure
 id: ooo-pipeline-structures
-kind: diagram
-what: A block diagram of an out-of-order core in program-to-result order. Boxes from left to right: fetch with branch predictor, decode, rename (with a map table and a free list of physical registers), then three parallel destinations: the reorder buffer (a circular queue with head and tail pointers, entries marked done or not done), the scheduler/reservation stations, and the load/store queues. The scheduler feeds execution ports (integer, multiply, load/store address, floating-point/vector); results broadcast back to the scheduler and the physical register file and mark ROB entries done. A retirement arrow from the ROB head updates architectural state. Label which parts run in order (fetch to rename, retire) and which out of order (scheduler to execution).
-teaches: Where renaming, dynamic scheduling and in-order retirement sit relative to each other, and that only the middle of the machine runs out of order.
+kind: interactive
+what: Six instructions (two loads, three adds and a multiply) on a 2-wide core, as a timeline with one row per instruction, a coloured bar while it runs and a C where it commits. The first load is slow (a cache miss, 12 cycles); clicking either load makes it fast or slow. An orange marker is dragged along the cycles; beside or below, the reorder buffer at that cycle lists the six in program order as waiting, running, done and waiting, or committed, with an arrow at the head. A switch compares out-of-order and in-order issue.
+teaches: Independent instructions run ahead of a slow load, but nothing commits until every older instruction has, so the core looks in order from outside.
 ```
 
-### The cost of ILP: a schedule you can compute
+<details class="more"><summary>More detail: the scheduler, precise exceptions, a schedule to check, and memory tricks</summary>
 
-Take six instructions. The latencies are hypothetical teaching values: load 4 cycles, add 1, multiply 3. A cycle number is when the instruction issues, and its result can be used `latency` cycles later.
+**Waiting for inputs.** After renaming (next lesson), instructions wait in a **scheduler** (also called reservation stations or an issue queue). Each entry tracks which inputs are ready. When a result is produced, its tag is broadcast to every entry; ready entries with a free unit are picked to run. This **wakeup and select** loop runs every cycle, which is one reason the scheduler cannot be very large.
 
-| # | Instruction | Depends on |
+**Precise exceptions.** Registers and memory change only at commit. If an instruction faults, or a branch was mispredicted, everything younger in the ROB is discarded, so an exception handler sees exactly the instructions before the fault.
+
+**A schedule you can check.** Teaching latencies: load 4 cycles, add 1, multiply 3. Each cycle, the core starts the oldest ready instructions, up to its width.
+
+| # | Instruction | Needs |
 |---|---|---|
 | 0 | `lw x1, 0(x10)` | (none) |
 | 1 | `add x2, x1, x3` | 0 |
@@ -77,61 +144,56 @@ Take six instructions. The latencies are hypothetical teaching values: load 4 cy
 | 4 | `mul x7, x2, x5` | 1, 3 |
 | 5 | `add x8, x9, x9` | (none) |
 
-The critical path is load → add → multiply: 4 + 1 + 3 = **8 cycles**. No machine can finish sooner. I scheduled the sequence with a short script that issues, each cycle, the oldest ready instructions up to the width:
-
-| Core | Issue cycle of instructions 0 to 5 | Last result ready |
+| Core | Start cycle of 0 to 5 | Last result ready |
 |---|---|---|
-| In-order, 1-wide | 1, 5, 6, 10, 11, 12 | cycle 13 |
-| Out-of-order, 1-wide | 1, 5, 2, 6, 7, 3 | cycle 9 |
-| In-order, 2-wide | 1, 5, 5, 9, 10, 10 | cycle 12 |
-| Out-of-order, 2-wide | 1, 5, 1, 5, 6, 2 | cycle 8 |
+| In order, 1 wide | 1, 5, 6, 10, 11, 12 | cycle 13 |
+| Out of order, 1 wide | 1, 5, 2, 6, 7, 3 | cycle 9 |
+| In order, 2 wide | 1, 5, 5, 9, 10, 10 | cycle 12 |
+| Out of order, 2 wide | 1, 5, 1, 5, 6, 2 | cycle 8 |
 
-Read it row by row. The in-order cores sit idle for three cycles after each load: the second load cannot even start until the first add has issued. Out-of-order execution starts the second load in cycle 1 or 2 and overlaps the two load latencies. The 2-wide OoO core reaches 8 cycles, the critical-path bound, so a wider core could not help this sequence. A 6-instruction sequence in 8 cycles is an IPC of 0.75 at best: the dependence chain, not the width, limits the program.
+The critical path is load, add, multiply: 4 + 1 + 3 = 8 cycles, and the 2-wide out-of-order core reaches it, so more width would not help.
 
-The **cost** of this speed is hardware. The ROB, scheduler and register file must be large enough to hold the instructions between a stalled one and the independent work behind it, and the scheduler is searched and broadcast to every cycle, which costs area and energy.
+**Memory tricks.** Loads and stores wait in a **load queue** and **store queue**. A load whose address matches an older store takes the data straight from it (**store-to-load forwarding**). A load may run before an older store whose address is still unknown; if they turn out to overlap, the core flushes from the load, as for a wrong branch. A **non-blocking cache** keeps serving hits while several misses are outstanding. **Prefetchers** spot patterns such as a, a + s, a + 2s and fetch a + 3s early.
 
-### Branch prediction and speculation
+**Simultaneous multithreading (SMT)** lets two threads share one core's units and caches, each with its own registers, so one thread's stalls fill with the other's work. Some structures are split: Intel's manual says Golden Cove's micro-op queue holds 144 micro-ops for one thread, or 72 per thread with SMT on.
 
-A pipeline cannot wait for a branch to resolve before fetching the next instruction. The front end **predicts** the branch's direction and target and **speculates**: it fetches, executes and holds the results of instructions along the predicted path. If the prediction was right, nothing is lost. If wrong, the core must flush the wrongly fetched instructions and restart from the right path. The lost time is the **misprediction penalty**, roughly the number of pipeline stages between fetch and branch resolution. Modern high-performance cores typically lose between 10 and 20 cycles per mispredicted branch (a typical range reported in the branch-predictor literature, not a law).
+</details>
 
-Their cost in CPI is easy to estimate. Say 20 % of instructions are branches and a mispredict costs 15 cycles. Then CPI rises by 0.2 × (misprediction rate) × 15: **0.06** at a 2 % rate, **0.15** at 5 %, **0.30** at 10 %. On a core whose ideal CPI is 1/6 = 0.167 (6-wide), a 5 % rate adds 0.15 and brings CPI to 0.317, an IPC of about 3.2, close to half the ideal. These rates and penalties are illustrative.
+## Give every result a fresh register
 
-#### Predictors, from simple to strong
-
-- **Static prediction.** A fixed rule, such as "backward branches are taken (they are loops), forward branches are not." No state, no learning.
-- **One-bit predictor.** Remember the last outcome. A loop that runs 10 iterations, then repeats, takes 9 taken branches and 1 not-taken at its exit. A one-bit predictor mispredicts the exit, and then mispredicts the first branch of the next run of the loop, **twice per loop**: in a simulation of 100 repetitions (1000 branches), 200 mispredictions.
-- **Two-bit saturating counter.** A counter from 0 to 3. States 0 and 1 predict not taken, 2 and 3 predict taken; each taken outcome adds 1 (up to 3), each not-taken subtracts 1 (down to 0). Because the prediction only flips after two deviations, the loop-exit branch costs **one** misprediction per loop: 100 in the same simulation, half the one-bit figure. A table of these counters, indexed by the branch's address, is the **bimodal** predictor.
-- **History-based predictors.** A counter alone cannot learn a pattern. A branch that alternates taken, not-taken, taken, … is mispredicted 500 times in 1000 by a two-bit counter (it hovers around the middle). If the table is also indexed by the outcomes of the last few branches (the **history**), the predictor sees that after "taken, not-taken" comes "taken". With just 2 bits of history, the alternating pattern is learned and only 2 of 1000 are mispredicted (the warm-up). **Gshare** forms its table index by XOR-ing the global history with the branch address. History length matters: our 10-iteration loop is not learnable with 2 bits of history (104 mispredictions per 1000), but with 10 bits it is (18, the warm-up). Real designs combine several predictors and history lengths and choose among them; the exact designs are proprietary and not fully published.
+Programs reuse register names. If a later instruction writes x1 while an earlier one still needs the old x1, it must wait, even though no value passes between them. **Register renaming** gives every result its own hidden **physical register**, so only real dependences are left.
 
 ```figure
-id: branch-predictor-fsm
-kind: diagram
-what: Left, the two-bit saturating counter as a four-state diagram: strongly not taken (0), weakly not taken (1), weakly taken (2), strongly taken (3), with arrows for taken moving right and not-taken moving left, saturating at the ends, and the prediction (N or T) labelled on each state. Right, a trace table for a loop branch that is taken 9 times then not taken once, repeated, showing counter value, prediction and hit/miss for 12 consecutive executions, with a single miss at each loop exit.
-teaches: Why a two-bit counter tolerates one anomalous outcome, and how to trace a predictor by hand.
+id: register-renaming
+kind: interactive
+what: Four instructions, lw x1, add x2 from x1, a second lw x1, and add x4 from x1, with arcs on the left: solid green arcs where an instruction needs a value, dashed red arcs where it only shares the name x1. Clicking the rename table switches renaming on, rewriting the code with physical registers p32 to p35; the red arcs vanish. A timeline below shows the four instructions on a 2-wide core finishing in cycle 10 without renaming and in cycle 5 with it.
+teaches: Reusing a register name creates waits that carry no data, and renaming removes them so the two loads can start together.
 ```
 
-#### Targets and returns
+<details class="more"><summary>More detail: the names of the false dependences, and the map table</summary>
 
-Direction is only half of it. To fetch the next instruction in the following cycle, the front end must know the **target address** before the branch is even decoded. A **branch target buffer (BTB)** is a cache, indexed by the branch's address, that stores the targets of recently seen branches. Function **returns** have a target that depends on the caller, so BTBs predict them badly; many processors predict returns with a **return stack buffer**, a small hardware stack that mirrors the call stack (the literature typically reports 4 to 16 entries; the figure varies by design).
+A true dependence is **read after write (RAW)**: the later instruction reads a value the earlier one writes. Two kinds only share a name. **Write after read (WAR)**: the later instruction overwrites a register an earlier one has not read yet. **Write after write (WAW)**: two instructions write the same register, and the later value must win. In an in-order pipeline these cannot go wrong; once instructions finish out of order, they can.
 
-### Memory-level techniques
+The core has more physical registers than the program's 32 architectural ones, a **map table** from each architectural name to its current physical register, and a **free list** of unused physical registers. Each instruction that writes a register takes a free one and updates the map; later readers are pointed at it. The old physical register is freed when the next write to that name commits. No data is copied: only names change.
 
-Loads and stores add a problem the register-based machinery does not solve: dependences through memory are not known until the addresses are computed.
+</details>
 
-- **Load queue and store queue.** In-flight loads and stores are held, in program order, until they retire. A younger load first searches older stores; if one writes the same address, its data is **forwarded** to the load directly (**store-to-load forwarding**) without waiting for the cache.
-- **Memory disambiguation.** A load may be ahead of an older store whose address is not yet known. Waiting wastes time; guessing "no conflict" is usually right. The core lets the load go ahead speculatively and, when the store address resolves, checks whether the guess was wrong. If so, it flushes from the load, as with a branch misprediction.
-- **Non-blocking caches.** A blocking cache stops on a miss. A non-blocking cache tracks outstanding misses in a small table (often called miss status holding registers or fill buffers) and keeps serving hits, and allows several misses in flight: **memory-level parallelism**. An OoO core's large window exists partly to find the second and third miss while the first is outstanding.
-- **Prefetchers.** Hardware watches the stream of addresses and fetches ahead. A simple stride prefetcher notices addresses a, a + s, a + 2s and requests a + 3s early. Useful for regular access patterns, harmless to results, but able to waste bandwidth when wrong.
+## One instruction, many numbers
 
-### The front end
+**SIMD** (single instruction, multiple data) applies one operation to several numbers at once, each in its own **lane** of a wide register. A GPU runs the same idea across thousands of lanes. The first Google TPU had 65,536 multiply-accumulate units and none of the guessing machinery above.
 
-An x86 instruction can be from 1 to 15 bytes, and decoding several per cycle is hard, so high-performance x86 cores decode into simple internal **micro-operations (µops)**, and cache the decoded µops in a **µop cache** so loops skip the decoders. RISC-V and Arm have more regular encodings, which makes decoding easier. Intel's manual for the Golden Cove core gives concrete widths: legacy decode fetches 32 bytes per cycle (up from 16) and has six decoders (up from four), and the µop cache delivers up to eight µops per cycle. The front end is "decoupled": a branch predictor runs ahead and feeds a queue of fetch addresses, and a µop queue buffers decoded work for the back end.
+```figure
+id: simd-vector-lanes
+kind: interactive
+what: Three rows of numbers a, b and c = a + b (10 by default, up to 16), grouped by brackets into the passes of a vector loop. A vector register of 4 lanes of 32 bits sits below, showing the selected pass: each lane adds one pair at the same time, and lanes with nothing to do are marked off. Dragging the end of the rows changes how many numbers there are; dragging the register's edge sets 1, 2, 4 or 8 lanes; clicking a bracket selects a pass.
+teaches: One vector instruction does a lane's worth of adds at once, so 10 numbers on 4 lanes take 3 vector adds (4, 4 and 2 numbers) instead of 10, and the same loop handles any length.
+```
 
-### SIMD and vector extensions
+<details class="more"><summary>More detail: SIMD on real CPUs, a RISC-V vector loop, and why accelerators drop the rest</summary>
 
-A different way to get parallelism, from the program rather than the hardware's guessing, is **SIMD** (single instruction, multiple data). One instruction applies the same operation to many elements held in a wide register. A 128-bit register holds 128 ÷ 32 = 4 single-precision floats, a 256-bit register 8, a 512-bit register 16. x86 offers this through SSE, AVX and AVX-512 (128, 256 and 512 bits), Arm through NEON and SVE; RISC-V through the V extension.
+A 128-bit register holds 128 ÷ 32 = 4 single-precision numbers, a 256-bit register 8, a 512-bit register 16. x86 offers SSE, AVX and AVX-512 (128, 256 and 512 bits); Arm has NEON and SVE; RISC-V has the V extension.
 
-Fixed-width SIMD bakes the register width into the program, so wider hardware needs recompiled code. The RISC-V Vector extension is **vector-length agnostic**: the program asks the hardware how many elements it can process this time. The instruction `vsetvli rd, rs1, vtype` takes the **application vector length (AVL)**, the number of elements left (`rs1`), and an element width (SEW, here 32 bits) and grouping (LMUL), and returns in `rd` the number the hardware will process, `vl`. The specification guarantees `vl = AVL` if AVL ≤ VLMAX (the hardware maximum), `vl` = VLMAX if AVL ≥ 2 × VLMAX, and something in between otherwise. The loop below adds two arrays of `n` 32-bit integers. It follows the strip-mining pattern in the specification's examples:
+Fixed-width SIMD bakes the width into the program. RISC-V V is **vector-length agnostic**: `vsetvli` takes the number of elements left (the AVL) and returns `vl`, how many this pass handles. The specification requires `vl` = AVL when AVL fits in the hardware maximum (VLMAX), and `vl` = VLMAX when AVL is at least twice it; in between, any value from half the AVL (rounded up) to VLMAX is allowed. So 10 elements on 4 lanes take 3 passes: 4, 4, 2 on hardware that takes as many as fit, or 4, 3, 3 on hardware that splits evenly. This loop follows the specification's examples:
 
 ```asm
 # z[i] = x[i] + y[i]   a0 = n, a1 = &x, a2 = &y, a3 = &z
@@ -150,125 +212,67 @@ vvadd32:
     ret
 ```
 
-The same binary runs on any vector width. With hardware that handles 4 elements per pass (VLMAX = 4 with `e32, m1`), n = 1000 takes 250 passes; with 8 elements it takes 125. With n = 10 and VLMAX = 4, `vl` takes the values 4, 4, 2: the last pass handles the **tail** without a separate cleanup loop.
+With 4 lanes, n = 1,000 takes 250 passes; with 8, 125.
 
-```figure
-id: simd-vector-lanes
-kind: diagram
-what: Two views of c[i] = a[i] + b[i] for 10 elements of 32 bits. Left, scalar code, ten add instructions one per cycle. Right, a vector register of 4 lanes of 32 bits, three passes of the loop with vl = 4, 4, 2, each pass loading a, loading b, one vadd.vv across all lanes, storing c; the last pass shows two lanes inactive.
-teaches: How one instruction operates on several elements, and how a length-agnostic loop handles any n including the tail.
-```
+**Why AI accelerators leave out the guessing.** The TPU paper says the TPU has "none of the sophisticated microarchitectural features that consume transistors and energy to improve the average case but not the 99th-percentile case: no caches, branch prediction, out-of-order execution, multiprocessing, speculative prefetching, address coalescing, multithreading, context switching". Hameed et al. (2010) found an ASIC 500 times more energy-efficient than a chip of four simple processors on a video encoder: an arithmetic operation cost hundreds of femtojoules in their 90 nm process, so even with SIMD over 90 % of the energy was overhead (fetching instructions, reading registers, control). Only units doing hundreds of operations per instruction came within 3 times of the ASIC. Dense neural-network maths has regular loops and known shapes, so an accelerator spends that silicon on arithmetic and local memory instead, and leaves branchy code to a CPU.
 
-#### Simultaneous multithreading
-
-An out-of-order core often cannot find enough ILP in one thread to fill its execution units. **Simultaneous multithreading (SMT)** lets two (or more) threads share one core, each with its own architectural registers and program counter, but sharing the execution ports and caches. Instructions from both threads are in the pipeline at once, so one thread's stalls fill with the other's work. Some structures are partitioned between threads: Intel's manual says the µop queue of Golden Cove holds 144 µops for one thread, or 72 per thread when SMT is active. SMT improves throughput per core but slows each thread, and it is a source of side-channel leaks, since two threads share the same caches.
-
-### Security: speculation leaks
-
-Speculative execution is meant to be invisible: wrong-path work is discarded, so the architectural state is unchanged. But wrong-path instructions can change **microarchitectural state**, such as which line is in the cache, and an attacker can measure that by timing. The two papers in the sources define the attacks.
-
-**Spectre** (Kocher et al.) makes a victim speculatively run code it should not. The paper's first example is a bounds check:
-
-```c
-if (x < array1_size)
-    y = array2[array1[x] * 4096];
-```
-
-The attacker first calls this code with valid values of `x` so the predictor learns that the branch is taken. Then it supplies an out-of-bounds `x` chosen so that `array1[x]` is a secret byte k. If `array1_size` is slow to arrive from memory, the processor predicts "in bounds" and speculatively executes the body, loading `array2[k * 4096]` into the cache. The processor then discards the result, but that cache line stays, and the attacker finds which of `array2`'s lines is cached by timing accesses. The cache line reveals k. The paper lists mitigations, including serialising instructions (such as `lfence`) after bounds checks, replacing bounds checks by index masking so that the index cannot go far out of range, and running untrusted code in separate processes so that there is no secret to reach.
-
-**Meltdown** (Lipp et al.) differs: it "exploits side effects of out-of-order execution on modern processors to read arbitrary kernel-memory locations", even though kernel address ranges are marked as inaccessible to user code. In outline, on affected processors a load from a forbidden address can pass its data to dependent instructions before the permission fault takes effect, and those instructions leave a trace in the cache. Operating systems responded by changing how kernel memory is mapped, and later processors changed the hardware.
-
-The lesson for chip designers is that performance features have security consequences, and that any structure that is shared and timing-observable can be a channel. It is also part of the argument for simple, non-speculative accelerators.
-
-## Why accelerators drop this machinery
-
-Everything above costs area and energy, and buys speed on code with irregular control and memory behaviour. An accelerator for dense neural-network math has regular loops, known tensor shapes and abundant data parallelism, so it needs little of it. Two published sources make the point with numbers.
-
-**The Google TPU paper (Jouppi et al., ISCA 2017).** The first-generation TPU's matrix unit has 65,536 8-bit multiply-accumulate units and a peak of 92 tera-operations per second, with a 28 MiB software-managed on-chip memory. The paper states that the TPU, being single-threaded, has "none of the sophisticated microarchitectural features that consume transistors and energy to improve the average case but not the 99th-percentile case: no caches, branch prediction, out-of-order execution, multiprocessing, speculative prefetching, address coalescing, multithreading, context switching". It attributes the chip's small size and low power partly to this minimalism, and notes that deterministic execution suits the 99th-percentile response-time targets of inference services.
-
-**The Hameed et al. study (ISCA 2010).** The authors measured a general-purpose multiprocessor built from simple Tensilica cores running an H.264 video encoder, and found a custom ASIC 500× more energy-efficient. The study's findings: the energy of the actual arithmetic is tiny (hundreds of femtojoules per operation in the 90 nm process they used), so even after adding wide SIMD units and fused instructions, over 90 % of the energy was still "overhead" (instruction fetch, register access, control). Only large special-purpose functional units doing hundreds of operations per instruction brought the design within 3× of the ASIC's energy. Their cores were simple in-order designs, so an out-of-order core's overhead per instruction is, if anything, larger. The 90 nm numbers are dated; the relationship (per-instruction overhead dwarfs the arithmetic, so amortise it over many operations) is the durable lesson.
-
-This is why the matrix-multiply hardware in the next chapters is organised around large arrays of arithmetic units fed from local memories, with control reduced to sequencing. The trade-off is real: such a design runs the code its designers anticipated very well, and a branchy, irregular program poorly, which is why a CPU stays in every system.
-
-## Worked example: scheduling a block, and counting what a flush costs
-
-Use the six-instruction sequence above on a 2-wide OoO core with a six-entry window.
-
-1. **Rename.** The writes to `x1`, `x2`, `x4`, `x5`, `x7`, `x8` each get a new physical register. There are no WAR or WAW conflicts in this sequence anyway; renaming matters when the compiler reuses `x1` for a second load.
-2. **Cycle 1.** Instructions 0 and 2 (both loads) have no dependences, so both issue. Instruction 5 (`add x8, x9, x9`) is ready too, but the width is 2 and the older instructions have priority.
-3. **Cycle 2.** Instruction 5 issues, and nothing else is ready: the add instructions wait for loads that complete in cycle 5 (issue 1 + latency 4).
-4. **Cycle 5.** Instructions 1 and 3 issue, both depending only on a load that has now delivered.
-5. **Cycle 6.** Instruction 4 (the multiply) issues, since its inputs from cycle 5 add results are ready, and its result arrives 3 cycles later: the last result is ready at the end of cycle 8, matching the critical path.
-6. **Retire.** Results become visible in program order. Instruction 5 completed in cycle 2 but cannot retire until instructions 0 to 4 have retired. If instruction 1 had been a faulting instruction, instructions 2 to 5 would be discarded.
-
-Now add a mispredicted branch just before instruction 0. The window of six instructions fetched down the wrong path is flushed, and the front end restarts: with a 15-cycle penalty (hypothetical), the sequence's 8 cycles become 23, so one misprediction nearly triples the time of this block.
-
-## How to read a CPU microarchitecture block diagram
-
-Vendor diagrams look different but share a structure. Read them in the order an instruction travels.
-
-1. **Find the front end.** Look for the instruction cache, branch predictor (BPU), decoders, µop cache, and the queue after them. Note the widths on the arrows or in the text: Intel's Golden Cove diagram shows a 32 KB instruction cache, six decoders and a µop cache.
-2. **Find the allocation/rename stage.** This is the narrowest point, the **machine width**. The Golden Cove section states allocation of 6 µops per cycle (up from 5) and retirement of 8 (up from 4). Peak IPC cannot exceed the narrowest of fetch, decode, allocation and retirement.
-3. **Find the scheduler and the execution ports.** Count ports and what each does: integer ALUs, address generation units, load and store data ports, vector/FMA units. The manual's table lists 12 ports for Golden Cove (up from 10), including three load ports and two store-data ports.
-4. **Find the load/store path and caches.** Load buffer, store buffer, data TLB, L1 data cache (48 KB in Golden Cove), then the mid-level cache (1.25 MB on client parts, 2 MB on server parts, per the manual).
-5. **Ask what is missing.** The diagram shows capacities and widths, not latencies, ROB size, predictor details or clock. The manual says only that key buffers were "significantly" enlarged. Never infer numbers the figure does not give.
-6. **Convert widths to bounds.** A 6-wide allocation limits sustained throughput to 6 µops per cycle; real programs reach far less because of the three ILP limits.
-
-```figure
-id: golden-cove-reading-guide
-kind: photo-annotated
-what: The Golden Cove core pipeline diagram from the Intel optimization manual (Figure 2-1) redrawn with numbered callouts: 1 front end (32 KB instruction cache, branch predictor, decode, µop cache, µop queue), 2 allocate/rename (6 µops per cycle), 3 scheduler, 4 execution ports P0 to P11 grouped into integer, vector and memory, 5 load and store buffers with the data TLB, 6 48 KB L1 data cache and the mid-level cache. A side column notes the quoted width at each stage.
-teaches: A reading order for any out-of-order core diagram, and which numbers on it bound throughput.
-```
+</details>
 
 ## Common mistakes
 
-- **Equating a wider core with a faster program.** The critical path and misprediction penalties cap IPC; width only helps when independent work exists.
-- **Thinking out-of-order means results become visible out of order.** Execution is out of order; retirement, and so architectural state, is in order.
-- **Confusing renaming with caching.** Renaming maps architectural names to physical registers to remove false dependences; no data is copied or reused.
-- **Believing a mispredicted branch is just one lost cycle.** The penalty is the depth of the pipeline up to branch resolution, plus all the wrong-path work.
-- **Calling speculation a bug.** It is a design choice that works as long as its architecturally visible effects are undone. The vulnerabilities come from effects the architecture does not define, like cache state.
-- **Assuming fixed-width SIMD code is portable across widths.** AVX code written for 256 bits does not use 512-bit hardware; vector-length-agnostic code does.
-- **Quoting a CPU's width as its performance.** Decode or allocation width is an upper bound, not a measurement.
+- **Thinking wider always means faster.** Width helps only when instructions do not need each other's results.
+- **Thinking out of order means results appear out of order.** Instructions run out of order but commit in order, from the head of the reorder buffer.
+- **Thinking a wrong guess costs one cycle.** It costs the whole flush: every instruction fetched after the branch.
+- **Thinking renaming copies data.** It only changes which physical register a name points to.
 
 ## Check yourself
 
-<details><summary>1. A 4-wide in-order core runs code with CPI 1.6. What fraction of its peak throughput is it achieving, and what does that suggest about whether widening to 8 would help?</summary>
+<details><summary>1. Eight instructions each need the result of the one before, and each takes one cycle. How many cycles do they take on a 1-wide core, and on a 4-wide core?</summary>
 
-Peak is IPC 4 (CPI 0.25). Achieved IPC is 1 ÷ 1.6 = 0.625, or 0.625 ÷ 4 = 16 % of peak. The width is mostly unused, so stalls from dependences, branches or cache misses dominate; widening to 8 would not help, since the limit is not width.
+8 cycles on both. Each instruction must wait for the one before, so only one can start per cycle, however wide the core is. Width needs independent work.
 </details>
 
-<details><summary>2. Compute the critical path of: `lw x1,0(x5)` (4 cycles), `add x2,x1,x1` (1), `mul x3,x2,x2` (3), `add x4,x3,x6` (1), and an independent `lw x7,0(x8)` (4). What is the minimum time for all five, and can any machine beat it?</summary>
+<details><summary>2. A branch is taken 7 times, then not taken once, over and over. A two-bit counter starts at 3. How many wrong guesses does it make in each group of 8?</summary>
 
-The chain `lw → add → mul → add` is 4 + 1 + 3 + 1 = 9 cycles. The independent load takes 4 cycles and can overlap with the chain. The lower bound is therefore 9 cycles, and no machine can do better, however wide, because each instruction in the chain needs the previous result.
+One. The counter stays at 3 while the branch is taken. The not-taken outcome is a miss and moves it to 2, which still predicts taken, so the next taken outcome is right and moves it back to 3.
 </details>
 
-<details><summary>3. A branch is taken 7 times, then not taken once, repeating. A two-bit counter starts at 3 (strongly taken). How many mispredictions per period in steady state? Compare with a one-bit predictor.</summary>
+<details><summary>3. In the timeline, the add that writes x8 finishes in cycle 2 but commits much later. Why must it wait?</summary>
 
-Two-bit: on the single not-taken outcome the counter goes 3 → 2 but still predicts taken, so the exit is one miss; the next taken outcome moves 2 → 3. One miss per 8 branches. One-bit: the exit is a miss and sets the state to not-taken, so the next taken outcome is also a miss: two per 8. The two-bit counter halves the misses on this pattern.
+Results commit only from the head of the reorder buffer, in program order. The slow load before it has not finished, so the add waits. If the load faults or an earlier guess was wrong, the add's result can still be thrown away cleanly.
 </details>
 
-<details><summary>4. 25 % of instructions are branches, the predictor is 96 % accurate, the penalty is 12 cycles and the ideal CPI is 0.25. What is the CPI, and how much does it improve if accuracy rises to 98 %?</summary>
+<details><summary>4. In the renaming drawing, why can both loads start in cycle 1 once renaming is on?</summary>
 
-Mispredicts per instruction: 0.25 × 0.04 = 0.01, costing 0.01 × 12 = 0.12 cycles, so CPI = 0.25 + 0.12 = 0.37. At 98 %: 0.25 × 0.02 × 12 = 0.06, CPI = 0.31. That is a speedup of 0.37 ÷ 0.31 = 1.19, about 19 %, from two points of accuracy.
+Without renaming, the second load would overwrite x1 while the first add still needs the old value, so it waits for the add. With renaming it writes its own physical register (p34), so nothing it does can disturb the add, and it only has to wait for its own inputs.
 </details>
 
-<details><summary>5. A loop of `n = 1000` 32-bit elements runs on vector hardware with VLMAX = 8 at `e32, m1`. How many iterations does the strip-mined loop execute, and what are the last `vl` values if n = 1003?</summary>
+<details><summary>5. A core with 8 lanes of 32 bits adds two lists of 20 numbers. How many vector adds does it need, and how many lanes are idle in the last one?</summary>
 
-1000 ÷ 8 = 125 passes. For n = 1003: 125 passes of 8 cover 1000 elements, then 3 remain, so a 126th pass runs with vl = 3. Total 126 passes. The specification guarantees vl = AVL whenever AVL ≤ VLMAX, so the tail is handled by the same loop.
+3 adds, handling 8, 8 and 4 numbers on hardware that takes as many as fit, so 4 lanes are idle in the last one. Scalar code would need 20 adds.
 </details>
 
-<details><summary>6. Why does the Spectre bounds-check example need the attacker to first call the function with in-bounds values?</summary>
+<details><summary>Challenge (uses More detail): 6. 25 % of instructions are branches, the predictor is 96 % accurate, the penalty is 12 cycles and the ideal CPI is 0.25. What is the CPI, and what if accuracy rises to 98 %?</summary>
 
-To train the branch predictor. The predictor decides which way to speculate from past outcomes of that branch. Repeated in-bounds calls teach it that the check usually passes, so on the malicious call, while the real bounds comparison waits for `array1_size` to arrive from memory, the core speculates down the "in bounds" path and executes the out-of-bounds load.
+Wrong guesses per instruction: 0.25 × 0.04 = 0.01, costing 0.01 × 12 = 0.12 cycles, so CPI = 0.25 + 0.12 = 0.37. At 98 %: 0.25 × 0.02 × 12 = 0.06, so CPI = 0.31. That is 0.37 ÷ 0.31 = 1.19 times faster from two points of accuracy.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. Why does the Spectre bounds-check attack first call the code with valid values?</summary>
+
+To train the branch predictor. After many in-bounds calls it predicts the check passes, so on the malicious call, while `array1_size` is still arriving from memory, the core speculates down the in-bounds path and runs the out-of-bounds load.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. Latencies: load 4, add 1, multiply 3. What is the least time for lw x1; add x2 from x1; mul x3 from x2; add x4 from x3; and an independent lw x7?</summary>
+
+The chain load, add, multiply, add takes 4 + 1 + 3 + 1 = 9 cycles. The independent load overlaps it. No core, however wide, can beat 9 cycles, because each step needs the previous result.
 </details>
 
 ## Go deeper
 
-**Experiments.** On any Linux machine, run the same sorting or summation loop over a sorted and a shuffled array and compare run times: the loop has a data-dependent branch and the difference is branch misprediction. Use `perf stat -e branches,branch-misses` to count them. Write your own version of the predictor simulation here, feed it traces from a small program, and compare bimodal and gshare accuracy. If you built the CPU in the earlier chapters, add a two-bit branch predictor to your pipeline and measure the CPI change on your test program.
+**Try it.** On Linux, time the same summing loop with an `if` over a sorted and a shuffled array, and count `perf stat -e branches,branch-misses`: the difference is mispredictions.
 
-**Read.** The Intel optimization manual's microarchitecture chapters, which show real diagrams. The Spectre and Meltdown papers are short and readable, and the Hameed and TPU papers give the energy argument in the authors' words. For an open design to study, the RISC-V BOOM out-of-order core is documented and has published design descriptions.
+**Read.** Intel's optimization manual, section 2.3, for a real core diagram. The Spectre and Meltdown papers are short. The TPU and Hameed papers give the energy argument in their authors' words.
 
-**Books.** *Computer Architecture: A Quantitative Approach* by Hennessy and Patterson has full chapters on instruction-level parallelism, dynamic scheduling, speculation and vector processing. *Modern Processor Design* by Shen and Lipasti covers superscalar design in depth.
+**Books.** Hennessy and Patterson, *Computer Architecture: A Quantitative Approach*; Shen and Lipasti, *Modern Processor Design*.
 
-**Where this goes next.** The next chapter puts several of these cores on one chip and asks what happens when they share memory. The GPU chapter then shows a design that drops most of this machinery and spends the area on thousands of simple lanes instead.
+**Next.** Several of these cores on one chip, sharing memory.
