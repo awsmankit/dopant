@@ -141,9 +141,11 @@ function Sweep() {
  * The light rig. A dark studio with an overhead softbox and two strip lights (they give polished
  * silicon and metal their reflections and edge highlights), a warm bounce from the stage below, a key
  * light that casts real shadows between layers, and a soft contact shadow on the floor.
- * `span`: half-size of the shadow camera, enough to cover the scene.
+ * `span`: half-size of the shadow camera, enough to cover the scene. Optional: `contactScale` (size of
+ * the contact-shadow plane), `contactFar`, `shadowSize` (shadow-map resolution; lower it for scenes that
+ * redraw every frame); `contact={0}` leaves the contact shadow out.
  */
-export function Studio({ shadowY = -0.01, span = 5, exposure = 1.05, contact = 0.75 }) {
+export function Studio({ shadowY = -0.01, span = 5, exposure = 1.05, contact = 0.75, contactScale = 16, contactFar = 2.5, shadowSize = 2048 }) {
   const get = useThree((s) => s.get);
   useLayoutEffect(() => {
     const { gl, invalidate } = get();
@@ -172,14 +174,16 @@ export function Studio({ shadowY = -0.01, span = 5, exposure = 1.05, contact = 0
         position={[4.5, 9, 5.5]}
         intensity={2.6}
         color="#fff6ea"
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[shadowSize, shadowSize]}
         shadow-bias={-0.0005}
         shadow-normalBias={0.008}
         shadow-radius={3}
       >
         <orthographicCamera attach="shadow-camera" args={[-span, span, span, -span, 0.5, 30]} />
       </directionalLight>
-      <ContactShadows position={[0, shadowY, 0]} opacity={contact} scale={16} blur={2.4} far={2.5} resolution={512} color="#24170a" />
+      {contact > 0 && (
+        <ContactShadows position={[0, shadowY, 0]} opacity={contact} scale={contactScale} blur={2.4} far={contactFar} resolution={512} color="#24170a" />
+      )}
     </>
   );
 }

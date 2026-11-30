@@ -6,6 +6,7 @@ import { Button, Segmented, Toggle } from '../kit/controls.jsx';
 import { Stage3D, Label3D, Draggable3D, useDamped } from '../kit/three.jsx';
 import { ui } from '../kit/theme.js';
 import { CameraRig, Dimension } from './parts3d.jsx';
+import { SiStudio } from './realismSilicon.jsx';
 import { CELL, LAYERS, shapes } from './inv1CellModel.js';
 
 const W = CELL.width;
@@ -35,7 +36,8 @@ function Plate({ s, fill, opacity, glow, onClick, onOver, onOut }) {
       onPointerOut={onOut}
     >
       <boxGeometry />
-      <meshStandardMaterial color={fill} transparent opacity={opacity} depthWrite={false} roughness={0.6} metalness={0.05} emissive={fill} emissiveIntensity={glow} />
+      {/* layout layers are mask data, not material: drawn as tinted glass plates under the studio lights */}
+      <meshPhysicalMaterial color={fill} transparent opacity={opacity} depthWrite={false} roughness={0.55} metalness={0} clearcoat={0.3} clearcoatRoughness={0.35} emissive={fill} emissiveIntensity={0.18 + glow} />
       <Edges color="#3a3a3a" threshold={15} />
     </mesh>
   );
@@ -242,7 +244,7 @@ export default function KlayoutCellZoom() {
         </>
       }
     >
-      <Stage3D camera={{ position: VIEWS.persp.position, fov: 32 }} target={VIEWS.persp.target} label="3D layer view of the SKY130 inv_1 standard cell" minDistance={2} maxDistance={14} shadowY={-0.03}>
+      <Stage3D studio={<SiStudio span={3} shadowY={-0.03} contact={0.5} />} camera={{ position: VIEWS.persp.position, fov: 32 }} target={VIEWS.persp.target} label="3D layer view of the SKY130 inv_1 standard cell" minDistance={2} maxDistance={14} shadowY={-0.03}>
         <SizeWatch onChange={setCompact} />
         <Cell explode={explode} setExplode={setExplode} visible={visible} selected={selected} setSelected={setSelected} view={view} compact={compact} />
       </Stage3D>

@@ -2,9 +2,11 @@ import { useCallback, useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Readout } from '../kit/controls.jsx';
 import { Stage3D, Label3D } from '../kit/three.jsx';
-import { ui, materials as mat } from '../kit/theme.js';
-import { PartMat, CutBox, ExplodeLayer, Pick, GridInstances, CameraRig, PartList, PathLine, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
-import { partState, useDriver, useCanvasTexture, useLift, useNarrow, rowStyle } from './sceneHooks.js';
+import { ui } from '../kit/theme.js';
+import { ExplodeLayer, Pick, GridInstances, CameraRig, PartList, PathLine, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
+import { partState, useDriver, useLift, useNarrow, rowStyle } from './sceneHooks.js';
+import { RealBox, RealMat, Studio } from './realism.jsx';
+import { finish as F, section, useCutFace } from './realismKit.js';
 import { A100, HBM_PARTS, a100Summary } from './hbmModel.js';
 
 // An accelerator package cut through the middle: a processor die with an HBM stack on each side, on a
@@ -37,58 +39,64 @@ const dieBottom = (k) => Y.dieBot + BASE_H + (k - 1) * PITCH_Y + BUMP_H; // k = 
 const TSV_DX = 0.14;
 const TRACE_X = SX[0] - 2 * TSV_DX; // the TSV column the data path follows
 
-// ---------- cut-face textures ----------
+// ---------- cut-face textures (drawn in code; illustrative) ----------
+// Each draw runs three times (colour, metalness, roughness): paint with ctx.fillStyle = ink(S.x).
 
-function drawInterposer(ctx, w, h) {
-  ctx.fillStyle = '#5d6b82';
+const S = section;
+
+function drawInterposer(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#cfd8e0';
+  ctx.fillStyle = ink(S.dielectric); // wiring layers on top
   ctx.fillRect(0, 0, w, h * 0.36);
   const xOf = (x) => ((x + 3.3) / 6.6) * w;
-  ctx.fillStyle = '#c9a27e';
+  ctx.fillStyle = ink(S.copper);
   for (const y of [0.06, 0.25]) for (let x = 0; x < w; x += 20) ctx.fillRect(x, y * h, 12, h * 0.05);
   // the stack-to-processor data wires: many parallel lines, drawn as a dense copper band
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copperDark);
   for (const [a, b] of [[0.9, SX[0]], [SX[1], -0.9]]) {
     for (let i = 0; i < 3; i++) ctx.fillRect(xOf(a), h * (0.1 + i * 0.05), xOf(b) - xOf(a), h * 0.03);
   }
+  ctx.fillStyle = ink(S.copper);
   for (let x = -3.0; x <= 3.01; x += 0.4) if (Math.abs(x) > 2.9 || Math.abs(x) < 0.6) ctx.fillRect(xOf(x) - 5, h * 0.36, 10, h * 0.64);
 }
 
-function drawSubstrate(ctx, w, h) {
-  ctx.fillStyle = '#7a6440';
+function drawSubstrate(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.core); // glass-fibre core laminate
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#a88a5a';
+  ctx.fillStyle = ink(S.buildUp); // build-up dielectric
   ctx.fillRect(0, 0, w, h * 0.3);
   ctx.fillRect(0, h * 0.7, w, h * 0.3);
-  ctx.fillStyle = '#1d5c3a';
+  ctx.fillStyle = ink(S.solderMask);
   ctx.fillRect(0, 0, w, h * 0.05);
   ctx.fillRect(0, h * 0.95, w, h * 0.05);
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copper);
   for (const y of [0.12, 0.22, 0.75, 0.85]) for (let x = 0; x < w; x += 70) ctx.fillRect(x, y * h, 52, h * 0.04);
+  for (let x = 30; x < w; x += 110) ctx.fillRect(x, h * 0.3, 8, h * 0.4); // plated through-holes in the core
 }
 
-function drawGpu(ctx, w, h) {
-  ctx.fillStyle = '#6c7b92';
+function drawGpu(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
-  ['#3e86c9', '#c47a45', '#7b5fc4', '#c47a45', '#2c4a7a'].forEach((c, i) => {
-    ctx.fillStyle = c;
+  // face-down: transistors and wiring are at the bottom
+  [S.siliconDark, S.copper, S.lowK, S.copper, S.lowK].forEach((c, i) => {
+    ctx.fillStyle = ink(c);
     ctx.fillRect(0, h * (0.88 + i * 0.024), w, h * 0.022);
   });
 }
 
-function drawDram(ctx, w, h) {
-  ctx.fillStyle = '#8f9bb0';
+function drawDram(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#3e86c9'; // memory arrays and wiring on the active face
+  ctx.fillStyle = ink(S.lowK); // memory arrays and wiring on the active face
   ctx.fillRect(0, h * 0.72, w, h * 0.28);
 }
 
-function drawBase(ctx, w, h) {
-  ctx.fillStyle = '#56657d';
+function drawBase(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.siliconDark);
   ctx.fillRect(0, 0, w, h);
-  ['#7b5fc4', '#c47a45', '#2c4a7a'].forEach((c, i) => {
-    ctx.fillStyle = c;
+  [S.lowK, S.copper, S.lowK].forEach((c, i) => {
+    ctx.fillStyle = ink(c);
     ctx.fillRect(0, h * (0.78 + i * 0.07), w, h * 0.06);
   });
 }
@@ -99,9 +107,9 @@ function Tsvs({ y, h, state }) {
   return (
     <>
       {SX.map((x) => (
-        <GridInstances key={x} nx={7} nz={1} pitch={TSV_DX} x0={x} y={y + h / 2}>
+        <GridInstances key={x} nx={7} nz={1} pitch={TSV_DX} x0={x} y={y + h / 2} castShadow receiveShadow>
           <cylinderGeometry args={[0.03, 0.03, h + 0.004, 12]} />
-          <PartMat state={state} {...mat.copper} />
+          <RealMat state={state} {...F.copper} />
         </GridInstances>
       ))}
     </>
@@ -112,9 +120,9 @@ function Bumps({ y, state, xs = SX, nx = 7, nz = 6, pitch = TSV_DX }) {
   return (
     <>
       {xs.map((x) => (
-        <GridInstances key={x} nx={nx} nz={nz} pitch={pitch} x0={x} z0={-((nz - 1) * pitch) / 2} y={y + BUMP_H / 2}>
+        <GridInstances key={x} nx={nx} nz={nz} pitch={pitch} x0={x} z0={-((nz - 1) * pitch) / 2} y={y + BUMP_H / 2} castShadow receiveShadow>
           <cylinderGeometry args={[0.034, 0.034, BUMP_H, 10]} />
-          <PartMat state={state} {...mat.solder} />
+          <RealMat state={state} {...F.solder} />
         </GridInstances>
       ))}
     </>
@@ -130,11 +138,11 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
     return () => updaters.current.delete(fn);
   }, []);
   const tex = {
-    interposer: useCanvasTexture(2048, 64, drawInterposer),
-    substrate: useCanvasTexture(1024, 52, drawSubstrate),
-    gpu: useCanvasTexture(512, 200, drawGpu),
-    dram: useCanvasTexture(256, 16, drawDram),
-    base: useCanvasTexture(256, 28, drawBase),
+    interposer: useCutFace(2048, 64, drawInterposer),
+    substrate: useCutFace(1024, 52, drawSubstrate),
+    gpu: useCutFace(512, 200, drawGpu),
+    dram: useCutFace(256, 16, drawDram),
+    base: useCutFace(256, 28, drawBase),
   };
 
   useDriver(
@@ -177,14 +185,14 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
 
       {/* Fixed parts: substrate, interposer, processor, base dies. */}
       <ExplodeLayer id="substrate" travel={0} {...layer}>
-        <GridInstances nx={18} nz={6} pitch={0.42} y={0.13} z0={-1.35}>
-          <sphereGeometry args={[0.13, 18, 12]} />
-          <PartMat state={st('substrate')} {...mat.solder} />
+        <GridInstances nx={18} nz={6} pitch={0.42} y={0.13} z0={-1.35} castShadow receiveShadow>
+          <sphereGeometry args={[0.13, 24, 16]} />
+          <RealMat state={st('substrate')} {...F.solder} />
         </GridInstances>
-        <CutBox size={[8, Y.subTop - Y.subBot, 2.7]} y={Y.subBot} state={st('substrate')} face={tex.substrate} color="#1d5c3a" roughness={0.55} />
-        <GridInstances nx={34} nz={11} pitch={0.19} y={0.66} z0={-1.1}>
-          <icosahedronGeometry args={[0.05, 1]} />
-          <PartMat state={st('substrate')} {...mat.solder} />
+        <RealBox size={[8, Y.subTop - Y.subBot, 2.7]} y={Y.subBot} state={st('substrate')} face={tex.substrate} look={F.substrate} radius={0.03} />
+        <GridInstances nx={34} nz={11} pitch={0.19} y={0.66} z0={-1.1} castShadow receiveShadow>
+          <sphereGeometry args={[0.05, 12, 8]} />
+          <RealMat state={st('substrate')} {...F.solder} />
         </GridInstances>
         {showLabels && (
           <Label3D position={[4.2, 0.44, -1.35]} active={selected === 'substrate'} onClick={() => onSelect('substrate')}>
@@ -194,7 +202,7 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
       </ExplodeLayer>
 
       <ExplodeLayer id="interposer" travel={0} {...layer}>
-        <CutBox size={[6.6, Y.intTop - Y.intBot, 2.4]} y={Y.intBot} state={st('interposer')} face={tex.interposer} color={mat.silicon.color} metalness={0.6} roughness={0.3} />
+        <RealBox size={[6.6, Y.intTop - Y.intBot, 2.4]} y={Y.intBot} state={st('interposer')} face={tex.interposer} look={F.interposer} />
         <Label3D position={[1.62, Y.intTop - 0.06, 0.08]} tone="accent" active={selected === 'interposer'} onClick={() => onSelect('interposer')}>
           {`${A100.pinsPerStack.toLocaleString('en-US')} data wires per stack`}
         </Label3D>
@@ -204,7 +212,7 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
         <Pick id="ubump" {...pick}>
           <Bumps y={Y.intTop + 0.025} xs={[0]} nx={17} nz={14} pitch={0.15} state={st('ubump')} />
         </Pick>
-        <CutBox size={[GPU_W, GPU_H, 2.2]} y={Y.dieBot} state={st('gpu')} face={tex.gpu} color="#7f8ca2" metalness={0.75} roughness={0.25} />
+        <RealBox size={[GPU_W, GPU_H, 2.2]} y={Y.dieBot} state={st('gpu')} face={tex.gpu} look={F.silicon} />
         {showLabels && (
           <Label3D position={[0, Y.dieBot + GPU_H * 0.55, 0.08]} active={selected === 'gpu'} onClick={() => onSelect('gpu')}>
             Processor
@@ -217,7 +225,7 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
           <Bumps y={Y.intTop + 0.025} state={st('ubump')} />
         </Pick>
         {SX.map((x) => (
-          <CutBox key={x} size={[SW, BASE_H, SD]} x={x} y={Y.dieBot} state={st('base')} face={tex.base} color="#56657d" metalness={0.6} roughness={0.3} />
+          <RealBox key={x} size={[SW, BASE_H, SD]} x={x} y={Y.dieBot} state={st('base')} face={tex.base} look={F.silicon} />
         ))}
         <Pick id="tsv" {...pick}>
           <Tsvs y={Y.dieBot} h={BASE_H} state={st('tsv')} />
@@ -239,7 +247,7 @@ function Scene({ explode, setExplode, selected, die, onSelect, hovered, onHover,
               <Bumps y={y0 - BUMP_H} state={st('ubump')} />
             </Pick>
             {SX.map((x) => (
-              <CutBox key={x} size={[SW, DIE_H, SD]} x={x} y={y0} state={dramState(k)} face={tex.dram} color="#97a3b7" metalness={0.55} roughness={0.32} />
+              <RealBox key={x} size={[SW, DIE_H, SD]} x={x} y={y0} state={dramState(k)} face={tex.dram} look={F.silicon} />
             ))}
             <Pick id="tsv" {...pick}>
               <Tsvs y={y0} h={DIE_H} state={st('tsv')} />
@@ -339,7 +347,7 @@ export default function HbmStackStructure() {
         </ControlPanel>
       }
     >
-      <Stage3D key={narrow ? 'n' : 'w'} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={3} maxDistance={22} label="3D cutaway of a processor with an HBM stack on each side. Drag a DRAM die up to fan the stack out; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
+      <Stage3D key={narrow ? 'n' : 'w'} studio={<Studio span={5.5} />} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={3} maxDistance={22} label="3D cutaway of a processor with an HBM stack on each side. Drag a DRAM die up to fan the stack out; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
         <Scene
           explode={explode}
           setExplode={setExplode}

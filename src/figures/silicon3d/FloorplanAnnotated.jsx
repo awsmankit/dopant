@@ -6,6 +6,8 @@ import { Button, Readout, Segmented } from '../kit/controls.jsx';
 import { Stage3D, Label3D, Draggable3D } from '../kit/three.jsx';
 import { ui } from '../kit/theme.js';
 import { Slab, Dimension, CameraRig } from './parts3d.jsx';
+import { SiStudio } from './realismSilicon.jsx';
+import { siFinish, tint } from './realismSiliconKit.js';
 import { seeded } from './rng.js';
 import { floorplan, utilisationForSide, EXAMPLE } from './floorplanModel.js';
 
@@ -42,7 +44,7 @@ const VIEWS = {
 const fmt = (n, d = 0) => n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // Instanced boxes from a list of [cx, cy, cz, sx, sy, sz].
-function Boxes({ boxes, color, metalness = 0, roughness = 0.6, emissive, onClick, onOver, onOut }) {
+function Boxes({ boxes, color, metalness = 0, roughness = 0.6, clearcoat = 0, emissive, onClick, onOver, onOut }) {
   const ref = useRef();
   const cap = Math.max(1, boxes.length);
   useEffect(() => {
@@ -60,11 +62,52 @@ function Boxes({ boxes, color, metalness = 0, roughness = 0.6, emissive, onClick
     m.computeBoundingSphere();
   }, [boxes]);
   return (
-    <instancedMesh key={cap} ref={ref} args={[undefined, undefined, cap]} onClick={onClick} onPointerOver={onOver} onPointerOut={onOut}>
+    <instancedMesh key={cap} ref={ref} args={[undefined, undefined, cap]} castShadow receiveShadow onClick={onClick} onPointerOver={onOver} onPointerOut={onOut}>
       <boxGeometry />
-      <meshStandardMaterial color={color} metalness={metalness} roughness={roughness} emissive={emissive ? ui.accent : '#000000'} emissiveIntensity={emissive ? 0.4 : 0} />
+      <meshPhysicalMaterial color={color} metalness={metalness} roughness={roughness} clearcoat={clearcoat} clearcoatRoughness={0.2} emissive={emissive ? ui.accent : '#000000'} emissiveIntensity={emissive ? 0.4 : 0} />
     </instancedMesh>
   );
+}
+
+// Power straps: upper-layer metal, tinted violet so they stand apart from the ring.
+const STRAP = tint(siFinish.aluminium.color, '#b07ad1', 0.55);
+
+// The top of an SRAM macro as it looks in a die photo: four bit-cell arrays (fine regular rows) split by
+// darker decoder and sense-amplifier strips. Drawn in code; not any real macro's layout.
+function useSramLook() {
+  const invalidate = useThree((st) => st.invalidate);
+  const map = useMemo(() => {
+    const n = 256;
+    const c = document.createElement('canvas');
+    c.width = c.height = n;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#5d6370';
+    ctx.fillRect(0, 0, n, n);
+    const arrays = [
+      [10, 10, 112, 104],
+      [134, 10, 112, 104],
+      [10, 142, 112, 104],
+      [134, 142, 112, 104],
+    ];
+    for (const [x, y, w, hh] of arrays) {
+      ctx.fillStyle = '#9aa1ad';
+      ctx.fillRect(x, y, w, hh);
+      ctx.fillStyle = '#7c8390';
+      for (let r = y; r < y + hh; r += 4) ctx.fillRect(x, r, w, 2);
+      ctx.fillStyle = '#6a717d';
+      for (let q = x; q < x + w; q += 8) ctx.fillRect(q, y, 1, hh);
+    }
+    ctx.fillStyle = '#4a4f59'; // decoders and sense amplifiers
+    ctx.fillRect(0, 118, n, 20);
+    ctx.fillRect(124, 0, 8, n);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 8;
+    invalidate();
+    return t;
+  }, [invalidate]);
+  useEffect(() => () => map.dispose(), [map]);
+  return useMemo(() => ({ color: '#ffffff', map, metalness: 0.45, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.1 }), [map]);
 }
 
 function useLayout(h) {
@@ -102,6 +145,7 @@ function Floorplan({ util, setUtil, selected, setSelected, view }) {
   const h = (f.width * S) / 2; // core half-side
   const d = h + MARGIN; // die half-side
   const { rowH, macros, rows, straps } = useLayout(h);
+  const sram = useSramLook();
   const [hover, setHover] = useState(null);
   const [handleHover, setHandleHover] = useState(false);
   const is = (id) => selected === id || hover === id;
@@ -210,17 +254,17 @@ function Floorplan({ util, setUtil, selected, setSelected, view }) {
     <group>
       <CameraRig preset={VIEWS[view]} />
       {/* die and core */}
-      <Slab min={[-d, 0, -d]} max={[d, Y_DIE, d]} mat="silicon" color="#5c6880" highlight={is('die')} {...pick('die')} />
-      <Slab min={[-h, Y_DIE, -h]} max={[h, Y_CORE, h]} mat={{ color: '#e9e0cf', metalness: 0, roughness: 0.8 }} highlight={is('core')} {...pick('core')} />
+      <Slab min={[-d, 0, -d]} max={[d, Y_DIE, d]} mat="silicon" highlight={is('die')} {...pick('die')} />
+      <Slab min={[-h, Y_DIE, -h]} max={[h, Y_CORE, h]} mat={{ color: '#e9e0cf', metalness: 0, roughness: 0.55, clearcoat: 0.4, clearcoatRoughness: 0.2 }} highlight={is('core')} {...pick('core')} />
       {/* rows, alternating N and FS shading */}
       <Boxes boxes={rowBoxes.filter((_, i) => rows[i].r % 2 === 0)} color="#cfd6e0" emissive={is('rows')} {...pickI('rows')} />
       <Boxes boxes={rowBoxes.filter((_, i) => rows[i].r % 2 === 1)} color="#b9c3d1" emissive={is('rows')} {...pickI('rows')} />
-      <Boxes boxes={cells} color="#5f7aa6" roughness={0.5} emissive={is('cells')} {...pickI('cells')} />
+      <Boxes boxes={cells} color="#5f7aa6" metalness={0.3} roughness={0.38} clearcoat={0.6} emissive={is('cells')} {...pickI('cells')} />
       {/* macros and halos */}
       {macros.map((m, i) => (
         <group key={i}>
           <Slab min={[m.min[0] - HALO, Y_CORE, m.min[2] - HALO]} max={[m.max[0] + HALO, Y_CORE + 0.012, m.max[2] + HALO]} mat={{ color: ui.accentSoft, metalness: 0, roughness: 0.7 }} opacity={0.55} highlight={is('halos')} {...pick('halos')} />
-          <Slab min={m.min} max={m.max} mat={{ color: '#8a93a3', metalness: 0.6, roughness: 0.35 }} highlight={is('macros')} {...pick('macros')} />
+          <Slab min={m.min} max={m.max} mat={sram} highlight={is('macros')} {...pick('macros')} />
           {!compact && (
             <Label3D position={[(m.min[0] + m.max[0]) / 2, m.max[1] + 0.02, (m.min[2] + m.max[2]) / 2]} tone="muted">
               SRAM
@@ -231,11 +275,11 @@ function Floorplan({ util, setUtil, selected, setSelected, view }) {
       {/* power: ring, straps, vias */}
       {ring(0.1, '#c47a45')}
       {ring(0.22, '#a9b0ba')}
-      <Boxes boxes={strapBoxes} color="#b07ad1" metalness={0.6} roughness={0.35} emissive={is('straps')} {...pickI('straps')} />
-      <Boxes boxes={vias} color="#3a2f4a" emissive={is('straps')} {...pickI('straps')} />
+      <Boxes boxes={strapBoxes} color={STRAP} metalness={0.75} roughness={0.32} emissive={is('straps')} {...pickI('straps')} />
+      <Boxes boxes={vias} color={siFinish.tungsten.color} metalness={0.75} roughness={0.4} emissive={is('straps')} {...pickI('straps')} />
       {/* pins */}
-      <Boxes boxes={pins.in} color={ui.blue} emissive={is('pins')} {...pickI('pins')} />
-      <Boxes boxes={pins.out} color={ui.accent} emissive={is('pins')} {...pickI('pins')} />
+      <Boxes boxes={pins.in} color={ui.blue} metalness={0.4} roughness={0.35} emissive={is('pins')} {...pickI('pins')} />
+      <Boxes boxes={pins.out} color={ui.accent} metalness={0.4} roughness={0.35} emissive={is('pins')} {...pickI('pins')} />
 
       {/* dimensions */}
       <Dimension from={[-h, Y_DIE, d + 0.25]} to={[h, Y_DIE, d + 0.25]} />
@@ -312,7 +356,7 @@ export default function FloorplanAnnotated() {
       aspect="4 / 3"
       hint="Drag the orange ball at the core's corner to change utilisation, and click any block to name it."
       caption={`Synthesis fixed the cells at 2.0 mm². Utilisation decides how much core they get: at 40 % the core is 5.0 mm², 2,236 µm on a side, which is 822 rows of 4,861 sites. Lower utilisation buys routing room and space for buffers; higher saves silicon but risks congestion.`}
-      illustrative="the die margin, row height (each drawn row stands for about 34), cell sizes and the SRAM macros are drawn for legibility and are not to scale. As in the chapter's worked example, the core is sized from cell area alone; a real block would add the macros' area and halos."
+      illustrative="the die margin, row height (each drawn row stands for about 34), cell sizes and the SRAM macros are drawn for legibility and are not to scale. As in the chapter's worked example, the core is sized from cell area alone; a real block would add the macros' area and halos. The die is finished as polished silicon and the power ring, straps and vias as metal; the SRAM tops show a bit-cell pattern drawn in code, and the core, rows, cells, halos and pins keep flat teaching colours."
       description={`3D floorplan of a small block lying flat: a die with a margin around a square core; horizontal standard-cell rows alternating N and FS; four SRAM macros in the corners, each with a halo; input pins on the left edge and output pins on the right; a power ring around the core and vertical straps with vias where they cross the row rails. With 2.0 mm² of cells at ${Math.round(util * 100)} % utilisation the core is ${f.coreArea.toFixed(2)} mm², ${fmt(f.width)} µm on a side, with ${fmt(f.rows)} rows of ${fmt(f.sitesPerRow)} sites (${fmt(f.totalSites)} sites in all). The die is ${fmt(f.dieWidth, 2)} by ${fmt(f.dieHeight, 2)} µm.${selected ? ` Selected: ${PARTS[selected].label}. ${PARTS[selected].text}` : ''}`}
       controls={
         <>
@@ -344,7 +388,7 @@ export default function FloorplanAnnotated() {
         </>
       }
     >
-      <Stage3D camera={{ position: VIEWS.persp.position, fov: 34 }} target={VIEWS.persp.target} label="3D floorplan of a small accelerator block" minDistance={4} maxDistance={20}>
+      <Stage3D studio={<SiStudio span={5} />} camera={{ position: VIEWS.persp.position, fov: 34 }} target={VIEWS.persp.target} label="3D floorplan of a small accelerator block" minDistance={4} maxDistance={20}>
         <Floorplan util={util} setUtil={setUtil} selected={selected} setSelected={setSelected} view={view} />
       </Stage3D>
     </FigureFrame>

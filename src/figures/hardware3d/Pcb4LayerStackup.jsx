@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Readout } from '../kit/controls.jsx';
 import { Stage3D, Label3D } from '../kit/three.jsx';
-import { materials as mat } from '../kit/theme.js';
-import { PartMat, ExplodeLayer, Pick, CameraRig, PartList, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
+import { ExplodeLayer, Pick, CameraRig, PartList, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
 import { partState, useDriver, useCanvasTexture, useLift, useNarrow, rowStyle } from './sceneHooks.js';
+import { RealMat, Studio } from './realism.jsx';
+import { finish as F, weaveMap } from './realismKit.js';
 import { LAYERS, VIAS, BOARD_MM, viaSpans, viaConnects, viaVisibleFrom, layerDetail, nominalMicron } from './pcbStackup.js';
 
 // A piece of a 4-layer board cut through a row of vias, so the front face is a microsection. Layers can
@@ -93,9 +94,9 @@ function notchesFor(layer) {
 const SHAPES = Object.fromEntries(LAYERS.map((l) => [l.id, slabShape(l.kind === 'mask' ? [] : notchesFor(l))]));
 const PAD_SHAPE = halfRing(R_DRILL, R_PAD);
 
-function Extruded({ shape, h, y, children }) {
+function Extruded({ shape, h, y, children, shadow = true }) {
   return (
-    <mesh rotation-x={-Math.PI / 2} position-y={y}>
+    <mesh rotation-x={-Math.PI / 2} position-y={y} castShadow={shadow} receiveShadow>
       <extrudeGeometry args={[shape, { depth: h, bevelEnabled: false, curveSegments: 20 }]} />
       {children}
     </mesh>
@@ -125,42 +126,44 @@ function drawSilk(ctx, w, h) {
 
 // ---------- per-layer contents ----------
 
-const COLORS = { prepreg: '#d9c48f', core: mat.fr4.color };
-// Copper a little less mirror-like than the theme's, so thin layers read as copper, not as dark lines.
-const CU = { ...mat.copper, color: '#d08a55', metalness: 0.75, roughness: 0.38 };
+const COLORS = { prepreg: '#d9c48f', core: '#c9b27a' };
+// Rolled / plated copper: a little rougher than polished section copper, so thin layers read as copper.
+const CU = { ...F.copper, roughness: 0.36 };
 
 function Trace({ x0, z0, x1, z1, y, h, state, w = 0.11 }) {
   const len = Math.hypot(x1 - x0, z1 - z0);
   return (
-    <mesh position={[(x0 + x1) / 2, y + h / 2, (z0 + z1) / 2]} rotation-y={Math.atan2(x1 - x0, z1 - z0)}>
+    <mesh position={[(x0 + x1) / 2, y + h / 2, (z0 + z1) / 2]} rotation-y={Math.atan2(x1 - x0, z1 - z0)} castShadow receiveShadow>
       <boxGeometry args={[w, h, len]} />
-      <PartMat state={state} {...CU} />
+      <RealMat state={state} {...CU} />
     </mesh>
   );
 }
 
 function SmdPad({ x, z, y, h, state, sx = 0.26, sz = 0.34 }) {
   return (
-    <mesh position={[x, y + h / 2, z]}>
+    <mesh position={[x, y + h / 2, z]} castShadow receiveShadow>
       <boxGeometry args={[sx, h, sz]} />
-      <PartMat state={state} {...CU} roughness={0.25} />
+      <RealMat state={state} {...CU} roughness={0.25} />
     </mesh>
   );
 }
 
 function LayerBody({ layer, state, silk }) {
+  const weave = weaveMap();
   const y = BOTTOM[layer.id];
   const h = heightOf(layer);
   if (layer.kind === 'mask') {
     return (
       <>
-        <Extruded shape={SHAPES[layer.id]} h={h} y={y}>
-          <PartMat state={state} {...mat.solderMask} transparent opacity={0.72} />
+        <Extruded shape={SHAPES[layer.id]} h={h} y={y} shadow={false}>
+          <RealMat state={state} {...F.pcbMask} />
         </Extruded>
         {layer.id === 'mask-top' && (
           <mesh rotation-x={-Math.PI / 2} position={[0, y + h + 0.002, -D / 2]}>
             <planeGeometry args={[W, D]} />
-            <meshBasicMaterial map={silk} transparent depthWrite={false} toneMapped={false} opacity={state === 'dim' ? 0.3 : 1} />
+            {/* silkscreen: matte white epoxy ink printed on the mask */}
+            <meshStandardMaterial key={state} map={silk} color="#f4f1e8" roughness={0.85} transparent depthWrite={false} opacity={state === 'dim' ? 0.3 : 1} />
           </mesh>
         )}
       </>
@@ -169,7 +172,9 @@ function LayerBody({ layer, state, silk }) {
   if (layer.kind === 'dielectric') {
     return (
       <Extruded shape={SHAPES[layer.id]} h={h} y={y}>
-        <PartMat state={state} color={layer.id === 'core' ? COLORS.core : COLORS.prepreg} roughness={0.8} />
+        {/* group 0: top and bottom faces; group 1: the walls, where the cut shows the glass weave */}
+        <RealMat attach="material-0" state={state} {...F.fr4} color={layer.id === 'core' ? COLORS.core : COLORS.prepreg} />
+        <RealMat attach="material-1" state={state} {...F.fr4} color={layer.id === 'core' ? COLORS.core : COLORS.prepreg} map={weave} />
       </Extruded>
     );
   }
@@ -202,7 +207,7 @@ function LayerBody({ layer, state, silk }) {
   return (
     <>
       <Extruded shape={SHAPES[layer.id]} h={h} y={y}>
-        <PartMat state={state} {...CU} />
+        <RealMat state={state} {...CU} />
       </Extruded>
       <Trace x0={xb} z0={-R_PAD + 0.02} x1={xb} z1={-SLOT.len + 0.22} y={y} h={h} state={state} w={0.1} />
     </>
@@ -217,13 +222,13 @@ function ViaSegment({ via, layer, state }) {
   const pad = layer.kind === 'copper' && (viaConnects(via, layer) || via.id === 'via-buried') && (layer.copper === 1 || layer.copper === 4 || via.id === 'via-buried');
   return (
     <group position-x={x}>
-      <mesh position-y={y + h / 2}>
+      <mesh position-y={y + h / 2} castShadow receiveShadow>
         <cylinderGeometry args={[R_DRILL - 0.006, R_DRILL - 0.006, h + 0.002, 24, 1, true, Math.PI / 2, Math.PI]} />
-        <PartMat state={state} {...CU} side={THREE.DoubleSide} />
+        <RealMat state={state} {...CU} side={THREE.DoubleSide} />
       </mesh>
       {pad && (
         <Extruded shape={PAD_SHAPE} h={h} y={y}>
-          <PartMat state={state} {...CU} />
+          <RealMat state={state} {...CU} />
         </Extruded>
       )}
     </group>
@@ -351,7 +356,7 @@ export default function Pcb4LayerStackup() {
         </ControlPanel>
       }
     >
-      <Stage3D key={narrow ? 'n' : 'w'} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={3} maxDistance={20} shadowY={-0.6} label="3D model of a 4-layer circuit board cut through three vias. Drag the top layer up to peel the layers apart; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
+      <Stage3D key={narrow ? 'n' : 'w'} studio={<Studio shadowY={-0.6} contactFar={3.5} />} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={3} maxDistance={20} label="3D model of a 4-layer circuit board cut through three vias. Drag the top layer up to peel the layers apart; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
         <Scene
           explode={explode}
           setExplode={setExplode}
