@@ -115,6 +115,22 @@ export default function Bench({ bench, result, reading, dispatch, canRecord, onR
           Moving dots show conventional current, from + to −. Part artwork: Fritzing project, CC-BY-SA 3.0;
           the USB charger, bench supply and probes are drawn by Dopant.
         </p>
+        <details className="bench__labels">
+          <summary>
+            <span>Labels on the bench:</span> S1, R1, J1, P, A, B, G, COM, mA, V, DC
+          </summary>
+          <dl>
+            <div><dt>S1</dt><dd>The switch. Closed, current can flow round the loop; open, it cannot.</dd></div>
+            <div><dt>R1</dt><dd>The resistor. Its value is printed beside it: 1 kΩ is 1,000 ohms (k means a thousand).</dd></div>
+            <div><dt>J1</dt><dd>A gap in the loop where the meter's two probes plug in, so all the current flows through the meter.</dd></div>
+            <div><dt>P, A, B, G</dt><dd>Named points on the board. P is the supply's + side, G is ground (the − side, 0 V), A and B are the two ends of the resistor and switch.</dd></div>
+            <div><dt>COM, mA, VΩ</dt><dd>The meter's sockets. The black lead always goes in COM. The red lead goes in mA to measure current in milliamps, or VΩ to measure volts.</dd></div>
+            <div><dt>V, mA</dt><dd>V is volts, how hard the supply pushes. mA is milliamps, thousandths of an amp, the unit of current.</dd></div>
+            <div><dt>DC</dt><dd>Direct current: the supply pushes steadily one way, like a battery.</dd></div>
+            <div><dt>LED1</dt><dd>A light-emitting diode, a small lamp that lets current through one way only.</dd></div>
+            <div><dt>USB charger</dt><dd>A common 5 V power source: USB is the standard plug on phone chargers and computers.</dd></div>
+          </dl>
+        </details>
       </div>
 
       <div className="bench__notes" aria-live="polite">

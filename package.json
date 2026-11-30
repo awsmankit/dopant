@@ -12,7 +12,8 @@
     "check:content": "node scripts/check-content.mjs",
     "figures": "node scripts/figure-worklist.mjs",
     "check:verilog": "node scripts/check-verilog.mjs",
-    "check:arduino": "node scripts/check-arduino.mjs"
+    "check:arduino": "node scripts/check-arduino.mjs",
+    "check:abbreviations": "node scripts/check-abbreviations.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.9",
