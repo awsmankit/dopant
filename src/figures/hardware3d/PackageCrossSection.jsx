@@ -2,9 +2,12 @@ import { useCallback, useRef, useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
 import { Readout, Segmented } from '../kit/controls.jsx';
 import { Stage3D, Label3D } from '../kit/three.jsx';
-import { ui, materials as mat, signal as sig } from '../kit/theme.js';
-import { PartMat, CutBox, ExplodeLayer, GridInstances, CameraRig, PartList, PathLine, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
-import { partState, useDriver, useCanvasTexture, useLift, useNarrow, rowStyle } from './sceneHooks.js';
+import { ui, signal as sig } from '../kit/theme.js';
+import { ExplodeLayer, GridInstances, CameraRig, PartList, PathLine, ButtonRow, DetailCard, ControlPanel } from './sceneKit.jsx';
+import { partState, useDriver, useLift, useNarrow, rowStyle } from './sceneHooks.js';
+import { RealBox, RealMat, Studio } from './realism.jsx';
+import { finish, section, useCutFace, usePhotoTexture } from './realismKit.js';
+import dieTopPhoto from './fiji-die-top.webp';
 import { PARTS, TOP_INDEX, LADDER, PATHS, connectionInfo } from './packageStack.js';
 
 // A 2.5D package cut in half through the middle, so the front face is the cross-section. Layers can be
@@ -56,17 +59,20 @@ function seeded(seed) {
   };
 }
 
-function drawSubstrateFace(ctx, w, h) {
+// Each draw runs three times (colour, metalness, roughness): paint with ctx.fillStyle = ink(S.x).
+const S = section;
+
+function drawSubstrateFace(ctx, w, h, ink) {
   const rnd = seeded(7);
-  ctx.fillStyle = '#7a6440'; // core laminate
+  ctx.fillStyle = ink(S.core); // glass-fibre core laminate
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#a88a5a'; // build-up dielectric
+  ctx.fillStyle = ink(S.buildUp); // build-up dielectric
   ctx.fillRect(0, 0, w, h * 0.32);
   ctx.fillRect(0, h * 0.68, w, h * 0.32);
-  ctx.fillStyle = '#1d5c3a'; // solder mask
+  ctx.fillStyle = ink(S.solderMask);
   ctx.fillRect(0, 0, w, h * 0.05);
   ctx.fillRect(0, h * 0.95, w, h * 0.05);
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copper);
   for (const y of [0.09, 0.17, 0.25, 0.73, 0.81, 0.89]) {
     let x = 0;
     while (x < w) {
@@ -81,69 +87,71 @@ function drawSubstrateFace(ctx, w, h) {
   }
 }
 
-function drawInterposerFace(ctx, w, h) {
-  ctx.fillStyle = '#5d6b82'; // silicon
+function drawInterposerFace(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#cfd8e0'; // wiring layers (dielectric) on top
+  ctx.fillStyle = ink(S.dielectric); // wiring layers (dielectric) on top
   ctx.fillRect(0, 0, w, h * 0.32);
   const xOf = (x) => ((x + 2.35) / 4.7) * w;
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copper);
   for (const y of [0.05, 0.14, 0.23]) {
     for (let x = 0; x < w; x += 22) ctx.fillRect(x, y * h, 13, h * 0.05);
   }
   // long die-to-die wires (processor to HBM), the reason the interposer exists
-  ctx.fillStyle = '#b4572a';
+  ctx.fillStyle = ink(S.copperDark);
   for (const [a, b] of [[0.55, 1.2], [-1.2, -0.55]]) ctx.fillRect(xOf(a), h * 0.14, xOf(b) - xOf(a), h * 0.07);
   // TSVs every 0.3 units
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copper);
   for (let x = -2.2; x <= 2.21; x += 0.3) ctx.fillRect(xOf(x) - 5, h * 0.32, 10, h * 0.68);
 }
 
-function drawLogicFace(ctx, w, h) {
-  ctx.fillStyle = '#6c7b92';
+function drawLogicFace(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
   // face-down: transistors and wiring are at the bottom
-  const band = ['#3e86c9', '#c47a45', '#7b5fc4', '#c47a45', '#2c4a7a'];
+  const band = [S.siliconDark, S.copper, S.lowK, S.copper, S.lowK];
   band.forEach((c, i) => {
-    ctx.fillStyle = c;
+    ctx.fillStyle = ink(c);
     ctx.fillRect(0, h * (0.86 + i * 0.028), w, h * 0.026);
   });
 }
 
-function drawDramFace(ctx, w, h) {
-  ctx.fillStyle = '#7a879c';
+function drawDramFace(ctx, w, h, ink) {
+  ctx.fillStyle = ink(S.silicon);
   ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = '#3e86c9';
+  ctx.fillStyle = ink(S.lowK);
   ctx.fillRect(0, h * 0.72, w, h * 0.28);
-  ctx.fillStyle = '#c47a45';
+  ctx.fillStyle = ink(S.copper);
   for (let i = 0; i < 7; i++) ctx.fillRect((i + 0.5) * (w / 7) - 4, 0, 8, h);
 }
 
 // ---------- geometry helpers ----------
 
 function Shapes({ id, state, tex }) {
+  const F = finish;
+  const shadow = { castShadow: true, receiveShadow: true };
   switch (id) {
     case 'balls':
       return (
-        <GridInstances nx={14} nz={6} pitch={0.4} y={Y.balls} z0={-1.3}>
-          <sphereGeometry args={[0.12, 18, 12]} />
-          <PartMat state={state} {...mat.solder} />
+        <GridInstances nx={14} nz={6} pitch={0.4} y={Y.balls} z0={-1.3} {...shadow}>
+          <sphereGeometry args={[0.12, 24, 16]} />
+          <RealMat state={state} {...F.solder} />
         </GridInstances>
       );
     case 'substrate':
-      return <CutBox size={[6, Y.subTop - Y.subBot, DEPTH]} y={Y.subBot} state={state} face={tex.substrate} color="#1d5c3a" roughness={0.55} />;
+      return <RealBox size={[6, Y.subTop - Y.subBot, DEPTH]} y={Y.subBot} state={state} face={tex.substrate} look={F.substrate} radius={0.03} />;
     case 'c4':
       return (
         <>
-          <GridInstances nx={28} nz={15} pitch={0.16} y={Y.c4} z0={-1.24}>
-            <icosahedronGeometry args={[0.05, 1]} />
-            <PartMat state={state} {...mat.solder} />
+          <GridInstances nx={28} nz={15} pitch={0.16} y={Y.c4} z0={-1.24} {...shadow}>
+            <sphereGeometry args={[0.05, 12, 8]} />
+            <RealMat state={state} {...F.solder} />
           </GridInstances>
-          <CutBox size={[4.7, 0.1, 2.5]} y={Y.subTop} state={state} color={mat.underfill.color} transparent opacity={0.4} />
+          <RealBox size={[4.7, 0.1, 2.5]} y={Y.subTop} state={state} look={F.underfill} />
         </>
       );
     case 'interposer':
-      return <CutBox size={[4.7, Y.intTop - Y.intBot, 2.5]} y={Y.intBot} state={state} face={tex.interposer} color={mat.silicon.color} metalness={0.6} roughness={0.3} />;
+      return <RealBox size={[4.7, Y.intTop - Y.intBot, 2.5]} y={Y.intBot} state={state} face={tex.interposer} look={F.interposer} />;
     case 'micro':
       return (
         <>
@@ -152,35 +160,33 @@ function Shapes({ id, state, tex }) {
             { nx: 13, nz: 15, x0: HBM_X, z0: -0.6 },
             { nx: 13, nz: 15, x0: -HBM_X, z0: -0.6 },
           ].map((g, i) => (
-            <GridInstances key={i} nx={g.nx} nz={g.nz} pitch={0.075} y={Y.micro} x0={g.x0} z0={g.z0}>
-              <cylinderGeometry args={[0.022, 0.022, 0.05, 8]} />
-              <PartMat state={state} {...mat.copper} />
+            <GridInstances key={i} nx={g.nx} nz={g.nz} pitch={0.075} y={Y.micro} x0={g.x0} z0={g.z0} {...shadow}>
+              <cylinderGeometry args={[0.022, 0.022, 0.05, 10]} />
+              <RealMat state={state} {...F.copper} />
             </GridInstances>
           ))}
-          <CutBox size={[LOGIC_W, 0.05, LOGIC_D]} y={Y.intTop} state={state} color={mat.underfill.color} transparent opacity={0.4} />
-          <CutBox size={[HBM_W, 0.05, HBM_D]} x={HBM_X} y={Y.intTop} state={state} color={mat.underfill.color} transparent opacity={0.4} />
-          <CutBox size={[HBM_W, 0.05, HBM_D]} x={-HBM_X} y={Y.intTop} state={state} color={mat.underfill.color} transparent opacity={0.4} />
+          <RealBox size={[LOGIC_W, 0.05, LOGIC_D]} y={Y.intTop} state={state} look={F.underfill} />
+          <RealBox size={[HBM_W, 0.05, HBM_D]} x={HBM_X} y={Y.intTop} state={state} look={F.underfill} />
+          <RealBox size={[HBM_W, 0.05, HBM_D]} x={-HBM_X} y={Y.intTop} state={state} look={F.underfill} />
         </>
       );
     case 'logic':
-      return <CutBox size={[LOGIC_W, Y.dieTop - Y.dieBot, LOGIC_D]} y={Y.dieBot} state={state} face={tex.logic} color="#7f8ca2" metalness={0.75} roughness={0.25} />;
+      return <RealBox size={[LOGIC_W, Y.dieTop - Y.dieBot, LOGIC_D]} y={Y.dieBot} state={state} face={tex.logic} look={F.silicon} top={tex.dieTop} />;
     case 'hbm':
       return (
         <>
           {[HBM_X, -HBM_X].map((x) => (
             <group key={x}>
-              <CutBox size={[HBM_W, BASE_H, HBM_D]} x={x} y={Y.dieBot} state={state} face={tex.dram} color="#56657d" metalness={0.6} roughness={0.3} />
+              <RealBox size={[HBM_W, BASE_H, HBM_D]} x={x} y={Y.dieBot} state={state} face={tex.dram} look={F.silicon} />
               {Array.from({ length: 8 }, (_, i) => (
-                <CutBox
+                <RealBox
                   key={i}
                   size={[HBM_W, DRAM_H, HBM_D]}
                   x={x}
                   y={Y.dieBot + BASE_H + DRAM_GAP + i * (DRAM_H + DRAM_GAP)}
                   state={state}
                   face={tex.dram}
-                  color="#8b97ab"
-                  metalness={0.6}
-                  roughness={0.3}
+                  look={F.silicon}
                 />
               ))}
             </group>
@@ -190,24 +196,21 @@ function Shapes({ id, state, tex }) {
     case 'tim':
       return (
         <>
-          <CutBox size={[LOGIC_W, Y.timTop - Y.dieTop, LOGIC_D]} y={Y.dieTop} state={state} color="#b7bdc7" metalness={0.3} roughness={0.55} />
+          <RealBox size={[LOGIC_W, Y.timTop - Y.dieTop, LOGIC_D]} y={Y.dieTop} state={state} look={F.indium} />
           {[HBM_X, -HBM_X].map((x) => (
-            <CutBox key={x} size={[HBM_W, Y.timTop - Y.dieTop, HBM_D]} x={x} y={Y.dieTop} state={state} color="#b7bdc7" metalness={0.3} roughness={0.55} />
+            <RealBox key={x} size={[HBM_W, Y.timTop - Y.dieTop, HBM_D]} x={x} y={Y.dieTop} state={state} look={F.indium} />
           ))}
         </>
       );
     case 'lid': {
-      const lid = { state, color: '#d6d9de', metalness: 0.65, roughness: 0.42 };
+      const lid = { state, look: F.lid, radius: 0.04 };
       return (
         <>
-          <CutBox size={[5.8, Y.lidTop - Y.timTop, 2.55]} y={Y.timTop} {...lid} />
+          <RealBox size={[5.8, Y.lidTop - Y.timTop, 2.55]} y={Y.timTop} {...lid} />
           {[-2.84, 2.84].map((x) => (
-            <CutBox key={x} size={[0.12, Y.timTop - Y.subTop, 2.55]} x={x} y={Y.subTop} {...lid} />
+            <RealBox key={x} size={[0.12, Y.timTop - Y.subTop, 2.55]} x={x} y={Y.subTop} {...lid} />
           ))}
-          <mesh position={[0, (Y.timTop + Y.subTop) / 2, -2.49]}>
-            <boxGeometry args={[5.8, Y.timTop - Y.subTop, 0.12]} />
-            <PartMat {...lid} />
-          </mesh>
+          <RealBox size={[5.8, Y.timTop - Y.subTop, 0.12]} y={Y.subTop} z={-2.43} {...lid} />
         </>
       );
     }
@@ -273,10 +276,11 @@ function Scene({ explode, setExplode, selected, onSelect, hovered, onHover, path
   }, []);
 
   const tex = {
-    substrate: useCanvasTexture(1536, 102, drawSubstrateFace),
-    interposer: useCanvasTexture(2048, 80, drawInterposerFace),
-    logic: useCanvasTexture(512, 148, drawLogicFace),
-    dram: useCanvasTexture(512, 26, drawDramFace),
+    substrate: useCutFace(1536, 102, drawSubstrateFace),
+    interposer: useCutFace(2048, 80, drawInterposerFace),
+    logic: useCutFace(512, 148, drawLogicFace),
+    dram: useCutFace(512, 26, drawDramFace),
+    dieTop: usePhotoTexture(dieTopPhoto),
   };
 
   useDriver(
@@ -341,7 +345,7 @@ export default function PackageCrossSection() {
       aspect={narrow ? '1 / 1' : '16 / 10'}
       hint="Drag any layer upward to pull the package apart, and click a part to name it. Then switch on a path."
       caption="Every step up the stack, the connections get finer: board balls about 1 mm apart, C4 bumps 100 to 130 µm, micro-bumps 25 to 55 µm. Only the interposer's fine wiring can carry the thousand-plus wires between processor and memory."
-      illustrative="the package is cut in half to show the section, thicknesses are exaggerated many times, and the bump and ball counts are far smaller than in a real package. It is not any specific product."
+      illustrative="the package is cut in half to show the section, thicknesses are exaggerated many times, and the bump and ball counts are far smaller than in a real package. It is not any specific product. The processor's top shows a real die photo of AMD's Fiji GPU (Fritzchens Fritz, CC0) for look only: it is not this chip's layout, and in a real package that face points down, so from above you would see plain silicon."
       description={`A 2.5D package cut in half, shown in 3D. From the bottom: solder balls (about 1 mm pitch), the organic package substrate, C4 bumps with underfill (100 to 130 µm pitch, 59 to 100 per mm²), the silicon interposer with wiring layers and through-silicon vias, micro-bumps with underfill (25 to 55 µm pitch, 331 to 1,600 per mm²), then a processor die in the centre with an HBM stack on each side (8 DRAM dies on a base die), a thermal interface layer and a metal lid. The layers are currently ${Math.round(explode * 100)} % pulled apart.${part ? ` Selected: ${part.name}.` : ''}${path !== 'none' ? ` ${PATHS[path].text}` : ''}`}
       controls={
         <ControlPanel>
@@ -392,7 +396,7 @@ export default function PackageCrossSection() {
         </ControlPanel>
       }
     >
-      <Stage3D key={narrow ? 'n' : 'w'} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={4} maxDistance={22} label="3D model of a 2.5D chip package cut in half. Drag a layer up to pull the stack apart; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
+      <Stage3D key={narrow ? 'n' : 'w'} studio={<Studio />} camera={{ position: views.perspective.position, fov: 30 }} target={TARGET} minDistance={4} maxDistance={22} label="3D model of a 2.5D chip package cut in half. Drag a layer up to pull the stack apart; drag elsewhere to rotate. The buttons below do the same with a keyboard.">
         <Scene
           explode={explode}
           setExplode={setExplode}

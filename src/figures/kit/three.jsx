@@ -34,6 +34,7 @@ export function Stage3D({
   maxPolarAngle = Math.PI,
   onPointerMissed,
   background = ui.stage,
+  studio = null, // replaces the default lights and shadows (e.g. <Studio /> from hardware3d/realism.jsx)
 }) {
   const overlay = useRef(null);
   const [overlayEl, setOverlayEl] = useState(null);
@@ -56,17 +57,21 @@ export function Stage3D({
         onPointerMissed={onPointerMissed}
       >
         <color attach="background" args={[background]} />
-        <Environment resolution={256}>
-          <Lightformer form="rect" intensity={3} position={[0, 6, 3]} scale={[10, 3, 1]} />
-          <Lightformer form="rect" intensity={1.5} position={[-6, 2, -2]} scale={[4, 5, 1]} color="#ffe2bd" />
-          <Lightformer form="rect" intensity={1.6} position={[6, 1.5, 2]} scale={[3, 5, 1]} color="#ffd29a" />
-          <Lightformer form="rect" intensity={1.2} position={[0, 2, 9]} scale={[12, 4, 1]} />
-          <Lightformer form="rect" intensity={1.0} position={[0, -5, 0]} scale={[12, 12, 1]} rotation-x={Math.PI / 2} />
-        </Environment>
-        <ambientLight intensity={0.3} />
-        <directionalLight position={[4, 7, 5]} intensity={1.1} />
+        {studio ?? (
+          <>
+            <Environment resolution={256}>
+              <Lightformer form="rect" intensity={3} position={[0, 6, 3]} scale={[10, 3, 1]} />
+              <Lightformer form="rect" intensity={1.5} position={[-6, 2, -2]} scale={[4, 5, 1]} color="#ffe2bd" />
+              <Lightformer form="rect" intensity={1.6} position={[6, 1.5, 2]} scale={[3, 5, 1]} color="#ffd29a" />
+              <Lightformer form="rect" intensity={1.2} position={[0, 2, 9]} scale={[12, 4, 1]} />
+              <Lightformer form="rect" intensity={1.0} position={[0, -5, 0]} scale={[12, 12, 1]} rotation-x={Math.PI / 2} />
+            </Environment>
+            <ambientLight intensity={0.3} />
+            <directionalLight position={[4, 7, 5]} intensity={1.1} />
+          </>
+        )}
         <OverlayContext.Provider value={overlayEl}>{children}</OverlayContext.Provider>
-        {shadows && <ContactShadows position={[0, shadowY, 0]} opacity={0.45} scale={20} blur={2.6} far={6} />}
+        {shadows && !studio && <ContactShadows position={[0, shadowY, 0]} opacity={0.45} scale={20} blur={2.6} far={6} />}
         <OrbitControls
           makeDefault
           enablePan={false}
