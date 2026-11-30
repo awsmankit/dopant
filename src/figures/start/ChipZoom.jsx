@@ -6,7 +6,7 @@ import { Board, Package, Die, Transistors, STEPS } from '../../landing/ZoomStory
 
 // Zoom into a chip, one click at a time: a board, the package on it, the silicon die inside, and the
 // transistors on the die. Click the glowing ring (or "Zoom in") to dive into that spot.
-// The same drawings as the landing page; illustrative, with real sizes in the captions.
+// The same pictures as the landing page: real photos of a board, package and die, and a rendered transistor grid.
 
 const DRAWINGS = [Board, Package, Die, Transistors];
 const SAYS = [
@@ -27,7 +27,7 @@ export default function ChipZoom() {
       kind="interactive"
       hint="Click the glowing ring to zoom into that spot, four times."
       caption="A chip is a slice of silicon covered in billions of tiny switches called transistors. This course starts with one switch-sized idea at a time and works up to the whole chip."
-      illustrative="simplified drawings; the sizes in the text are typical for a modern graphics card and its processor."
+      illustrative="real photos of a board, a package and a die from two different GPUs (NVIDIA GeForce GTX 780 board, NVIDIA, CC BY 2.0; AMD Vega 10 package and die, Fritzchens Fritz, CC0); the transistor grid is rendered. Sizes in the text are typical for a modern graphics card and its processor."
       description={`Step ${step + 1} of 4: ${STEPS[step].title}, ${STEPS[step].size}. ${SAYS[step]}`}
       controls={
         <>

@@ -1,10 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
+import boardPhoto from './assets/zoom-board-gtx780.webp';
+import packagePhoto from './assets/zoom-package-vega10.webp';
+import diePhoto from './assets/zoom-die-vega10.webp';
+import finfetRender from './assets/zoom-finfet-render.webp';
 
-// "Zoom into a chip": four drawings (board, package, die, transistors), each one the inside of a spot
-// on the one before. Scrolling the steps on the left dives the stage into that spot. The drawings are
-// illustrative; the numbers in the text are real:
+// "Zoom into a chip": four real views (board, package, die, transistors), each one the inside of a spot
+// on the one before. Scrolling the steps on the left dives the stage into that spot. The numbers in the
+// text are real:
 // - Reticle limit 26 mm × 33 mm: the largest field a lithography scanner exposes in one shot.
 // - Gate (contacted poly) pitch about 50 nm in 5 nm-class processes (TSMC N5 is reported at 51 nm).
+// The photos (credits in docs/asset-credits.md) are of two different GPUs, so the board's chip is not
+// the package shown next:
+// - Board: NVIDIA GeForce GTX 780, heatsink removed (26.7 cm long). NVIDIA / Raymond Yuen, CC BY 2.0.
+// - Package and die: AMD Vega 10 (Radeon RX Vega 64), the die beside two HBM2 stacks on a silicon
+//   interposer; die 26.10 × 19.53 mm, etched to the polysilicon layer. Fritzchens Fritz, CC0.
+// - Transistors: a still rendered with the materials of the silicon3d figures (realismSiliconKit.js):
+//   fins 6 nm wide and 40 nm tall, gates 50 nm apart; fin pitch and gate length typical, not a foundry's.
+//
+// lens: the centre of the next view on this one, in % of the layer; zoom: how many times larger the
+// next view is (the next layer starts at 1/zoom size on the lens and grows to fill the frame while this
+// one grows by the same factor, so the two stay locked together); box: the footprint the next view
+// covers here, in % of the layer (width, height), outlined while the step is active.
 
 export const STEPS = [
   {
@@ -13,7 +29,9 @@ export const STEPS = [
     title: 'A board',
     text: 'A graphics card. The power stages, memory traces and connector all exist to serve one part in the middle.',
     chapter: 'pcb-design-and-reading',
-    lens: [50, 47],
+    lens: [41.1, 47.45],
+    zoom: 6.2,
+    box: [16.1, 16.1],
   },
   {
     id: 'package',
@@ -21,15 +39,19 @@ export const STEPS = [
     title: 'The package',
     text: 'Lift the lid: the processor die sits beside stacks of memory, all on a sliver of silicon that wires them together.',
     chapter: 'advanced-packaging-chiplets',
-    lens: [50, 50],
+    lens: [48.95, 40.15],
+    zoom: 1.77,
+    box: [56.5, 42.3],
   },
   {
     id: 'die',
     size: 'about 25 mm',
     title: 'The die',
-    text: 'One piece of silicon, close to the largest a factory can print in one shot (26 × 33 mm). Repeated compute cores, on-chip memory, and interfaces round the edge.',
+    text: 'One piece of silicon: this one is about 26 × 19 mm, and the biggest AI dies come close to the most a factory can print in one shot (26 × 33 mm). Repeated compute cores, on-chip memory, and interfaces round the edge.',
     chapter: 'physical-design-reading-layouts',
-    lens: [35, 42],
+    lens: [30, 38.6],
+    zoom: 9,
+    box: [11.1, 11.1],
   },
   {
     id: 'transistor',
@@ -41,172 +63,115 @@ export const STEPS = [
   },
 ];
 
-const SILVER = '#c9ccd1';
-const GREEN = '#1d5c3a';
-const TRACE = '#3f8f60';
-const GOLD = '#d8b04c';
+const CREDIT = 'Photos: NVIDIA (CC BY 2.0), Fritzchens Fritz (CC0)';
 
-export function Board() {
+const FILL = { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'block' };
+
+/** A photo filling its layer (`contain` keeps all of it). `load={false}` holds the download back. */
+function Photo({ src, width, height, load = true, children }) {
   return (
-    <svg viewBox="0 0 400 400" aria-hidden="true">
-      <rect x="24" y="70" width="352" height="250" rx="10" fill={GREEN} />
-      {/* traces from the package out to memory and power */}
-      <g stroke={TRACE} strokeWidth="2" fill="none" opacity="0.9">
-        {Array.from({ length: 9 }, (_, i) => <path key={`l${i}`} d={`M150 ${150 + i * 8} H${92 - (i % 3) * 6} V${110 + i * 4}`} />)}
-        {Array.from({ length: 9 }, (_, i) => <path key={`r${i}`} d={`M250 ${150 + i * 8} H${308 + (i % 3) * 6} V${110 + i * 4}`} />)}
-        {Array.from({ length: 14 }, (_, i) => <path key={`b${i}`} d={`M${158 + i * 6} 238 V${276 + (i % 4) * 4} H${60 + i * 20} V320`} />)}
-      </g>
-      {/* memory chips */}
-      {[[56, 92], [56, 178], [314, 92], [314, 178]].map(([x, y]) => (
-        <rect key={`${x}${y}`} x={x} y={y} width="34" height="44" rx="3" fill="#2b2b2e" />
-      ))}
-      {/* power stages */}
-      {Array.from({ length: 6 }, (_, i) => (
-        <g key={i}>
-          <rect x={112 + i * 30} y="86" width="18" height="18" rx="2" fill="#3a3a3e" />
-          <rect x={114 + i * 30} y="110" width="14" height="10" rx="2" fill="#8f949b" />
-        </g>
-      ))}
-      {/* the package */}
-      <rect x="150" y="138" width="100" height="100" rx="6" fill="#2b2b2e" />
-      <rect x="162" y="150" width="76" height="76" rx="4" fill={SILVER} />
-      <rect x="162" y="150" width="76" height="76" rx="4" fill="url(#zs-sheen)" />
-      {/* edge connector */}
-      {Array.from({ length: 26 }, (_, i) => (
-        <rect key={i} x={90 + i * 9} y="320" width="6" height="22" rx="1" fill={GOLD} />
-      ))}
-      {[[40, 86], [360, 86], [40, 304], [360, 304]].map(([x, y]) => (
-        <circle key={`${x}${y}`} cx={x} cy={y} r="6" fill="#0f2f1e" stroke={GOLD} strokeWidth="1.5" />
-      ))}
-      <defs>
-        <linearGradient id="zs-sheen" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
-          <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#000" stopOpacity="0.15" />
-        </linearGradient>
-      </defs>
-    </svg>
+    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {load && (
+        <img src={src} width={width} height={height} alt="" loading="lazy" decoding="async" draggable={false} style={{ ...FILL, objectFit: 'contain' }} />
+      )}
+      {children}
+    </div>
   );
 }
 
-export function Package() {
-  const hbm = [[78, 104], [78, 206], [282, 104], [282, 206]];
+export function Board({ load }) {
+  return <Photo src={boardPhoto} width={1100} height={524} load={load} />;
+}
+
+export function Package({ load }) {
+  return <Photo src={packagePhoto} width={1000} height={1000} load={load} />;
+}
+
+export function Die({ load }) {
+  return <Photo src={diePhoto} width={1000} height={748} load={load} />;
+}
+
+// Label positions come from projecting the render's 3D points into this 400 × 400 box.
+function Tag({ x, y, children, color = '#fbeed6' }) {
+  const w = children.length * 7.4 + 14;
   return (
-    <svg viewBox="0 0 400 400" aria-hidden="true">
-      <rect x="20" y="20" width="360" height="360" rx="10" fill={GREEN} />
-      <g stroke={TRACE} strokeWidth="1.4" opacity="0.8">
-        {Array.from({ length: 40 }, (_, i) => {
-          const a = (i / 40) * Math.PI * 2;
-          return <line key={i} x1={200 + Math.cos(a) * 150} y1={200 + Math.sin(a) * 150} x2={200 + Math.cos(a) * 178} y2={200 + Math.sin(a) * 178} />;
-        })}
-      </g>
-      {/* interposer */}
-      <rect x="64" y="90" width="272" height="220" rx="4" fill="#8aa0c0" />
-      <rect x="64" y="90" width="272" height="220" rx="4" fill="url(#zs-wafer)" />
-      {/* HBM stacks */}
-      {hbm.map(([x, y]) => (
-        <g key={`${x}${y}`}>
-          <rect x={x} y={y} width="40" height="90" rx="3" fill="#4d5766" />
-          {Array.from({ length: 6 }, (_, i) => <line key={i} x1={x + 4} x2={x + 36} y1={y + 12 + i * 13} y2={y + 12 + i * 13} stroke="#6c7b92" />)}
-          <text x={x + 20} y={y + 50} textAnchor="middle" fontSize="11" fontWeight="700" fill="#dfe6f0" fontFamily="var(--label)">HBM</text>
-        </g>
-      ))}
-      {/* the processor die */}
-      <rect x="132" y="104" width="136" height="192" rx="3" fill="#3d4a5e" />
-      <rect x="132" y="104" width="136" height="192" rx="3" fill="url(#zs-wafer)" />
-      {Array.from({ length: 4 }, (_, r) => Array.from({ length: 3 }, (_, c) => (
-        <rect key={`${r}${c}`} x={142 + c * 40} y={116 + r * 44} width="34" height="36" rx="2" fill="#56657c" opacity="0.8" />
-      )))}
-      <defs>
-        <linearGradient id="zs-wafer" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#fff" stopOpacity="0.35" />
-          <stop offset="0.45" stopColor="#fff" stopOpacity="0" />
-          <stop offset="1" stopColor="#c7a6ff" stopOpacity="0.18" />
-        </linearGradient>
-      </defs>
-    </svg>
+    <g>
+      <rect x={x - w / 2} y={y - 11} width={w} height={20} rx={10} fill="rgba(20,26,36,0.82)" />
+      <text x={x} y={y + 4} textAnchor="middle" fontSize="12.5" fill={color}>{children}</text>
+    </g>
   );
 }
 
-export function Die() {
-  const cores = [];
-  for (let r = 0; r < 4; r++) for (let c = 0; c < 6; c++) cores.push([84 + c * 40, 84 + r * 58 + (r > 1 ? 52 : 0)]);
+export function Transistors({ load }) {
   return (
-    <svg viewBox="0 0 400 400" aria-hidden="true">
-      <rect x="24" y="24" width="352" height="352" rx="4" fill="#2f3a4b" />
-      {/* I/O pads round the edge */}
-      {Array.from({ length: 30 }, (_, i) => (
-        <g key={i} fill="#8f949b">
-          <rect x={36 + i * 11.2} y="30" width="6" height="8" />
-          <rect x={36 + i * 11.2} y="362" width="6" height="8" />
-        </g>
-      ))}
-      {/* memory interfaces on the left and right edges */}
-      {[34, 344].map((x) => (
-        <g key={x}>
-          <rect x={x} y="60" width="22" height="280" rx="2" fill="#4a3b5c" />
-          {Array.from({ length: 14 }, (_, i) => <line key={i} x1={x + 3} x2={x + 19} y1={70 + i * 19} y2={70 + i * 19} stroke="#7d6a8f" strokeWidth="2" />)}
-        </g>
-      ))}
-      {/* compute cores */}
-      {cores.map(([x, y]) => (
-        <g key={`${x}${y}`}>
-          <rect x={x} y={y} width="34" height="50" rx="2" fill="#41506a" />
-          <rect x={x + 4} y={y + 4} width="26" height="18" rx="1" fill="#5d7090" />
-          <g stroke="#7f93b3" strokeWidth="1">
-            {[0, 1, 2, 3].map((k) => <line key={k} x1={x + 4} x2={x + 30} y1={y + 28 + k * 5} y2={y + 28 + k * 5} />)}
+    <Photo src={finfetRender} width={900} height={900} load={load}>
+      <svg viewBox="0 0 400 400" style={FILL} aria-hidden="true">
+        <g fontFamily="var(--label)">
+          {/* one transistor: the gate crossing a pair of fins */}
+          <path d="M162 111 L199 112 L198 179 L158 178 Z" fill="none" stroke="#f0b323" strokeWidth="2.5" strokeLinejoin="round" className="zs-ring" />
+          <line x1="180" x2="180" y1="93" y2="111" stroke="#f0b323" strokeWidth="1.5" />
+          <Tag x={180} y={84} color="#f0b323">transistor</Tag>
+          {/* a bare fin, before the first gate */}
+          <line x1="34" x2="38" y1="111" y2="128" stroke="#fbeed6" strokeWidth="1.5" />
+          <Tag x={32} y={102}>fin</Tag>
+          <Tag x={306} y={30}>gate</Tag>
+          {/* gate pitch, centre to centre */}
+          <g stroke="#fbeed6" strokeWidth="1.5">
+            <line x1="163.7" y1="371.7" x2="226.7" y2="374.6" />
+            <line x1="163.7" x2="163.7" y1="363" y2="380" />
+            <line x1="226.7" x2="226.7" y1="366" y2="383" />
           </g>
+          <Tag x={195} y={389}>≈ 50 nm</Tag>
         </g>
-      ))}
-      {/* shared on-chip memory band across the middle */}
-      <rect x="84" y="200" width="232" height="44" rx="2" fill="#6c7b92" />
-      <g stroke="#8aa0c0" strokeWidth="1.2">
-        {Array.from({ length: 46 }, (_, i) => <line key={i} x1={88 + i * 5} x2={88 + i * 5} y1="204" y2="240" />)}
-      </g>
-    </svg>
-  );
-}
-
-export function Transistors() {
-  const fins = [96, 128, 232, 264];
-  const gates = [70, 120, 170, 220, 270, 320];
-  return (
-    <svg viewBox="0 0 400 400" aria-hidden="true">
-      {/* fins */}
-      {fins.map((y) => (
-        <rect key={y} x="30" y={y} width="340" height="12" rx="2" fill="#8aa0c0" />
-      ))}
-      {/* gates */}
-      {gates.map((x) => (
-        <rect key={x} x={x - 9} y="62" width="18" height="276" rx="2" fill="#9a84b0" opacity="0.92" />
-      ))}
-      {/* contacts between gates, on the fins */}
-      {gates.slice(0, -1).map((x) => [112, 248].map((y) => (
-        <rect key={`${x}${y}`} x={x + 17} y={y - 10} width="16" height="20" rx="2" fill={GOLD} opacity="0.9" />
-      )))}
-      {/* one transistor ringed */}
-      <rect x="157" y="84" width="26" height="56" rx="6" fill="none" stroke="#f0b323" strokeWidth="2.5" className="zs-ring" />
-      {/* gate pitch dimension */}
-      <g stroke="#fbeed6" strokeWidth="1.5" fill="#fbeed6" fontFamily="var(--label)">
-        <line x1="170" x2="220" y1="360" y2="360" />
-        <line x1="170" x2="170" y1="352" y2="368" />
-        <line x1="220" x2="220" y1="352" y2="368" />
-        <text x="195" y="386" textAnchor="middle" fontSize="13" stroke="none">≈ 50 nm</text>
-      </g>
-      <g fontFamily="var(--label)" fontSize="12" fill="#fbeed6">
-        <text x="30" y="88">fin</text>
-        <text x="320" y="48" textAnchor="middle">gate</text>
-        <text x="170" y="48" textAnchor="middle" fill="#f0b323">transistor</text>
-      </g>
-    </svg>
+      </svg>
+    </Photo>
   );
 }
 
 const DRAWINGS = { board: Board, package: Package, die: Die, transistor: Transistors };
 
+// Opacity timing per layer, by zoom direction, so the views cross-fade as one zoom instead of cutting:
+// zooming in, the incoming (upper) view fades in as it grows and the one it came from stays opaque
+// underneath until it is covered; zooming out, the lower view is back at once and the upper one shrinks
+// into its spot and fades.
+function layerStyle(i, active, dir) {
+  if (i === active) {
+    return { transform: 'none', opacity: 1, '--zs-fade': dir > 0 ? '650ms' : '120ms', '--zs-wait': dir > 0 ? '120ms' : '0ms' };
+  }
+  if (i < active) {
+    const { lens: [lx, ly], zoom } = STEPS[i];
+    return {
+      transformOrigin: `${lx}% ${ly}%`,
+      transform: `translate(${50 - lx}%, ${50 - ly}%) scale(${zoom})`,
+      opacity: 0,
+      '--zs-fade': '300ms',
+      '--zs-wait': '760ms',
+    };
+  }
+  const { lens: [lx, ly], zoom } = STEPS[i - 1];
+  return {
+    transformOrigin: '50% 50%',
+    transform: `translate(${lx - 50}%, ${ly - 50}%) scale(${1 / zoom})`,
+    opacity: 0,
+    '--zs-fade': '600ms',
+    '--zs-wait': '280ms',
+  };
+}
+
 export default function ZoomStory({ isAvailable }) {
-  const [active, setActive] = useState(0);
+  const [{ active, dir }, setView] = useState({ active: 0, dir: 1 });
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined');
   const stepRefs = useRef([]);
+  const frameRef = useRef(null);
+  const setActive = (i) => setView((v) => (v.active === i ? v : { active: i, dir: i > v.active ? 1 : -1 }));
+
+  // The photos load only once the stage is within a quarter of a screen of the viewport.
+  useEffect(() => {
+    if (near) return undefined;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && setNear(true), { rootMargin: '0px 0px 25% 0px' });
+    io.observe(frameRef.current);
+    return () => io.disconnect();
+  }, [near]);
 
   useEffect(() => {
     if (typeof IntersectionObserver === 'undefined') return undefined;
@@ -231,23 +196,17 @@ export default function ZoomStory({ isAvailable }) {
       <div className="zs__grid">
         <div className="zs__sticky">
         <div className="zs__stage" aria-hidden="true">
-          <div className="zs__frame">
+          <div className="zs__frame" ref={frameRef}>
             {STEPS.map((step, i) => {
               const Drawing = DRAWINGS[step.id];
-              let style;
-              if (i < active) {
-                const [lx, ly] = step.lens;
-                style = { transformOrigin: `${lx}% ${ly}%`, transform: `translate(${50 - lx}%, ${50 - ly}%) scale(9)`, opacity: 0 };
-              } else if (i > active) {
-                style = { transform: 'scale(0.12)', opacity: 0 };
-              } else {
-                style = { transform: 'none', opacity: 1 };
-              }
               return (
-                <div key={step.id} className="zs__layer" style={style}>
-                  <Drawing />
+                <div key={step.id} className="zs__layer" style={layerStyle(i, active, dir)}>
+                  <Drawing load={near} />
                   {step.lens && i === active && (
-                    <span className="zs__lens" style={{ left: `${step.lens[0]}%`, top: `${step.lens[1]}%` }} />
+                    <span
+                      className="zs__lens"
+                      style={{ left: `${step.lens[0]}%`, top: `${step.lens[1]}%`, width: `${step.box[0]}%`, height: `${step.box[1]}%` }}
+                    />
                   )}
                 </div>
               );
@@ -257,7 +216,8 @@ export default function ZoomStory({ isAvailable }) {
             <span className="zs__scale-bar" />
             <span>{STEPS[active].size}</span>
           </div>
-          <p className="zs__note">Illustrative drawings</p>
+          <p className="zs__note">Real board, package and die (two different GPUs); transistors rendered</p>
+          <p className="zs__credit">{CREDIT}</p>
         </div>
 
         {/* Small screens: the active step's words ride along under the sticky drawing. */}
