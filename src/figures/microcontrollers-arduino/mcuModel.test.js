@@ -82,9 +82,10 @@ test('delay() sketch reads the button once a second; millis() sketch at once', (
   assert.equal(late.blocking.waitMs, 850);
 });
 
-test('board parts fit the 68.6 × 53.4 mm outline', () => {
+test('board parts fit the 68.6 × 53.4 mm outline (connectors may overhang the left edge)', () => {
   for (const p of BOARD_PARTS) {
-    assert.ok(p.x + p.w <= 686 && p.y >= 0 && p.y + p.h <= 534, p.id);
+    assert.ok(p.areas.length > 0, p.id);
+    for (const a of p.areas) assert.ok(a.x >= -6.5 && a.x + a.w <= 68.6 && a.y >= 0 && a.y + a.h <= 53.4, p.id);
     assert.ok(p.does.length > 20, p.id);
   }
 });

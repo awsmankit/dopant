@@ -1,74 +1,47 @@
 import { useState } from 'react';
 import FigureFrame from '../kit/FigureFrame.jsx';
-import { ui, materials } from '../kit/theme.js';
+import BoardArt from '../kit/BoardArt.jsx';
 import { BOARD_PARTS } from './mcuModel.js';
+import unoArtUrl from './assets/uno-r3-fritzing.svg?url';
 
-// The Uno R3 from above, in its real 68.6 × 53.4 mm outline. Every part is clickable (or focusable and
-// Enter/Space) and says what it does. The ATmega328P is selected first: everything else serves it.
+// The Uno R3 from above: the Fritzing project's breadboard artwork (CC-BY-SA 3.0, see
+// docs/asset-credits.md) with every part clickable (or focusable and Enter/Space). The ATmega328P is
+// selected first: everything else serves it.
 
-const BOARD = '#1f6f8b';
-const PART_FILL = { usb: '#c3c8cf', jack: '#2b2b2e', reg: '#2b2b2e', u2: '#2b2b2e', reset: '#c3c8cf', led: '#e9a23b', clock: '#d8b04c', mcu: '#2b2b2e', icsp: '#2b2b2e', digital: '#2b2b2e', power: '#2b2b2e', analog: '#2b2b2e' };
+// Fritzing draws in points (1/72 in); the board's top-left corner sits right of the USB socket's overhang.
+const UNO_ART = { src: unoArtUrl, width: 212.372, height: 151.2, origin: [17.972, 0], unitsPerMm: 72 / 25.4 };
 
-function Pins({ p, n }) {
-  const pitch = p.w / n;
-  return Array.from({ length: n }, (_, i) => (
-    <rect key={i} x={p.x + i * pitch + pitch / 2 - 5} y={p.y + p.h / 2 - 5} width="10" height="10" fill="#111" />
-  ));
-}
+// Details the Fritzing artwork leaves out, drawn in its flat style. Millimetres from the board's top-left
+// corner; centres from Arduino's board file UNO-TH_Rev3e.brd (y flipped: 53.34 − y).
+const DIP_PINS_X = Array.from({ length: 14 }, (_, i) => 29.845 + i * 2.54); // ZU4 centre x 46.355, 2.54 mm pitch
+const DIP_BODY = { x: 27.81, y: 34.16, w: 37.08, h: 5.59 }; // as drawn by Fritzing
+const LEAD = '#c4c7cc';
 
-function Part({ p, selected, onSelect }) {
-  const fill = PART_FILL[p.id];
-  const ring = selected ? ui.accent : 'transparent';
-  const select = () => onSelect(p.id);
+function UnoAdditions() {
   return (
-    <g
-      role="button"
-      tabIndex={0}
-      aria-label={p.name}
-      aria-pressed={selected}
-      onClick={select}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          select();
-        }
-      }}
-      style={{ cursor: 'pointer', outline: 'none' }}
-      className="uno-part"
-    >
-      <rect x={p.x - 8} y={p.y - 8} width={p.w + 16} height={p.h + 16} rx="8" fill={selected ? ui.accent : '#fff'} opacity={selected ? 0.3 : 0} className="uno-part__hover" />
-      {p.id === 'reset' ? (
-        <>
-          <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="4" fill={fill} />
-          <circle cx={p.x + p.w / 2} cy={p.y + p.h / 2} r={p.w / 3.2} fill="#b23a3a" />
-        </>
-      ) : p.id === 'clock' ? (
-        <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="10" fill={fill} />
-      ) : p.id === 'led' ? (
-        <rect x={p.x} y={p.y} width={p.w} height={p.h} rx="3" fill={fill} />
-      ) : (
-        <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={p.id === 'jack' || p.id === 'usb' ? 6 : 3} fill={fill} />
-      )}
-      {p.id === 'mcu' && (
-        <>
-          {Array.from({ length: 14 }, (_, i) => (
-            <g key={i}>
-              <rect x={p.x + 8 + i * 25.4} y={p.y - 9} width="9" height="10" fill={materials.solder.color} />
-              <rect x={p.x + 8 + i * 25.4} y={p.y + p.h - 1} width="9" height="10" fill={materials.solder.color} />
-            </g>
-          ))}
-          <circle cx={p.x + 14} cy={p.y + p.h / 2} r="7" fill="#444" />
-          <text x={p.x + p.w / 2} y={p.y + p.h / 2 + 7} textAnchor="middle" fontSize="22" fontWeight="700" fill="#ddd">ATMEGA328P</text>
-        </>
-      )}
-      {p.id === 'digital' && <Pins p={p} n={18} />}
-      {p.id === 'power' && <Pins p={p} n={8} />}
-      {p.id === 'analog' && <Pins p={p} n={6} />}
-      {p.id === 'icsp' &&
-        [0, 1, 2].map((r) => [0, 1].map((c) => <rect key={`${r}${c}`} x={p.x + 10 + c * 22} y={p.y + 12 + r * 22} width="10" height="10" fill={materials.gold.color} />))}
-      {p.id === 'usb' && <rect x={p.x + 30} y={p.y + 30} width={p.w - 60} height={p.h - 60} rx="4" fill="#8f949b" />}
-      {p.id === 'jack' && <circle cx={p.x + 50} cy={p.y + p.h / 2} r="22" fill="#555" />}
-      <rect x={p.x - 4} y={p.y - 4} width={p.w + 8} height={p.h + 8} rx="6" fill="none" stroke={ring} strokeWidth="5" />
+    <g aria-hidden="true">
+      {/* ATmega328P (ZU4): legs on both rows, pin-1 notch and dimple at the right end, and its marking */}
+      {DIP_PINS_X.map((x) => (
+        <g key={x} fill={LEAD}>
+          <rect x={x - 0.6} y={33.3} width="1.2" height={DIP_BODY.y - 33.3} />
+          <rect x={x - 0.6} y={DIP_BODY.y + DIP_BODY.h} width="1.2" height="0.85" />
+        </g>
+      ))}
+      <path d={`M ${DIP_BODY.x + DIP_BODY.w} ${36.06} a 0.9 0.9 0 0 0 0 1.8 Z`} fill="#1c1c1c" />
+      <circle cx="63.3" cy="35.1" r="0.42" fill="#262626" />
+      <text x="45.6" y="37.5" textAnchor="middle" fontSize="1.55" fontFamily="ui-monospace, Menlo, monospace" letterSpacing="0.12" fill="#a9a9a9">ATMEGA328P-PU</text>
+
+      {/* Y2: the CSTCE16M0V53 16 MHz ceramic resonator, 3.2 × 1.3 mm, centre (41.275, 28.448) */}
+      <rect x="39.675" y="27.798" width="3.2" height="1.3" rx="0.12" fill="#d6c8a3" stroke="#8f8466" strokeWidth="0.08" />
+      <rect x="39.675" y="27.798" width="0.4" height="1.3" fill={LEAD} />
+      <rect x="42.475" y="27.798" width="0.4" height="1.3" fill={LEAD} />
+
+      {/* U2: the LP2985 3.3 V regulator, SOT-23-5, centre (21.971, 38.100), turned upright */}
+      <g fill={LEAD}>
+        {[37.15, 38.1, 39.05].map((y) => <rect key={y} x="20.62" y={y - 0.2} width="0.6" height="0.4" />)}
+        {[37.15, 39.05].map((y) => <rect key={y} x="22.72" y={y - 0.2} width="0.6" height="0.4" />)}
+      </g>
+      <rect x="21.171" y="36.65" width="1.6" height="2.9" rx="0.1" fill="#333" />
     </g>
   );
 }
@@ -82,23 +55,12 @@ export default function UnoBoardExplorer() {
       kind="interactive"
       hint="Click any part of the board (or Tab to it and press Enter) to see what it does."
       caption="The board is mostly support for one chip: power in, a clock, a USB link for uploads, and sockets that bring the chip's pins out to your wires."
-      illustrative="parts are drawn as simple shapes in their usual places on the Uno R3; positions and sizes are approximate."
+      illustrative="a simplified drawing of the Uno R3. Board artwork: Fritzing project, CC-BY-SA 3.0. Dopant added the 16 MHz resonator, the small 3.3 V regulator and the ATmega328P's legs and marking, placed from Arduino's own Rev3e board file."
       description={`Top view of an Arduino Uno R3 with twelve clickable parts: USB-B connector, power jack, voltage regulators, USB-serial chip, reset button, pin 13 LED, 16 MHz resonator, ATmega328P, ICSP header, digital pins, power pins and analog inputs. Selected: ${part.name}. ${part.does}`}
     >
-      <style>{'.uno-part:hover .uno-part__hover{opacity:.22} .uno-part:focus-visible .uno-part__hover{opacity:.35}'}</style>
-      <svg className="fk-svg" viewBox="-34 -14 734 560" role="group" aria-label="Arduino Uno board with clickable parts" style={{ maxWidth: 600, margin: '0 auto', display: 'block' }}>
-        <rect x="0" y="0" width="686" height="534" rx="16" fill={BOARD} />
-        <text x="440" y="150" textAnchor="middle" fontSize="40" fontWeight="800" fill="#fff" opacity="0.85">UNO</text>
-        <text x="80" y="230" fontSize="20" fill="#fff" opacity="0.75">USB</text>
-        <text x="20" y="372" fontSize="20" fill="#fff" opacity="0.75">power in</text>
-        <text x="262" y="68" fontSize="18" fill="#fff" opacity="0.8">13</text>
-        <text x="650" y="68" textAnchor="end" fontSize="18" fill="#fff" opacity="0.8">0</text>
-        <text x="300" y="488" fontSize="18" fill="#fff" opacity="0.8">5V GND VIN</text>
-        <text x="494" y="488" fontSize="18" fill="#fff" opacity="0.8">A0 … A5</text>
-        {BOARD_PARTS.map((p) => (
-          <Part key={p.id} p={p} selected={p.id === sel} onSelect={setSel} />
-        ))}
-      </svg>
+      <BoardArt art={UNO_ART} parts={BOARD_PARTS} selected={sel} onSelect={setSel} label="Arduino Uno board with clickable parts">
+        <UnoAdditions />
+      </BoardArt>
       <div className="fk-panel" aria-live="polite">
         <p className="fk-panel__title">{part.name}</p>
         <p>{part.does}</p>

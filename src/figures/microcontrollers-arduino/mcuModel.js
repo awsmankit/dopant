@@ -27,21 +27,23 @@ export const elapsed32 = (now, last) => (now - last + 2 ** 32) % 2 ** 32;
 
 // ---------------------------------------------------------------- the board, part by part
 
-// Positions are in a 686 × 534 drawing (0.1 mm per unit, the board's real outline). Part positions
-// follow the Uno R3's familiar layout but are approximate.
+// Positions are in millimetres from the board's top-left corner (USB at the left), matching the Fritzing
+// artwork the figure draws. Centres agree with Arduino's own board file (UNO-TH_Rev3e.brd, A000066 CAD
+// files); boxes cover each part as drawn. A part can have several areas (the two regulators sit apart).
+// The USB socket and power jack overhang the left edge, so their x is negative.
 export const BOARD_PARTS = [
-  { id: 'usb', name: 'USB-B connector', x: -24, y: 52, w: 160, h: 122, does: 'Power (5 V) from the computer, and the link that uploads sketches and carries Serial messages.' },
-  { id: 'jack', name: 'Power jack', x: -18, y: 380, w: 140, h: 92, does: `Barrel plug for an external supply, ${UNO.inputVoltage} nominal. Use it when there is no USB.` },
-  { id: 'reg', name: 'Voltage regulators', x: 150, y: 400, w: 70, h: 60, does: 'Turn the jack supply into the 5 V rail, and 5 V into the 3.3 V rail.' },
-  { id: 'u2', name: 'USB-serial chip (ATmega16U2)', x: 180, y: 150, w: 56, h: 56, does: 'A second small microcontroller that turns USB into a serial link to the main chip on pins 0 and 1.' },
-  { id: 'reset', name: 'Reset button', x: 160, y: 22, w: 60, h: 60, does: 'Restarts the main chip: the bootloader runs, then setup() runs again from the top.' },
-  { id: 'led', name: 'Pin 13 LED ("L")', x: 330, y: 70, w: 34, h: 22, does: 'An LED wired to pin 13 (PB5), so a sketch can blink something with no wiring at all.' },
-  { id: 'clock', name: '16 MHz resonator', x: 330, y: 335, w: 44, h: 30, does: 'Sets the main chip\'s clock: 16 million cycles a second, 62.5 ns per cycle.' },
-  { id: 'mcu', name: 'ATmega328P', x: 290, y: 390, w: 356, h: 76, does: 'The microcontroller that runs your sketch: 16 MHz, 32 KB flash, 2 KB SRAM, 1 KB EEPROM.' },
-  { id: 'icsp', name: 'ICSP header', x: 612, y: 220, w: 52, h: 78, does: 'The chip\'s own programming port. A programmer here writes flash directly, without the bootloader.' },
-  { id: 'digital', name: 'Digital pins 0 to 13', x: 250, y: 8, w: 420, h: 32, does: '14 digital inputs and outputs. Pins 3, 5, 6, 9, 10 and 11 can also do PWM. Keep each under 20 mA.' },
-  { id: 'power', name: 'Power pins', x: 254, y: 494, w: 204, h: 32, does: 'Outputs of 5 V and 3.3 V, the GND pins, and VIN (the jack voltage) for wiring circuits to the board.' },
-  { id: 'analog', name: 'Analog inputs A0 to A5', x: 482, y: 494, w: 154, h: 32, does: 'Six inputs to the 10-bit ADC. They also work as ordinary digital pins.' },
+  { id: 'usb', name: 'USB-B connector', areas: [{ x: -6.3, y: 9.5, w: 15.7, h: 11.5 }], does: 'Power (5 V) from the computer, and the link that uploads sketches and carries Serial messages.' },
+  { id: 'jack', name: 'Power jack', areas: [{ x: -1.7, y: 41.0, w: 13.6, h: 8.7 }], does: `Barrel plug for an external supply, ${UNO.inputVoltage} nominal. Use it when there is no USB.` },
+  { id: 'reg', name: 'Voltage regulators', areas: [{ x: 4.0, y: 32.5, w: 7.2, h: 6.9 }, { x: 20.6, y: 36.6, w: 2.8, h: 3.0 }], does: 'Turn the jack supply into the 5 V rail (the larger one, NCP1117), and 5 V into the 3.3 V rail (the small LP2985).' },
+  { id: 'u2', name: 'USB-serial chip (ATmega16U2)', areas: [{ x: 17.4, y: 16.2, w: 5.0, h: 5.0 }], does: 'A second small microcontroller that turns USB into a serial link to the main chip on pins 0 and 1.' },
+  { id: 'reset', name: 'Reset button', areas: [{ x: 1.4, y: 0.3, w: 9.2, h: 5.7 }], does: 'Restarts the main chip: the bootloader runs, then setup() runs again from the top.' },
+  { id: 'led', name: 'Pin 13 LED ("L")', areas: [{ x: 24.6, y: 10.6, w: 4.8, h: 2.8 }], does: 'An LED wired to pin 13 (PB5), so a sketch can blink something with no wiring at all.' },
+  { id: 'clock', name: '16 MHz resonator', areas: [{ x: 39.7, y: 27.8, w: 3.2, h: 1.3 }], does: 'Sets the main chip\'s clock: 16 million cycles a second, 62.5 ns per cycle.' },
+  { id: 'mcu', name: 'ATmega328P', areas: [{ x: 27.8, y: 33.0, w: 37.1, h: 7.9 }], does: 'The microcontroller that runs your sketch: 16 MHz, 32 KB flash, 2 KB SRAM, 1 KB EEPROM.' },
+  { id: 'icsp', name: 'ICSP header', areas: [{ x: 60.3, y: 21.5, w: 7.2, h: 7.8 }], does: 'The chip\'s own programming port. A programmer here writes flash directly, without the bootloader.' },
+  { id: 'digital', name: 'Digital pins 0 to 13', areas: [{ x: 27.9, y: 0.9, w: 37.0, h: 8.6 }], does: '14 digital inputs and outputs. Pins 3, 5, 6, 9, 10 and 11 can also do PWM. Keep each under 20 mA.' },
+  { id: 'power', name: 'Power pins', areas: [{ x: 29.1, y: 44.8, w: 18.0, h: 7.5 }], does: 'Outputs of 5 V and 3.3 V, the GND pins, and VIN (the jack voltage) for wiring circuits to the board.' },
+  { id: 'analog', name: 'Analog inputs A0 to A5', areas: [{ x: 49.3, y: 44.8, w: 15.7, h: 7.5 }], does: 'Six inputs to the 10-bit ADC. They also work as ordinary digital pins.' },
 ];
 
 // ---------------------------------------------------------------- LED on a pin
