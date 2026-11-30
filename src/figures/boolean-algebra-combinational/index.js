@@ -1,4 +1,4 @@
-// Figures for "Boolean algebra and combinational building blocks". The maths lives in boolModel.js
+// Figures for "Boolean algebra and combinational logic". The maths lives in boolModel.js
 // (tested in boolModel.test.js). The chapter also reuses three figures registered in ../logic/:
 // kmap-bcd-ge5, static-hazard-timing and mux-decoder-blocks.
 export const figures = {

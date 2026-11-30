@@ -1,5 +1,5 @@
 ---
-title: "Analog and mixed-signal blocks: PLLs, SerDes, ADCs and I/O"
+title: "Analog blocks on a chip"
 summary: The analog circuits inside a digital AI chip (clock generators, serial links, converters, references, sensors and protected pins), what each one does, why they limit the chip, and why analog design is done by hand.
 level: advanced
 minutes: 25

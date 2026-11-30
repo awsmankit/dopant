@@ -1,5 +1,5 @@
 ---
-title: A field guide to reading hardware drawings and documents
+title: Reading hardware drawings and documents
 summary: One method for reading any hardware drawing, the marks that repeat across all of them, a map of the document types, and how to question a vendor's headline number.
 level: foundation
 minutes: 20
@@ -150,12 +150,12 @@ teaches: Where each document comes from in the life of a chip, who produces it a
 | Document | What it shows and who uses it | Ten-second read | Taught in |
 |---|---|---|---|
 | Block diagram | Major functions as boxes and the paths between them. Everyone, from marketing to design | Find the input and output boxes, follow the arrows, note which boxes are memory | This chapter; each part's chapters use one |
-| Microarchitecture block diagram | The units, pipeline stages, buses (often with widths) and memories inside a processor or accelerator. Architects and RTL designers | Find the memory, the compute units and the bus between them, then read the widths | Modern CPUs: superscalar, out-of-order, branch prediction, SIMD; GPUs: thousands of threads, one instruction |
+| Microarchitecture block diagram | The units, pipeline stages, buses (often with widths) and memories inside a processor or accelerator. Architects and RTL designers | Find the memory, the compute units and the bus between them, then read the widths | How modern CPUs go faster; GPUs: thousands of threads, one instruction |
 | Datapath diagram | The registers, multiplexers, ALU and control lines of a processor, as wires and buses | Find the program counter, follow an instruction through, note which control lines select each multiplexer | The datapath and the ALU |
-| Memory map | Which address range holds RAM, ROM and each peripheral. Firmware and driver engineers | Read the base address and size of each region, and look for gaps | Virtual memory, interrupts, I/O and on-chip buses |
-| Register map | The address, name and bit fields of every control and status register | Find the register by name, then the bit by position and its reset value | Virtual memory, interrupts, I/O and on-chip buses |
+| Memory map | Which address range holds RAM, ROM and each peripheral. Firmware and driver engineers | Read the base address and size of each region, and look for gaps | Virtual memory, interrupts and I/O |
+| Register map | The address, name and bit fields of every control and status register | Find the register by name, then the bit by position and its reset value | Virtual memory, interrupts and I/O |
 | Power tree | Source, converters, rails and the loads on each, with voltages and currents. Power and board engineers | Start at the input, follow each converter to its rail, add the loads and compare to the converter's rating | Power supplies, regulators and decoupling |
-| Clock tree | The oscillator or PLL, the dividers and the blocks each clock feeds | Find the source and the frequency at each branch | Clocks and timing: setup, hold and the critical path |
+| Clock tree | The oscillator or PLL, the dividers and the blocks each clock feeds | Find the source and the frequency at each branch | Clocks and timing |
 | System topology diagram | Chips, nodes and links in a server or cluster, with bandwidths. Systems architects | Find the biggest unit (chip, board, rack), then the links between units and their speeds | Chip-to-chip links and scaling out |
 
 **Circuit and datasheet documents**
@@ -167,18 +167,18 @@ teaches: Where each document comes from in the life of a chip, who produces it a
 | Pinout | Which pin has which function, and where pin 1 is | Find pin 1, count around the package | Reading datasheets and part markings |
 | Absolute maximum ratings | Stress limits that must never be exceeded | Compare your worst case to each row | Reading datasheets and part markings |
 | Electrical characteristics | Guaranteed minimum, typical and maximum values, with their test conditions | Read the conditions column before the numbers | Reading datasheets and part markings |
-| Timing diagram | When each signal changes relative to others, with minimum and maximum times | Find the reference edge, then read each time as a distance from it | Clocks and timing: setup, hold and the critical path |
+| Timing diagram | When each signal changes relative to others, with minimum and maximum times | Find the reference edge, then read each time as a distance from it | Clocks and timing |
 | Typical application circuit | A recommended circuit around the part | Find the part's pins, and note the support components | Reading datasheets and part markings |
-| Package drawing and land pattern | The package's dimensions, and the copper pattern a board must have for it | Check pitch, pad size and pin 1 marking against your board | Printed circuit boards: reading and designing them |
+| Package drawing and land pattern | The package's dimensions, and the copper pattern a board must have for it | Check pitch, pad size and pin 1 marking against your board | Printed circuit boards (PCBs) |
 
 **Board documents**
 
 | Document | What it shows and who uses it | Ten-second read | Taught in |
 |---|---|---|---|
-| PCB layout | The copper, vias, pads and outlines of each layer of a board. Layout and debugging engineers | Find the connectors, the main chip and the power section, then follow one trace | Printed circuit boards: reading and designing them |
-| Assembly drawing | Where each part sits on the board, with its reference designator and orientation. Assemblers, test engineers | Find a designator from the schematic, then the part on the board | Printed circuit boards: reading and designing them |
-| Gerber files | The manufacturing data of a board: one image per layer. Ucamco calls Gerber "the de facto standard" and says the files represent copper layers, solder mask, legend, and drill and route data. Board fabricators | Open in a viewer, switch layers on and off, and check the outline | Printed circuit boards: reading and designing them |
-| Bill of materials (BOM) | The list of parts: designators, values, part numbers, quantities. Buyers and assemblers | Find the part number for a designator | Printed circuit boards: reading and designing them |
+| PCB layout | The copper, vias, pads and outlines of each layer of a board. Layout and debugging engineers | Find the connectors, the main chip and the power section, then follow one trace | Printed circuit boards (PCBs) |
+| Assembly drawing | Where each part sits on the board, with its reference designator and orientation. Assemblers, test engineers | Find a designator from the schematic, then the part on the board | Printed circuit boards (PCBs) |
+| Gerber files | The manufacturing data of a board: one image per layer. Ucamco calls Gerber "the de facto standard" and says the files represent copper layers, solder mask, legend, and drill and route data. Board fabricators | Open in a viewer, switch layers on and off, and check the outline | Printed circuit boards (PCBs) |
+| Bill of materials (BOM) | The list of parts: designators, values, part numbers, quantities. Buyers and assemblers | Find the part number for a designator | Printed circuit boards (PCBs) |
 
 **Behaviour documents**
 
@@ -191,10 +191,10 @@ teaches: Where each document comes from in the life of a chip, who produces it a
 
 | Document | What it shows and who uses it | Ten-second read | Taught in |
 |---|---|---|---|
-| Floorplan | Where each major block of a chip goes, with areas. Physical designers and architects | Find the biggest blocks, the memories and the I/O ring | Physical design: floorplan, place, route, and reading layouts |
+| Floorplan | Where each major block of a chip goes, with areas. Physical designers and architects | Find the biggest blocks, the memories and the I/O ring | Physical design: from netlist to layout |
 | GDS layout | The final geometry of every layer, in a file the foundry reads. Wikipedia describes GDSII as the de facto industry standard for exchanging layout data, and says the deadline for IC designers is still called tape-out because of its magnetic-tape past | Open in a viewer, then zoom from the whole die to a single cell | The chip design flow, from RTL to GDSII |
-| Die photograph | A picture of the finished chip's metal layers, showing the block layout | Compare it with a published floorplan and find the repeated array (memory) | Physical design: floorplan, place, route, and reading layouts |
-| Process cross-section | A side view of the layers, from transistors up through the metal stack | Find the transistors at the bottom, then the metal layers growing thicker upwards | Transistors at scale: planar, FinFET and gate-all-around |
+| Die photograph | A picture of the finished chip's metal layers, showing the block layout | Compare it with a published floorplan and find the repeated array (memory) | Physical design: from netlist to layout |
+| Process cross-section | A side view of the layers, from transistors up through the metal stack | Find the transistors at the bottom, then the metal layers growing thicker upwards | How transistors keep shrinking |
 | Package cross-section | A side view of die, substrate, interposer and solder balls | Find the die, the path to the board and the path for heat | Advanced packaging and chiplets |
 </details>
 

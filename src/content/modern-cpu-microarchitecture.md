@@ -1,5 +1,5 @@
 ---
-title: "Modern CPUs: superscalar, out-of-order, branch prediction, SIMD"
+title: "How modern CPUs go faster"
 summary: How a fast CPU starts several instructions per cycle, guesses branches, runs ahead out of order while committing in order, and adds many numbers with one instruction, and why AI accelerators leave most of this out.
 level: advanced
 minutes: 30

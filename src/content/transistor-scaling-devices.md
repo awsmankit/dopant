@@ -1,5 +1,5 @@
 ---
-title: 'Transistors at scale: planar, FinFET and gate-all-around'
+title: 'How transistors keep shrinking'
 summary: What Moore's law and Dennard scaling each say, why the voltage stopped falling, how FinFETs and nanosheets keep the gate in control, why node names are labels, and why SRAM and power now limit AI chips more than transistor count.
 level: advanced
 minutes: 25
@@ -271,4 +271,4 @@ Each sheet: 2 × 15 + 2 × 6 = 42 nm; four sheets: 168 nm. That is short of 200 
 
 **Read a roadmap.** Open the IRDS 2022 Executive Summary, find Table ES3, and plot gate pitch, metal pitch and Vdd against year next to a "halve every two years" line.
 
-**Next chapter:** Manufacturing: wafers, lithography and process steps, which shows how these pitches are printed.
+**Next chapter:** Manufacturing chips: wafers and lithography, which shows how these pitches are printed.

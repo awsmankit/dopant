@@ -1,5 +1,5 @@
 ---
-title: "Debugging hardware and bringing up a new board"
+title: "Debugging and bringing up a new board"
 summary: A systematic method for finding faults, a power-on checklist for a new board, what each bench tool reveals, the signatures of common assembly faults, and how first-silicon bring-up applies the same discipline.
 level: intermediate
 minutes: 25

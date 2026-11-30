@@ -1,4 +1,4 @@
-// Figures for "How a drone flies: sensors, PID and motor control". The maths lives in droneModel.js
+// Figures for "How a drone flies". The maths lives in droneModel.js
 // (tested in droneModel.test.js); shared drawing pieces in quadParts.jsx.
 export const figures = {
   'drone-parts-map': {

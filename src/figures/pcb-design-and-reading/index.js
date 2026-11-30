@@ -1,4 +1,4 @@
-// Figures for "Printed circuit boards: reading and designing them". The data and maths live in
+// Figures for "Printed circuit boards (PCBs)". The data and maths live in
 // pcbModel.js (tested in pcbModel.test.js); BoardArt.jsx draws the shared example board.
 // The chapter also reuses two figures from hardware3d/: pcb-4layer-stackup and footprint-anatomy.
 export const figures = {

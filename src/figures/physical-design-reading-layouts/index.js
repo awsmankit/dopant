@@ -1,4 +1,4 @@
-// Figures for "Physical design: floorplan, place, route, and reading layouts".
+// Figures for "Physical design: from netlist to layout".
 // Data and maths live in pdModel.js (tested in pdModel.test.js). The chapter also reuses
 // floorplan-annotated, clock-tree-htree, metal-stack-cross-section and klayout-cell-zoom from silicon3d/.
 export const figures = {

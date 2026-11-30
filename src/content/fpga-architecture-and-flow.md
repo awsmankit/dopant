@@ -1,5 +1,5 @@
 ---
-title: "FPGAs: architecture, toolchain and your design on hardware"
+title: "FPGAs: your design on real hardware"
 summary: What is inside an FPGA (look-up tables, flip-flops, routing, block RAM, DSP blocks), how a design goes from code to a bitstream, how to tell whether it fits, and which boards to start on.
 level: intermediate
 minutes: 20

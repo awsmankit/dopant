@@ -1,4 +1,4 @@
-// Figures for "Choosing a board: Arduino, ESP32, Raspberry Pi Pico, Raspberry Pi".
+// Figures for "Choosing a board".
 // Data and maths live in boardModel.js (tested in boardModel.test.js).
 export const figures = {
   'mcu-vs-sbc-power': {

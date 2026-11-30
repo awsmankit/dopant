@@ -1,4 +1,4 @@
-// Figures for "Debugging hardware and bringing up a new board".
+// Figures for "Debugging and bringing up a new board".
 // Data and maths live in debugModel.js (tested in debugModel.test.js).
 export const figures = {
   'signal-chain-half-split': {

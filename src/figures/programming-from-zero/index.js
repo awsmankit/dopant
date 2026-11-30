@@ -1,4 +1,4 @@
-// Figures for "Programming from zero: your first Arduino sketch". Data and small simulators live in
+// Figures for "Programming from zero: your first sketch". Data and small simulators live in
 // programModel.js (tested in programModel.test.js).
 export const figures = {
   'program-line-order': {

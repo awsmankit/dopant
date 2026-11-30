@@ -1,5 +1,5 @@
 ---
-title: "Multicore: cache coherence and memory consistency"
+title: "Multicore: coherence and consistency"
 summary: Why chips have many cores, how the MESI protocol keeps their private caches agreeing, why false sharing slows code down, and in what order cores see each other's writes under SC, TSO and RISC-V's RVWMO, with fences.
 level: advanced
 minutes: 30

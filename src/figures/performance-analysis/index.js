@@ -1,4 +1,4 @@
-// Figures for "Measuring performance: CPI, Amdahl and profiling".
+// Figures for "Measuring performance".
 // Data and maths live in perfModel.js (tested in perfModel.test.js).
 export const figures = {
   'perf-equation-breakdown': {

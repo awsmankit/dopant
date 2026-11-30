@@ -1,5 +1,5 @@
 ---
-title: "Printed circuit boards: reading and designing them"
+title: "Printed circuit boards (PCBs)"
 summary: What a PCB is made of, how a schematic becomes a board and a fabrication package, how to size traces and vias from sourced rules, and how to read a real board and its layout.
 level: intermediate
 minutes: 25

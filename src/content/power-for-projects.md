@@ -1,5 +1,5 @@
 ---
-title: "Power for projects: batteries, LiPo safety and a power budget"
+title: "Batteries and power budgets"
 summary: How long a battery really lasts, how to choose cells and stack them, how to charge, use and store a LiPo safely, and how to power a board and its motors without heat or resets.
 level: foundation
 minutes: 25

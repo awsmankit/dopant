@@ -1,5 +1,5 @@
 ---
-title: Boolean algebra and combinational building blocks
+title: Boolean algebra and combinational logic
 summary: The algebra of 0 and 1, how to turn a truth table into a formula and shrink it with a Karnaugh map, and the multiplexers and decoders that every chip is built from.
 level: foundation
 minutes: 25

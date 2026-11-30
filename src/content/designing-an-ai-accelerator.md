@@ -1,5 +1,5 @@
 ---
-title: "Designing an AI accelerator: from workload to architecture"
+title: "Designing an AI accelerator"
 summary: Size a small language-model inference chip step by step, from operations and bytes per token to bandwidth, array size, SRAM, power, area and heat, then meet the tools and the review.
 level: expert
 minutes: 30

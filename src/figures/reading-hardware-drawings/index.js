@@ -1,4 +1,4 @@
-// Figures for "A field guide to reading hardware drawings and documents". The chapter also reuses three
+// Figures for "Reading hardware drawings and documents". The chapter also reuses three
 // figures from ../reading/ (reading-method-annotated, document-map, pinout-register-read).
 // Data and maths live in drawingsModel.js (tested in drawingsModel.test.js).
 export const figures = {

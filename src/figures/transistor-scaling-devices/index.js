@@ -1,4 +1,4 @@
-// Figures for "Transistors at scale: planar, FinFET and gate-all-around". The chapter also reuses three
+// Figures for "How transistors keep shrinking". The chapter also reuses three
 // figures from src/figures/silicon3d/ (transistor-structures-3d, fin-nanosheet-cross-sections,
 // backside-power-cross-section). Data and maths live in scalingModel.js (tested in scalingModel.test.js).
 export const figures = {

@@ -42,7 +42,7 @@ teaches: A chip is a slice of silicon covered in billions of transistors, and ea
 
 ## Every app passes through layers
 
-When an app or an AI model runs, its work passes down about ten layers, from software to silicon. Each layer hides the details of the one below. This course climbs them from the bottom up.
+When an app or an AI model runs, its work passes down about ten layers, from software to silicon. Each layer hides the details of the one below. This course climbs them from the bottom up. The orange pill in the drawing is one operation sent down the layers: `y = x @ W`, a neural-network layer, where `@` is Python's matrix multiply, `x` the input and `W` a grid of learned numbers.
 
 ```figure
 id: stack-diagram

@@ -1,4 +1,4 @@
-// Figures for "Manufacturing: wafers, lithography and process steps". The maths lives in lithoModel.js
+// Figures for "Manufacturing chips: wafers and lithography". The maths lives in lithoModel.js
 // (tested in lithoModel.test.js). The chapter also reuses rayleigh-interactive and damascene-sequence
 // (src/figures/silicon3d/) and reticle-field-limit (src/figures/hardware3d/).
 export const figures = {

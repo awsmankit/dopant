@@ -1,4 +1,4 @@
-// Pure maths for the "Boolean algebra and combinational building blocks" figures: gates, laws checked
+// Pure maths for the "Boolean algebra and combinational logic" figures: gates, laws checked
 // row by row, De Morgan's bubble pushing, truth table to sum of products, and Karnaugh-map neighbours.
 // Tested in boolModel.test.js against hand-worked values.
 

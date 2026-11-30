@@ -1,5 +1,5 @@
 ---
-title: "Systolic arrays and dataflow: build a mini TPU"
+title: "Systolic arrays and dataflow"
 summary: Why a grid of multiply-accumulate cells that pass data to their neighbours saves energy, how to step through one cycle by cycle, what weight-, output- and row-stationary dataflows keep still, and how the first TPU's matrix unit works.
 level: advanced
 minutes: 25

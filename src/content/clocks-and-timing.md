@@ -1,5 +1,5 @@
 ---
-title: "Clocks and timing: setup, hold and the critical path"
+title: "Clocks and timing"
 summary: How the slowest path between two flip-flops sets a chip's clock speed, what setup and hold slack mean, why pipelining speeds a design up, and how signals cross safely between clocks.
 level: intermediate
 minutes: 30

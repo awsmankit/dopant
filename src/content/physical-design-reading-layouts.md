@@ -1,5 +1,5 @@
 ---
-title: "Physical design: floorplan, place, route, and reading layouts"
+title: "Physical design: from netlist to layout"
 summary: How a netlist becomes geometry: floorplanning, placement, clock-tree synthesis, routing on the metal stack, power grid, design rules, DRC and LVS, and how to read a layout, a floorplan and an open-flow run.
 level: advanced
 minutes: 30

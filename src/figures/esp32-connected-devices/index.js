@@ -1,4 +1,4 @@
-// Figures for "Connected devices: Wi-Fi and Bluetooth with the ESP32".
+// Figures for "Wi-Fi and Bluetooth with the ESP32".
 // Data and maths live in esp32Model.js (tested in esp32Model.test.js).
 export const figures = {
   'esp32-radio-family': {

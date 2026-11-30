@@ -1,4 +1,4 @@
-// Figures for "Modern CPUs: superscalar, out-of-order, branch prediction, SIMD".
+// Figures for "How modern CPUs go faster".
 // Data and maths live in microModel.js, branchModel.js and oooModel.js (each with a node:test file).
 // branchModel, oooModel and BranchPredictorFsm started as unreviewed drafts; they were checked line by
 // line, their numbers re-worked by hand, and extended here.

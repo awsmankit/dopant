@@ -1,5 +1,5 @@
 ---
-title: "Measuring performance: CPI, Amdahl and profiling"
+title: "Measuring performance"
 summary: Run time as instructions × CPI × clock period, how much faster more cores or an accelerator can make a program (Amdahl and Gustafson), how to time code honestly, and how a profile shows what to speed up.
 level: intermediate
 minutes: 25

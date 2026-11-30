@@ -1,5 +1,5 @@
 ---
-title: "Microcontrollers: programming a real chip (Arduino)"
+title: "Microcontrollers and the Arduino"
 summary: What a microcontroller is, how the Arduino Uno's ATmega328P is organised, and how to drive pins, time events, use interrupts and PWM, and see what the Arduino functions hide.
 level: foundation
 minutes: 25

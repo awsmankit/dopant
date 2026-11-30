@@ -1,4 +1,4 @@
-// Figures for "Virtual memory, interrupts, I/O and on-chip buses".
+// Figures for "Virtual memory, interrupts and I/O".
 // Data and maths live in vmModel.js, sv39Model.js, trapModel.js, ioModel.js and validReadyModel.js,
 // tested in the matching *.test.js files.
 const chapter = 'virtual-memory-interrupts-io-buses';

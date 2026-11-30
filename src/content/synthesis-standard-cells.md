@@ -1,5 +1,5 @@
 ---
-title: Synthesis, standard cells and reading a netlist
+title: Synthesis and standard cells
 summary: What logic synthesis does to your RTL, what a standard cell is, how a Liberty table gives a cell's delay, how SDC constraints set the clock target, and how a tighter target costs area and power, all with real SKY130 cells and real Yosys output.
 level: advanced
 minutes: 25

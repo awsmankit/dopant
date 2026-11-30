@@ -1,5 +1,5 @@
 ---
-title: "How a drone flies: sensors, PID and motor control"
+title: "How a drone flies"
 summary: The parts of a quadcopter, why two props spin each way, how four stick commands become four motor speeds, how a gyro and an accelerometer are blended into a tilt angle, and the two PID loops that keep it level.
 level: intermediate
 minutes: 20

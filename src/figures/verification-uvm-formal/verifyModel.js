@@ -1,4 +1,4 @@
-// Data and maths for the figures of "Verification: testbenches, coverage, assertions and formal".
+// Data and maths for the figures of "Verifying a design".
 // Every number a learner reads in these figures comes from here (tested in verifyModel.test.js).
 
 // ---------- 1. Why you cannot simulate every case ----------

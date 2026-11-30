@@ -1,4 +1,4 @@
-// Figures for "Designing an AI accelerator: from workload to architecture".
+// Figures for "Designing an AI accelerator".
 // Data and maths live in sizingModel.js (tested in sizingModel.test.js).
 export const figures = {
   'workload-per-token': {
