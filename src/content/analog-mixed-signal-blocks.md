@@ -1,10 +1,18 @@
 ---
-title: Analog and mixed-signal blocks: PLLs, SerDes, ADCs and I/O
-summary: The analog circuits inside a digital AI chip (clock generators, serial links, references, sensors and I/O cells), what each one does, why they limit the chip, and how analog design differs from digital.
+title: "Analog and mixed-signal blocks: PLLs, SerDes, ADCs and I/O"
+summary: The analog circuits inside a digital AI chip (clock generators, serial links, converters, references, sensors and protected pins), what each one does, why they limit the chip, and why analog design is done by hand.
 level: advanced
-minutes: 45
+minutes: 25
+format: lessons
 prerequisites: [op-amps-analog-basics, sensors-adc-dac, clocks-and-timing, high-speed-signal-integrity]
-reviewed: 2026-11-27
+needs:
+  - feedback, and the op-amp | op-amps-analog-basics
+  - ADC resolution and sampling | sensors-adc-dac
+  - the clock period and timing paths | clocks-and-timing
+  - eye diagrams and lossy board traces | high-speed-signal-integrity
+  - SerDes lanes and PCIe | interconnect-and-scale-out
+  - the diode and its forward voltage | diodes-leds
+reviewed: 2026-11-30
 sources:
   - Perrott, MIT 6.976 Lecture 15, Integer-N frequency synthesizers (OpenCourseWare, 2003) | https://ocw.mit.edu/courses/6-976-high-speed-communication-circuits-and-systems-spring-2003/d8b8c90ca9877402c1805ee4b0c5aa96_lec15.pdf
   - Perrott, High Speed Communication Circuits Lecture 17, Advanced frequency synthesizers (2004) | https://cppsim.com/CommCircuitLectures/lec17.pdf
@@ -24,27 +32,28 @@ sources:
 
 ## Why this matters
 
-An AI accelerator is mostly digital logic and memory, but it cannot run without circuits that are not digital at all. A clock generator turns a slow crystal-derived reference into a multi-gigahertz clock for the whole chip. The links that connect it to HBM, to other accelerators and to the host are analog circuits that recover a clock and a bit stream from a distorted waveform. Voltage references, temperature sensors and regulators tell the chip what supply and temperature it is running at. Every pin has an I/O cell that survives a static discharge.
-
-These blocks set limits that no amount of digital cleverness removes. The achievable chip-to-chip bandwidth is set by the SerDes (serializer/deserializer) and its channel. The achievable clock frequency depends on clock jitter, the random timing variation of clock edges. Both are properties of analog design. When a datasheet says a link runs at 64 GT/s, or a chip hits a clock target only with a certain supply voltage, an analog block sets that figure. An AI chip designer who does not design these circuits still needs to read their specifications, budget their area and power, and understand what a failure in them looks like.
-
-This chapter assumes you know feedback and op-amp basics, ADC resolution and sampling, clock timing and jitter at the level of the earlier chapters, and transmission lines and eye diagrams from the high-speed chapter. It teaches what each block does and how to read it, not how to design one.
+An AI chip is mostly digital logic and memory, yet it needs analog circuits to run: a clock generator, links to memory and other chips, steady reference voltages, thermometers and protected pins. They set its bandwidth and clock limits. You may never design one, but you will budget, place and debug them.
 
 ## What you will be able to do
 
-- List the analog and mixed-signal blocks in a modern digital chip and say what each one is for.
-- Read a PLL block diagram, compute its output frequency, and explain how reference noise and loop bandwidth affect output jitter.
-- Read a SerDes link diagram, explain what each equalizer does, and compare NRZ with PAM4 using numbers.
-- Compute the jitter limit on a sampled signal and the ideal resolution limit of an ADC.
-- Explain how a bandgap reference and an on-chip temperature sensor work, with the temperature coefficients that make them possible.
-- Explain how analog design differs from digital: corners, Monte Carlo and matching, with the area-versus-mismatch rule.
-- Decide how much analog knowledge a digital AI chip designer needs.
+- Name the analog blocks on a digital die, and say where they sit and why.
+- Work out a PLL's output frequency, and a link's symbol rate and frequency for NRZ and PAM4.
+- Explain why analog circuits are designed by hand and do not shrink like logic.
 
-## Core ideas
+## Analog blocks line the edge of the die
 
-### The blocks, and why each is analog
+A block is **analog** when it handles something continuous: a timing, a waveform's shape, a voltage or a temperature. Most have digital control logic around them, so they are called **mixed-signal**. The ones that connect off the chip sit on the die's edge.
 
-A digital circuit is robust because every node is pushed to one of two voltages. A block is analog when it has to deal with a quantity that is continuous: a phase, a waveform shape, a voltage level or a temperature.
+```figure
+id: analog-die-map
+kind: interactive
+what: An invented floorplan of an AI accelerator die. Digital compute and SRAM fill the centre; HBM PHYs line the left and right edges facing the memory stacks, SerDes lanes and their PLL the top edge, and the PCIe PHY, a core PLL, a block of bandgap reference, regulators, ADC and eFuses, and I/O cells with ESD protection the bottom edge. Five temperature-sensor dots sit inside the compute. Clicking any block shows its job and why it cannot be plain logic.
+teaches: A digital chip is mostly digital area, but every link, clock, reference, sensor and pin is an analog or mixed-signal block, and the off-chip ones crowd the edge.
+```
+
+<details class="more"><summary>More detail: every block, and how much of this you need</summary>
+
+A digital circuit is robust because every node is pushed to one of two voltages. A block is analog when the quantity it handles is continuous.
 
 | Block | Job | Why it cannot be plain digital logic |
 |---|---|---|
@@ -59,258 +68,251 @@ A digital circuit is robust because every node is pushed to one of two voltages.
 | I/O cells and ESD protection | Drive and receive signals at the pin, and survive static discharge | The pin is connected to the outside world |
 | eFuse | Store a few bits permanently, set after manufacturing | One-time programmable memory, used for trimming, repair and identification |
 
-Each of these blocks has a digital part around it (calibration state machines, control registers, counters, DSP), so the term mixed-signal is more accurate than analog. The analog core is small in area compared with the digital logic, but it is where the risk is, and in a first-silicon failure it is often the place people look first. That statement is a general observation, not a measured statistic.
+**PHYs and the die edge.** The **PHY** (physical layer) of an interface is the analog and mixed-signal part that drives and samples the pins; the **controller** is the digital logic behind it. A DRAM or HBM PHY is a wide parallel interface, so instead of equalising a few fast lanes it aligns many pins to a strobe, using calibration and training to cancel delay differences. PHYs take a large share of the die's edge because they connect to bump or pin arrays, so the edge length limits how much memory and link bandwidth a die can carry. The memory and interconnect chapters give the numbers.
 
-### PLLs: a clock from a reference
+**eFuse.** A one-time programmable bit made by permanently changing a structure with a current pulse. After test, a chip blows eFuses to trim analog blocks (a reference, an oscillator), to switch in spare memory rows in place of failed ones, and to store an identifier. A blown eFuse cannot be restored.
 
-A PLL is a feedback loop that forces a controlled oscillator to run at a chosen multiple of a reference frequency. The loop in Perrott's MIT 6.976 lecture has four blocks:
+The analog core is small in area, but it is where much of the risk is, and after a first-silicon failure it is often where people look first. That is a general observation, not a measured statistic.
 
-1. The **voltage-controlled oscillator (VCO)** produces the high-frequency output. Its frequency depends on its input voltage.
-2. The **divider** counts VCO cycles and produces one output pulse for every N of them.
-3. The **phase-frequency detector (PFD)** compares the phase of the reference with the phase of the divider output and produces pulses whose width reflects the error.
-4. The **loop filter** (in analog PLLs, a charge pump followed by a capacitor-based filter) smooths those pulses into a control voltage for the VCO.
+**How much do you need?** This is a judgement, not a measured fact. An architect, RTL or physical design engineer usually does not design these blocks, but needs to:
 
-When the loop is locked, the divider output and the reference have the same frequency, so **F<sub>out</sub> = N × F<sub>ref</sub>**. This is the integer-N synthesizer. The feedback is what makes the output accurate: the VCO alone drifts with temperature and supply, but the loop corrects it against a stable reference.
+- read a PHY or PLL datasheet or integration guide and know which numbers matter: jitter, lock time, supply-noise sensitivity, area, power, reach and loss budget;
+- budget supply noise, clock jitter and I/O area in the floorplan, and know why analog blocks get quiet supplies and keep-out zones;
+- recognise failures that are analog in origin (a link that trains at low speed but not full speed, a clock that works at one temperature, a rail that droops) so that debug goes to the right team;
+- know the words well enough to ask a mixed-signal engineer a precise question.
+
+Becoming a mixed-signal designer is a different career, through circuits courses, SPICE practice and an apprenticeship. The career chapter says more.
+
+</details>
+
+## A PLL multiplies a slow clock
+
+A **phase-locked loop (PLL)** makes a fast clock from a slow, clean reference. A **divider** counts N cycles of a fast **VCO** (voltage-controlled oscillator), a **phase detector** compares the result with the reference, and a **loop filter** steers the VCO until they match: F<sub>out</sub> = N × F<sub>ref</sub>.
 
 ```figure
 id: pll-block-diagram
-kind: schematic
-what: A charge-pump PLL drawn as a left-to-right loop. A reference clock (100 MHz) enters a phase-frequency detector (PFD). The PFD output drives a charge pump, then a loop filter (resistor in series with a capacitor to ground), then a VCO whose output is labelled Fout = 16 GHz. A feedback path from the VCO output goes through a divide-by-N block (N = 160) back to the second PFD input. Beside the loop, a note says Fout = N × Fref, and each block is labelled with its signal type (digital pulses, current, voltage, frequency).
-teaches: How a PLL is a feedback loop, which blocks are digital and which analog, and that the divider ratio sets the output frequency.
+kind: interactive
+what: A PLL loop (reference, phase detector, charge pump and loop filter, VCO, and a divide-by-N block feeding back to the phase detector) above a plot of the VCO frequency over 1.6 µs. Draggable knobs set N (10 to 1,000) and the reference (25, 50 or 100 MHz); the VCO then swings to N × Fref, overshoots a little and settles. The VCO's 10 to 20 GHz range is shaded, and a target outside it never locks. Read-outs give the target, the lock status, the reference noise gain of 20 log10 N dB and a loop bandwidth of about Fref ÷ 10.
+teaches: Feedback forces the output to exactly N times the reference; a slower reference means a slower loop, and a target the VCO cannot reach never locks.
 ```
 
-Two VCO structures are common. In an **LC oscillator**, an inductor and capacitor resonate, which gives low phase noise but takes a large area, mostly for the inductor. A **ring oscillator**, a loop of inverters, is small and easy to integrate and has higher phase noise. Perrott's lecture states this trade-off directly. Which one a designer picks depends on the jitter budget of the consumer: a clock for a digital block can often tolerate a ring oscillator, while the clock of a multi-gigabit SerDes usually cannot.
+<details class="more"><summary>More detail: the four blocks, jitter, and how to read a PLL diagram</summary>
 
-**Fractional-N.** With an integer divider, the output frequency steps in units of F<sub>ref</sub>. To get finer steps, you can lower F<sub>ref</sub>, but a lower reference needs a larger N and forces a narrower loop bandwidth (Perrott, lecture 17). A fractional-N PLL instead dithers the divide value between integers with a delta-sigma modulator, so the average ratio is fractional and the loop filter smooths the variation. The cost, again from Perrott's digital PLL tutorial, is quantization noise from the modulator that limits the loop bandwidth.
+In Perrott's MIT 6.976 lecture the loop has four blocks. The **VCO** produces the high-frequency output, set by its input voltage. The **divider** produces one pulse for every N VCO cycles. The **phase-frequency detector (PFD)** compares the reference and divider edges and produces pulses whose width reflects the error. The **loop filter** (in analog PLLs, a charge pump into a capacitor-based filter) smooths those pulses into a control voltage. When locked, F<sub>out</sub> = N × F<sub>ref</sub>: the integer-N synthesizer. The VCO alone drifts with temperature and supply; the loop corrects it against a stable reference.
 
-**Digital PLLs.** The same tutorial explains why the all-digital variant is attractive on a mostly digital chip: analog building blocks such as the charge pump (output resistance, mismatch) and the loop-filter capacitors (leakage current, large area) are hard to design and verify on a digital process. A digital PLL replaces the analog loop filter with digital logic.
+**Jitter** is the deviation of a clock edge from its ideal time; **phase noise** is the same thing in the frequency domain. It is quoted as rms (random jitter), peak-to-peak (depends on how long you watch and the target error rate), and deterministic (bounded, with a cause such as supply noise). Two rules from Perrott's lecture 17:
 
-**DLLs.** A delay-locked loop has no oscillator. It passes the clock through a delay line whose delay is adjusted by a feedback loop until it equals a chosen fraction of the clock period. Memory interfaces use DLL-style circuits to align clocks and data strobes. A DLL does not accumulate jitter the way an oscillator does, which is why it is used where precise phase alignment matters more than frequency multiplication. This paragraph describes the general principle and is not tied to a particular chip.
+- **Reference noise is multiplied by N** before it reaches the output, which is N² or 20 × log<sub>10</sub>(N) dB in power, inside the loop bandwidth.
+- **Loop bandwidth stays well below the reference.** It is often chosen about a factor of ten lower. A common design choice, not a law.
 
-### Jitter and why N matters
+**Worked example** (illustrative numbers): a SerDes needs 16 GHz from a 100 MHz reference. N = 16 GHz ÷ 100 MHz = **160**. Reference noise rises by 20 × log<sub>10</sub>(160) = **44.1 dB**. The factor-of-ten rule gives a loop bandwidth of about **10 MHz**. Outside it, the VCO's own noise dominates, so a low-noise VCO and a very clean reference both matter. Perrott's own example: 1.8 GHz from 20 MHz needs N = 90, in 20 MHz steps; for 200 kHz steps you would use a 200 kHz reference and N = 9000, with much more reference noise.
 
-**Jitter** is the deviation of a clock edge from its ideal position in time. **Phase noise** is the same thing described in the frequency domain. A clock with rms jitter of 1 ps has edges whose timing error has a standard deviation of 1 ps. You will see jitter quoted as rms (a statistical measure of random jitter), as peak-to-peak (which depends on how long you watch and the target bit error rate), and as deterministic jitter, which is bounded and has a cause such as supply noise or data-dependent effects.
+**VCO types.** An **LC oscillator** (an inductor and capacitor resonating) has low phase noise but is large, mostly the inductor. A **ring oscillator** (a loop of inverters) is small and noisier. A digital block's clock can often use a ring; a multi-gigabit SerDes clock usually cannot.
 
-Two relationships tell you how a PLL behaves:
+**Fractional-N** PLLs dither the divide value between integers with a delta-sigma modulator, so the average ratio is fractional; the cost is modulator noise that limits the loop bandwidth. **Digital PLLs** replace the charge pump and loop-filter capacitors, which leak, mismatch and take area, with digital logic (Perrott's CICC tutorial). A **DLL** has no oscillator: it adjusts a delay line until its delay is a set fraction of the clock period, so it does not accumulate jitter. Memory interfaces use DLL-style circuits to align clocks and strobes.
 
-- **Noise from the reference is multiplied.** Perrott's lecture 17 shows that reference-side (PFD) noise is multiplied by N before it appears at the output, so high divide values give high phase noise at low frequencies. In power terms the factor is N², which is 20 × log<sub>10</sub>(N) dB. This is why you cannot simply lower the reference frequency to get a finer step without paying in noise.
-- **Loop bandwidth must stay well below the reference frequency.** The loop filter has to remove the PFD's pulses at the reference rate while passing the average. Perrott notes that the closed-loop bandwidth is often chosen about a factor of ten below the reference frequency. That is a common design choice, not a law.
+**Reading a PLL diagram.** Find the input and output; find the feedback path and the ratio in it (N); label each wire's type (the PFD gives pulses, the charge pump current, the loop filter a voltage, the VCO a frequency); then ask where noise enters. Reference noise passes the loop low-pass filtered and multiplied by N; VCO noise is high-pass filtered by the loop. First check: does 16 GHz ÷ 160 equal 100 MHz? It does, so the loop is consistent.
 
-### Worked example: a PLL for a SerDes clock
+</details>
 
-A SerDes needs a 16 GHz clock, and the chip has a 100 MHz reference clock. (Both numbers are illustrative.)
+## A wobbly clock costs an ADC its bits
 
-1. The divide ratio is N = 16 GHz / 100 MHz = **160**.
-2. Reference noise reaches the output multiplied by N in amplitude, so by 20 × log<sub>10</sub>(160) = **44.1 dB** in power spectral density, inside the loop bandwidth.
-3. With the factor-of-ten rule of thumb, the loop bandwidth is about 100 MHz / 10 = **10 MHz**.
-4. Outside that bandwidth, the VCO's own noise dominates the output. This is why a low-noise LC VCO matters at 16 GHz, and why the reference clock must be very clean.
-
-Compare this with Perrott's own example in lecture 17: a 1.8 GHz output from a 20 MHz reference has N = 90 or 91, with a frequency resolution of 20 MHz. To get 200 kHz resolution you would lower the reference to 200 kHz and use N = 9000, which raises the PFD noise at the output. Fractional-N breaks that link between resolution and reference frequency at the cost of modulator noise.
-
-### SerDes: gigabits over a lossy wire
-
-A **SerDes** converts wide parallel data from the chip's logic into one fast serial stream per lane and back. The channel (package, board trace, connector, cable) acts as a low-pass filter, so a sharp transmitted edge arrives smeared into the following symbols. This smearing is **inter-symbol interference (ISI)**. The receiver must also recover the clock from the data itself, because sending a separate clock for each lane would cost wires and skew (the Tektronix note makes this point: each lane is independently clocked, so inter-lane skew is not a concern as it is on a parallel bus).
-
-A modern link, in the order the signal flows:
-
-- **Serializer** (digital): converts parallel words to a serial stream.
-- **Transmitter FFE** (feed-forward equalizer): a short FIR filter, which pre-distorts the signal. A common form is **de-emphasis**, where the symbol after a transition is boosted relative to repeated symbols, so the high-frequency content that the channel will attenuate is already stronger. The DesignCon slides give an example of three taps (0.075, 0.75, 0.175) that amount to 6 dB of de-emphasis.
-- **Driver** and the **channel**.
-- **Receiver CTLE** (continuous-time linear equalizer): an analog filter that boosts high frequencies to reverse the channel's low-pass response. It amplifies noise by the same amount, because it cannot tell noise from signal (DesignCon slides: "CTLE will have the same effect on noise").
-- **Receiver DFE** (decision-feedback equalizer): subtracts the estimated ISI of previously decided symbols from the current input. It removes post-cursor ISI without boosting noise, but one wrong decision feeds back and can create a burst of errors (Tektronix note).
-- **Clock and data recovery (CDR)**: a loop, like a PLL, that adjusts the sampling phase to the centre of the eye using the transitions in the data. Baud-rate CDRs use one clock phase per symbol, and 2× oversampled CDRs use two, at higher power (DesignCon slides).
-- **Deserializer** (digital): converts the recovered bit stream back to parallel words.
-
-Some receivers use a high-speed ADC in front and do the equalization and clock recovery in digital signal processing. The Tektronix note says that once an ADC is introduced to the receiver "the price-power-performance equation shifts", because DSP can combine CDR, CTLE, FFE and DFE in one decoding algorithm.
+On-chip **ADCs** turn voltages into numbers (DACs do the reverse): they read sensors, and some fast links digitise the incoming line. An ADC samples on clock edges, and edges that wobble in time (**jitter**) become voltage errors that grow with the signal's frequency.
 
 ```figure
-id: serdes-link-diagram
-kind: diagram
-what: A SerDes link drawn left to right. Transmit chip: parallel data (wide bus) into a serializer, then a transmitter FFE block, then a driver. A channel box labelled package, board trace, connector with a low-pass frequency response sketch beneath it (loss rising with frequency). Receive chip: CTLE, then DFE and sampler, then deserializer into a wide parallel bus. A clock-and-data-recovery block takes the sampled data and feeds a sampling-phase clock back to the sampler. A PLL on each chip supplies the transmit clock and the CDR's clock phases.
-teaches: The order of blocks in a serial link, which are digital and which analog, and where each form of equalization and the clock recovery sit.
+id: adc-jitter-limit
+kind: interactive
+what: A plot of signal-to-noise ratio (20 to 100 dB) against signal frequency (10 MHz to 20 GHz, log axis), with one falling line for each rms clock jitter from 50 fs to 2 ps and dashed levels for an ideal 8-bit (49.9 dB) and 12-bit (74.0 dB) converter. A square knob picks the jitter line and a dot slides along it to set the frequency; read-outs give the jitter-limited SNR, its effective bits and what a 12-bit converter really gets.
+teaches: The jitter limit falls 20 dB per decade of frequency, so at high frequencies the sampling clock, not the converter, sets the resolution.
 ```
 
-### NRZ versus PAM4
+<details class="more"><summary>More detail: the two limits, worked through</summary>
 
-**NRZ** (non-return-to-zero, formally PAM2) sends one bit per symbol using two voltage levels. **PAM4** (4-level pulse-amplitude modulation) sends two bits per symbol using four levels, which the Tektronix note writes as {−1, −1/3, 1/3, 1}. Tektronix also states that the levels do not step in binary order, because bits are Gray coded.
+An ideal N-bit ADC fed a full-scale sine has **SNR = 6.02 × N + 1.76 dB**, limited only by quantization noise (Lundberg derives it as 20 × log<sub>10</sub>(2<sup>N</sup> × √1.5), assuming uncorrelated, broadband noise). 8 bits gives 49.9 dB; 12 bits gives 74.0 dB. Inverting it, ENOB = (SNR − 1.76) ÷ 6.02 gives a real converter's **effective number of bits** from its measured SNR.
 
-The trade-off follows from three numbers:
+A sine of frequency f changes fastest at its zero crossing, with slope 2πf × V<sub>FS</sub>. Sampling off by rms jitter t<sub>j</sub> gives an rms error of 2πf × V<sub>FS</sub> × t<sub>j</sub>, so **SNR<sub>jitter</sub> = 20 × log<sub>10</sub>(1 ÷ (2π × f × t<sub>j</sub>))**.
 
-- **Bandwidth is halved for a given bit rate.** At 56 Gb/s, NRZ has a symbol rate of 56 GBd and a Nyquist frequency of 28 GHz. PAM4 has 28 GBd and a Nyquist frequency of 14 GHz (DesignCon slides). The channel loses less signal at 14 GHz than at 28 GHz, and the unit interval doubles from 17.9 ps to 35.7 ps.
-- **Eye height falls to one third.** Four levels in the same voltage swing means each of the three eyes has one third of the NRZ height. The signal-to-noise loss is 20 × log<sub>10</sub>(1/3) = **−9.5 dB**. Tektronix quotes "at least 9.5 dB" for electrical signalling, and the DesignCon slides say that with non-linearity one should budget more than 11 dB.
-- **Errors become common, so forward error correction (FEC) is added.** Tektronix notes that FEC lets the allowed pre-FEC bit error rate rise from as low as 10<sup>−15</sup> to as high as 2.4 × 10<sup>−4</sup> (400GBASE-DR4 is one example), with Reed-Solomon FEC bringing the post-FEC rate back down.
-
-PCI Express 6.0 is the standard AI accelerators meet most often. In a 2021 talk, a PCI-SIG board director described it as 64 GT/s using PAM4, with "the same Nyquist as 32.0 GT/s": 64 GT/s at two bits per symbol is 32 GBd, with a Nyquist frequency of 32 GBd / 2 = 16 GHz, the same as 32 GT/s NRZ. The design target was FEC latency of about 2 ns, so PCIe 6.0 uses a deliberately light FEC with a strong CRC and retry, in fixed 256-byte flits (236 bytes of transaction-layer data, 6 of data-link data, 8 of CRC and 6 of FEC, which add to 256).
-
-```figure
-id: nrz-vs-pam4-eye
-kind: diagram
-what: Two eye diagrams side by side with the same vertical swing and a horizontal axis of one unit interval. Left, NRZ at 56 Gb/s, one eye, unit interval 17.9 ps, labelled Nyquist 28 GHz. Right, PAM4 at 56 Gb/s, 28 GBd, four levels labelled −1, −1/3, +1/3, +1 and three stacked eyes each one third the height of the NRZ eye, unit interval 35.7 ps, labelled Nyquist 14 GHz. An arrow labelled −9.5 dB points to the eye-height difference.
-teaches: PAM4 halves the bandwidth the channel must pass but costs a factor of three in eye height, which is why PAM4 links need stronger equalization and FEC.
-```
-
-### Memory and PCIe PHYs
-
-The **PHY** (physical layer) of an interface is the analog and mixed-signal part that drives and samples the pins, and the **controller** is the digital logic behind it. The PCIe PHY is a SerDes, as above. A DRAM or HBM PHY is a wide parallel interface, so instead of equalizing a few fast lanes it must align many pins to a strobe, and it uses calibration and training to compensate for delay differences. These blocks occupy a large share of the edge of a chip, because they connect to physical bump or pin arrays. The edge length of the die therefore limits how much memory and link bandwidth it can carry. The detailed numbers for HBM and links are the subject of the memory and interconnect chapters.
-
-### ADCs and sampling: two limits
-
-An ideal N-bit ADC fed with a full-scale sine wave has a signal-to-noise ratio limited only by quantization noise of **SNR = 6.02 × N + 1.76 dB**. Lundberg's notes derive this from the sine's rms value divided by the rms quantization noise, assuming the noise is uncorrelated and broadband: 20 × log<sub>10</sub>(2<sup>N</sup> × √1.5). An 8-bit converter is limited to 6.02 × 8 + 1.76 = 49.9 dB, and a 12-bit converter to 74.0 dB. Inverting it gives the effective number of bits (ENOB) of a real converter from its measured SNR.
-
-Timing error sets a second limit. A sine of frequency f changes fastest at its zero crossing, with slope 2πf × V<sub>FS</sub>. Sampling at the wrong instant by an rms jitter t<sub>j</sub> gives an rms voltage error of 2πf × V<sub>FS</sub> × t<sub>j</sub>, so the jitter-limited ratio is
-
-**SNR<sub>jitter</sub> = 20 × log<sub>10</sub>(1 / (2π × f × t<sub>j</sub>))**
-
-in Lundberg's notes. The limit tightens with signal frequency, which is why the sampling clock of a fast ADC needs a very clean PLL.
-
-**Worked example.** Compute the jitter-limited SNR in three cases.
-
-| Signal frequency | rms clock jitter | 2π × f × t<sub>j</sub> | SNR<sub>jitter</sub> | ENOB limit = (SNR − 1.76) / 6.02 |
+| Signal frequency | rms jitter | 2π × f × t<sub>j</sub> | SNR<sub>jitter</sub> | ENOB limit |
 |---|---|---|---|---|
 | 100 MHz | 1 ps | 6.28 × 10<sup>−4</sup> | 64.0 dB | 10.3 bits |
 | 1 GHz | 1 ps | 6.28 × 10<sup>−3</sup> | 44.0 dB | 7.0 bits |
-| 14 GHz (the Nyquist frequency of a 28 GBd PAM4 signal) | 100 fs | 8.80 × 10<sup>−3</sup> | 41.1 dB | 6.5 bits |
+| 14 GHz (Nyquist of 28 GBd PAM4) | 100 fs | 8.80 × 10<sup>−3</sup> | 41.1 dB | 6.5 bits |
 
-A 12-bit converter that you hoped to run at 1 GHz with 1 ps of jitter delivers only about 7 bits at that frequency. A receiver for a 28 GBd signal that samples with a clock having 100 fs of jitter is also limited to about 6.5 bits of resolution at the highest frequency of interest. For PAM4 with only four levels this may be acceptable, but the example shows why the clock, not the converter, often sets the limit. The "bit" count here is the single-tone full-scale case. Real receivers handle band-limited, random data, so treat this as an upper bound on what jitter alone allows.
+A 12-bit converter run at 1 GHz with 1 ps of jitter delivers only about 7 bits. These are single-tone, full-scale figures; real receivers handle band-limited random data, so treat them as an upper bound on what jitter alone allows. Two independent noise sources add in power, so the total is always a little worse than the worse of the two.
 
-### References, regulators and temperature sensors
+</details>
 
-Every analog block needs a voltage and a current that do not change with temperature or supply. The standard solution is the **bandgap reference**, which adds two voltages with opposite temperature coefficients.
+## A SerDes undoes a smeared wire
 
-- The base-emitter voltage V<sub>BE</sub> of a bipolar transistor (or the voltage across a diode) falls as temperature rises. It is called **CTAT** (complementary to absolute temperature). The Analog Devices text gives a strong coefficient of about −0.3 %/°C. For V<sub>BE</sub> near 0.65 V that is about −2 mV/K. (This is a rule of thumb, since it varies with current and device. A Georgia Tech design example in Allen's lecture uses −3 mV/°C.)
-- The difference between the V<sub>BE</sub> of two transistors run at different current densities is **PTAT** (proportional to absolute temperature): ΔV<sub>BE</sub> = (kT/q) × ln(r), where r is the current-density ratio. The saturation-current term cancels, which is why the result depends only on temperature and the ratio.
+A **SerDes** sends each lane as one fast bit stream. The board trace smears every bit into the next ones: **inter-symbol interference (ISI)**. **Equalisers** undo the smear, and **clock and data recovery (CDR)** finds the best moment to sample from the data itself, because no clock is sent.
 
-At 300 K, kT/q is 25.85 mV, with a temperature coefficient of k/q = 0.0862 mV/K. For r = 8, ΔV<sub>BE</sub> = 25.85 mV × ln(8) = 25.85 × 2.079 = **53.8 mV**, rising at 0.0862 × 2.079 = 0.179 mV/K.
+```figure
+id: serdes-link-diagram
+kind: interactive
+what: A SerDes link drawn as blocks (serialiser, transmit FFE, driver, a wavy channel labelled package, board, connector, CTLE, DFE and sampler, deserialiser) with a CDR loop under the sampler. Below, the receiver's response to one 1 sent alone, a low hump with red stems where it leaks into the following bit slots, and a dashed sampling line. Clicking TX FFE, CTLE or DFE switches each equaliser on; the sampling line can be dragged or set by a CDR button. A budget bar splits the main sample into eye opening, leftover ISI and noise.
+teaches: The channel spreads each bit into its neighbours; each equaliser removes some of that, the CTLE at the cost of more noise and the DFE without it, and the CDR picks the sampling moment.
+```
 
-The two are summed so the slopes cancel. You need a gain K applied to the PTAT term so that K × 0.179 mV/K = 2 mV/K, which gives K = 11.2. The output is then V<sub>BE</sub> + K × ΔV<sub>BE</sub> = 0.65 + 11.2 × 0.0538 = **1.25 V**. It lands near 1.2 V because the zero-temperature-coefficient condition forces the sum toward the silicon bandgap voltage: the Analog Devices text says the temperature coefficient is a minimum when the summed output equals 1.205 V, and Allen's lecture gives the same 1.205 V for silicon. This is a first-order model. It ignores the curvature of V<sub>BE</sub>(T), which is why real bandgap circuits add correction, and the exact output of a real design differs from 1.25 V.
+Fast links also send **PAM4**: four voltage levels carry two bits per symbol, where **NRZ** uses two levels for one bit. The same bit rate then needs half the symbol rate and half the frequency, but each of three eyes is a third as tall: 9.5 dB less signal.
+
+```figure
+id: nrz-vs-pam4-eye
+kind: interactive
+what: Two eye diagrams for 56 Gb/s with the same ±1 swing. NRZ at 56 GBd with one eye, a 17.9 ps unit interval and a 28 GHz Nyquist frequency; PAM4 at 28 GBd with Gray-coded levels −1, −1/3, +1/3, +1, three stacked eyes, a 35.7 ps unit interval and a 14 GHz Nyquist frequency. A knob drags the channel loss from 0 to 8 dB at 14 GHz, and each eye's height is labelled as it closes, with the PAM4 against NRZ difference starting at −9.5 dB.
+teaches: PAM4 halves the frequency the channel must pass but costs a factor of three in eye height, which is why PAM4 links need strong equalisation and error correction.
+```
+
+<details class="more"><summary>More detail: each equaliser, the PAM4 numbers, and PCIe 6.0</summary>
+
+The channel acts as a low-pass filter. In signal order:
+
+- **Serialiser** (digital): parallel words to one serial stream.
+- **Transmit FFE** (feed-forward equaliser): a short FIR filter that pre-distorts the signal. In **de-emphasis**, the symbol after a transition is sent stronger than repeated symbols. The DesignCon slides give taps of 0.075, 0.75 and 0.175 (applied with the outer two negative) as 6 dB of de-emphasis: (0.075 + 0.75 + 0.175) ÷ (0.75 − 0.075 − 0.175) = 2, and 20 × log<sub>10</sub>(2) = 6.0 dB.
+- **Receiver CTLE** (continuous-time linear equaliser): an analog filter that boosts high frequencies. "CTLE will have the same effect on noise" (DesignCon).
+- **Receiver DFE** (decision-feedback equaliser): subtracts the ISI of symbols already decided. It adds no noise, but one wrong decision feeds back and can cause a burst of errors (Tektronix).
+- **CDR**: a loop, like a PLL, that moves the sampling phase to the centre of the eye using the data's transitions. Baud-rate CDRs use one clock phase per symbol, 2× oversampled CDRs two, at higher power (DesignCon).
+- **Deserialiser** (digital): back to parallel words.
+
+Some receivers put a fast ADC first and do equalisation and clock recovery in DSP; Tektronix says that then "the price-power-performance equation shifts". Each lane is clocked independently, so lane-to-lane skew does not matter as it does on a parallel bus.
+
+**The numbers.** The **symbol rate** (in baud, GBd) is the bit rate divided by bits per symbol; the **unit interval** is one symbol's time; the **Nyquist frequency** is half the symbol rate. At 56 Gb/s, NRZ is 56 GBd with a 28 GHz Nyquist frequency and a 17.9 ps unit interval; PAM4 is 28 GBd, 14 GHz and 35.7 ps (DesignCon). Tektronix writes the PAM4 levels as {−1, −1/3, 1/3, 1}, Gray coded. Eye height falls to a third: 20 × log<sub>10</sub>(1/3) = −9.5 dB; Tektronix quotes "at least 9.5 dB", and DesignCon advises budgeting more than 11 dB once non-linearity is included.
+
+**Error correction.** Forward error correction (FEC) lets the bit error rate before correction rise from as low as 10<sup>−15</sup> to as high as 2.4 × 10<sup>−4</sup> (400GBASE-DR4 is Tektronix's example), with Reed-Solomon FEC bringing it back down.
+
+**PCIe 6.0** runs 64 GT/s with PAM4, described in a 2021 PCI-SIG talk as "the same Nyquist as 32.0 GT/s": 64 GT/s ÷ 2 bits = 32 GBd, and 32 GBd ÷ 2 = 16 GHz, as for 32 GT/s NRZ. Targeting about 2 ns of FEC latency, it uses a light FEC with a strong CRC and retry, in 256-byte flits: 236 bytes of transaction-layer data, 6 of data-link data, 8 of CRC and 6 of FEC.
+
+**Reading a SerDes diagram.** Data enters on the transmit side and leaves on the receive side. Anything before the channel (FFE) acts before the distortion; anything after it (CTLE, DFE) acts on the received waveform. The CDR's feedback into the sampler is what makes the receiver self-timing. Noise enters in the channel and at the receiver input, and the CTLE boosts it with the signal.
+
+</details>
+
+## A voltage that ignores temperature
+
+Every analog block needs a steady voltage. A **bandgap reference** adds a diode-like junction voltage that falls as the chip warms to a scaled voltage that rises, so the slopes cancel, near 1.2 V. The rising voltage on its own is the chip's **temperature sensor**.
 
 ```figure
 id: bandgap-ptat-ctat
-kind: plot
-what: Voltage (y axis, 0 to 1.4 V) against temperature (x axis, 250 K to 400 K). A falling line labelled V_BE (CTAT), from about 0.72 V at 250 K to about 0.52 V at 350 K (slope about −2 mV/K), and a rising line labelled K × ΔV_BE (PTAT) with K = 11.2, 0.6 V at 300 K rising at 2 mV/K. A thick almost flat line labelled V_ref ≈ 1.25 V is the sum. Each line is marked with its slope.
-teaches: How a bandgap reference works: two temperature coefficients of opposite sign and nearly equal size add to a flat output.
+kind: interactive
+what: Voltage (0 to 1.4 V) against temperature (250 to 400 K). A blue V_BE line falls 2 mV/K through 0.65 V at 300 K; an orange K × ΔV_BE line rises from zero with a draggable gain K; their black sum turns flat and green at K = 11.2, about 1.25 V. A dashed ΔV_BE line near the bottom (53.8 mV at 300 K) is the thermometer. A marker on the temperature axis reads every voltage at that temperature.
+teaches: Two temperature slopes of opposite sign, scaled to equal size, add to a flat reference voltage, and the rising one alone measures temperature.
 ```
 
-The same two voltages make a **temperature sensor**. A PTAT voltage is a thermometer. TI's application note on remote-diode sensors gives the two-current method: measure V<sub>BE</sub> at two currents with ratio r, so the difference is ΔV<sub>BE</sub> = (ηkT/q) × ln(r), where η is the non-ideality factor of the junction. It notes that ratios of 10× to 32× are common and give a signal of tens of millivolts. For r = 10 at 300 K that is 25.85 × ln(10) = 59.5 mV. A signal this small is easily disturbed by noise and series resistance, and any deviation of η from the assumed value is read as a temperature error. These sensors let the chip throttle its clock or raise a fan speed before it overheats (the power chapter covers why), and they are also read during test.
+<details class="more"><summary>More detail: the arithmetic, sensors and regulators</summary>
 
-**Regulators.** A chip often receives a higher supply than its cores need and has on-chip regulators, mainly low-dropout (LDO) linear regulators for noise-sensitive analog and clock circuits, since a PLL's VCO is sensitive to supply noise. The principles are those of the power-supply chapter. Power-delivery noise couples into jitter: supply ripple modulates the VCO frequency.
+The base-emitter voltage V<sub>BE</sub> of a bipolar transistor (or a diode's voltage) falls as temperature rises: **CTAT**, complementary to absolute temperature. The Analog Devices text gives about −0.3 %/°C; near 0.65 V that is about −2 mV/K. It varies with current and device: Allen's design example uses −3 mV/°C.
 
-### I/O cells, ESD and eFuse
+The difference between the V<sub>BE</sub> of two transistors at different current densities is **PTAT**, proportional to absolute temperature: ΔV<sub>BE</sub> = (kT/q) × ln(r), with r the density ratio. At 300 K, kT/q = 25.85 mV, rising at k/q = 0.0862 mV/K. For r = 8: ΔV<sub>BE</sub> = 25.85 × 2.079 = **53.8 mV**, rising 0.179 mV/K.
 
-Every pad connects to an **I/O cell** that contains the output driver, the input receiver and the circuits that protect them. The most important protection is against **electrostatic discharge (ESD)**, a sudden transfer of charge from a charged body into the chip. The EOS/ESD Association describes two standard test models:
+For a flat sum, K × 0.179 mV/K = 2 mV/K, so **K = 11.2**, and V<sub>ref</sub> = 0.65 + 11.2 × 0.0538 = **1.25 V**. It lands near 1.2 V because a zero temperature slope forces the sum toward the silicon bandgap voltage: the Analog Devices text and Allen both give 1.205 V. This first-order model ignores the curvature of V<sub>BE</sub>(T), which real bandgaps correct, so real outputs differ (Allen's example gives 1.262 V).
 
-- **Human body model (HBM):** a 100 pF capacitor charged to a voltage, then discharged through a series resistance of about 1,500 Ω.
-- **Charged device model (CDM):** the chip itself holds the charge and discharges to a conductive surface. The pulse is very short, but "the peak current can reach several tens of amperes", and for some devices CDM is more damaging than HBM.
+**Temperature sensors.** TI's remote-diode note measures V<sub>BE</sub> at two currents with ratio r, giving ΔV<sub>BE</sub> = (ηkT/q) × ln(r), where η is the junction's non-ideality factor. Ratios of 10 to 32 are common and give tens of millivolts: for r = 10 at 300 K, 25.85 × ln(10) = 59.5 mV. Noise, series resistance and any error in η all read as temperature error. The chip uses these readings to lower its clock or raise a fan speed before it overheats, and they are read during test.
 
-The EOS/ESD Association classifies HBM from class 0Z (under 50 V) up to 3B (8,000 V or more) and CDM from C0A (under 125 V) up to C3 (1,000 V or more).
+**Voltage.** An ADC measures any input relative to its reference, so with a bandgap as the reference it can also read the chip's own supply.
 
-A rough size of the HBM event: a 2 kV discharge through 1,500 Ω would carry at most 2,000 V / 1,500 Ω = 1.33 A if the chip were a short circuit, with a stored energy of ½ × 100 pF × (2,000 V)² = 200 µJ. The real current is lower because the protection circuit has its own resistance. The protection circuit's job is to turn on during the event and shunt the current to a supply rail or ground before it can reach the thin gate oxide of a transistor, then turn off again during normal operation. It is typically built from diodes and clamps, using the junctions you met in the diode chapter. For high-speed pins this protection adds capacitance to the pin, which loads the signal: ESD protection and bandwidth are in direct conflict, and the I/O cell of a multi-gigabit SerDes is designed with this trade-off in mind.
+**Regulators.** On-chip regulators, mainly low-dropout (LDO) linear regulators, give noise-sensitive analog and clock circuits their own quiet supply, because supply ripple changes a VCO's frequency and becomes jitter.
 
-An **eFuse** is a one-time programmable bit made by permanently changing a structure on the chip with a current pulse. After manufacturing and test, a chip can blow eFuses to trim analog blocks (such as a reference or an oscillator), to activate redundant memory rows in place of failed ones, and to store a chip identifier. This is how analog calibration and yield repair survive power cycles. A blown eFuse cannot be restored.
+</details>
 
-### How analog design differs from digital
+## Every pin must survive a spark
 
-Digital design is an automated flow: synthesize RTL to standard cells, place and route, check timing. Analog design is mostly manual and driven by simulation. The key differences:
+A charged finger can carry thousands of volts. Every pin's **I/O cell** has **ESD** (electrostatic discharge) protection: diodes and a clamp that steer the spark to the supply rails before it reaches a transistor's thin gate oxide. The protection adds capacitance, which slows the fastest pins.
 
-- **SPICE simulation, not just logic simulation.** The designer draws a transistor-level schematic and simulates it in a SPICE-class simulator. Open tools exist for this (ngspice is an open-source SPICE simulator, and Xschem is an open-source schematic capture tool that generates SPICE netlists), and commercial tools are standard in industry.
-- **Corners (PVT).** A design must work across **process** variation (wafer-to-wafer: fast or slow transistors), **voltage** and **temperature**. Boser's lecture shows an example in which a corner changes V<sub>TH</sub> from 0.3 V (fast) to 0.5 V (slow) and NMOS µC<sub>ox</sub> from 300 to 200 µA/V² (these are illustrative values for a generic 180 nm-class process). Verification repeats for every combination, on the extracted netlist.
-- **Random mismatch and Monte Carlo.** Two transistors drawn identically do not behave identically. Boser lists PVT and Monte Carlo analysis as the two verification steps.
-- **Manual layout.** Matching and parasitics depend on the shapes drawn, so analog blocks are laid out by hand with symmetrical, interleaved structures. Parasitic capacitance and resistance extracted from the layout are added back into the simulation.
-- **Noise and non-linearity are first-class.** In digital design a noise margin is a number you check. In analog design noise sets the resolution.
+```figure
+id: esd-io-cell
+kind: interactive
+what: A human-body-model tester (a 100 pF capacitor charged to a draggable 250 V to 8 kV, a 1.5 kΩ resistor and a switch labelled zap) wired to a chip pad. Inside the I/O cell, one diode goes from the pad up to VDD and one from VSS up to the pad, a rail clamp joins VDD to VSS, and a wire runs on to a core input with a thin gate oxide. Clicking zap animates the current through the upper diode, along VDD and down the clamp; clicking the diodes removes the protection, and the next zap breaks the core input. Read-outs give the peak current (1.33 A at 2 kV), the energy (200 µJ) and the HBM class.
+teaches: ESD protection gives the discharge a path around the core, so the thin gate oxide never sees it.
+```
 
-**Matching.** Perrott's lecture 15 states the area rule for random mismatch: the standard deviation of the threshold-voltage difference of two nearby identical transistors is
+<details class="more"><summary>More detail: the test models, the classes and the numbers</summary>
 
-**σ(ΔV<sub>T</sub>) ≈ A<sub>VT</sub> / √(W × L)**
+The EOS/ESD Association describes two standard test models:
 
-where A<sub>VT</sub> is a process constant. The rule goes back to Pelgrom, Duinmaijer and Welbers (IEEE JSSC, October 1989). Boser's lecture lists A<sub>VT</sub> = 5 mV·µm for a typical 180 nm CMOS process.
+- **Human-body model:** a 100 pF capacitor, charged, then discharged through about 1,500 Ω into the part. Its abbreviation is HBM, which has nothing to do with high-bandwidth memory.
+- **Charged-device model (CDM):** the chip itself holds the charge and discharges to a conductive surface. The pulse is often under a nanosecond, but "the peak current can reach several tens of amperes", and for some devices CDM is more damaging.
 
-**Worked example.** A differential pair is built from transistors of W = 10 µm and L = 2 µm, so W × L = 20 µm².
+Classes for the human-body model run from 0Z (under 50 V) through 1C (1,000 to under 2,000 V) and 2 (2,000 to under 4,000 V) to 3B (8,000 V or more). CDM classes run from C0A (under 125 V) to C3 (1,000 V or more).
 
-1. σ(ΔV<sub>T</sub>) = 5 mV·µm / √(20 µm²) = 5 / 4.47 = **1.12 mV**.
-2. A 3σ spread is 3 × 1.12 = **3.4 mV** of input-referred offset.
-3. To halve the offset you need four times the area: W × L = 80 µm² gives 5 / √80 = 0.56 mV.
+A 2 kV human-body zap through 1,500 Ω carries at most 2,000 ÷ 1,500 = **1.33 A**, if the chip were a short circuit, and stores ½ × 100 pF × (2,000 V)² = **200 µJ**. The protection must turn on during the event, shunt the current to a rail or ground, and turn off again in normal use. It is built from diodes and clamps. On a multi-gigabit pin its capacitance loads the signal, so ESD protection and bandwidth are in direct conflict, and SerDes I/O cells are designed around that trade-off.
 
-Better matching costs area quadratically, and the larger device brings more parasitic capacitance and more current for the same speed. That conflict between accuracy, speed and power is the central trade-off of analog design. For a smaller, newer process the value of A<sub>VT</sub> differs, and you must take it from that process's data.
+</details>
+
+## Analog does not shrink like logic
+
+Two transistors drawn alike still differ a little (**mismatch**), and the spread only falls with the square root of their area. So analog circuits are drawn as transistor schematics, simulated in **SPICE**, checked at every **corner** and in many random **Monte Carlo** runs, and laid out by hand.
 
 ```figure
 id: mismatch-vs-area
-kind: plot
-what: Standard deviation of threshold-voltage mismatch (y axis, 0 to 5 mV) against gate area W × L in µm² (x axis, 1 to 100, log scale) for A_VT = 5 mV·µm. Points marked at 1 µm² (5.0 mV), 20 µm² (1.12 mV) and 80 µm² (0.56 mV). A second labelled axis shows that quadrupling the area halves the mismatch.
-teaches: Matching improves only with the square root of area, so better precision is paid for with a lot of silicon.
+kind: interactive
+what: Left, the top view of one transistor of a matched pair on a 20 × 10 µm grid, with a draggable corner setting its width W and length L (starting at 10 × 2 µm, 20 µm²). Right, a histogram of the threshold-voltage difference of 1,000 Monte Carlo pairs on a ±10 mV axis, with ±3σ marked. With A_VT = 5 mV·µm the spread σ = A_VT ÷ √(W × L): 1.12 mV at 20 µm² and 0.56 mV at 80 µm².
+teaches: Matching improves only with the square root of area, so four times the silicon buys half the mismatch, whatever the process node.
 ```
 
-### How much analog does an AI chip designer need?
+<details class="more"><summary>More detail: the analog flow, corners and the area rule</summary>
 
-This is a judgement, not a measured fact. A digital AI chip designer (architect, RTL or physical design engineer) does not usually design these blocks, but needs to:
+Digital design is an automated flow: synthesise RTL (register-transfer level code) into standard cells, place and route them, check timing. Analog design is mostly manual and driven by simulation:
 
-- read a PHY or PLL datasheet or integration guide, and know which numbers matter: jitter, lock time, supply noise sensitivity, area, power, reach and loss budget;
-- budget supply noise, clock jitter and I/O area in the floorplan, and know why analog macros are given quiet supplies and keep-out zones;
-- understand which failures are analog in origin (a link that trains at low speed but not at full speed, a clock that works at one temperature, a rail that droops) so that bring-up and debug point to the right team;
-- know the vocabulary well enough to ask a mixed-signal engineer a precise question.
+- **Schematic and SPICE.** The designer draws a transistor-level schematic and simulates it in **SPICE**, a circuit simulator that solves every node's voltage and current over time. Open tools exist: ngspice is an open-source SPICE simulator, and Xschem an open-source schematic editor that writes SPICE netlists. Commercial tools are standard in industry.
+- **Corners (PVT).** The design must work across **process** variation (fast or slow transistors), **voltage** and **temperature**. Boser's lecture shows a corner moving V<sub>TH</sub> from 0.3 V (fast) to 0.5 V (slow) and NMOS µC<sub>ox</sub> from 300 to 200 µA/V², illustrative values for a generic 180 nm-class process.
+- **Monte Carlo.** Random mismatch is checked by simulating many randomly varied copies. Boser lists PVT and Monte Carlo as the two verification steps.
+- **Manual layout.** Matching and parasitics depend on the shapes drawn, so analog layout is done by hand with symmetrical, interleaved structures, and the resistance and capacitance extracted from it go back into simulation.
+- **Noise and non-linearity are first-class.** In digital design a noise margin is a number to check; in analog design noise sets the resolution.
 
-Becoming a mixed-signal designer is a different career, with its own path through circuits courses, SPICE practice and an apprenticeship under experienced designers. The career chapter at the end of the course says more about the roles.
+**The area rule.** Perrott's lecture 15: σ(ΔV<sub>T</sub>) ≈ A<sub>VT</sub> ÷ √(W × L), after Pelgrom, Duinmaijer and Welbers (IEEE JSSC, October 1989). Boser lists A<sub>VT</sub> = 5 mV·µm for a typical 180 nm process. For W = 10 µm and L = 2 µm: σ = 5 ÷ √20 = **1.12 mV**, a 3σ offset of **3.4 mV**. Halving it needs four times the area: 80 µm² gives 0.56 mV. The larger device also brings more capacitance and needs more current for the same speed: accuracy, speed and power trade against each other. A newer process has a different A<sub>VT</sub>; take it from that process's data. Inductors, which LC oscillators need, are large too.
 
-## How to read a PLL or SerDes diagram
-
-A block diagram of an analog subsystem is a map of signal flow, with the nature of each signal being the key information.
-
-1. **Find the input and the output.** For a PLL the reference clock enters on the left and the output clock leaves on the right. For a SerDes, the data enters on the transmit side and leaves on the receive side.
-2. **Find the feedback path.** A loop drawn back from the output to a comparator (the PFD in a PLL, the phase detector in a CDR) is the part that makes the block self-correcting. The ratio in the feedback path (N in a PLL) usually sets the main specification.
-3. **Label every wire's type.** Digital pulses, current, voltage and frequency are all drawn with the same lines. In the PLL, the PFD output is digital pulses, the charge pump turns them into current, the loop filter turns current into a voltage, and the VCO turns voltage into frequency.
-4. **Ask where noise enters and how it is filtered.** In the PLL, reference noise passes the loop with a low-pass response (multiplied by N), and VCO noise is high-pass filtered by the loop. In the SerDes, noise enters in the channel and at the receiver input, and the CTLE boosts it along with the signal.
-5. **Read the equalizer by its position.** Anything before the channel (FFE) acts on the signal before it is distorted. Anything after (CTLE, DFE) acts on the received waveform.
-
-Reading the PLL of the worked example: 100 MHz reference to the PFD, VCO at 16 GHz, divider by 160 in the feedback path. The first thing you check is whether 16 GHz / 160 equals 100 MHz. It does, so the loop is consistent. Then you ask what limits jitter: the reference (multiplied by 160 in amplitude inside the loop bandwidth) and the VCO (outside it).
+</details>
 
 ## Common mistakes
 
-- **Treating the PLL output as ideal.** A clock has jitter, and the jitter appears in timing budgets and in the SNR of sampling circuits. It is not zero.
-- **Forgetting that reference noise is multiplied by N.** A larger divide ratio means more phase noise at the output within the loop bandwidth.
-- **Assuming PAM4 is simply faster.** It halves the bandwidth needed but costs at least 9.5 dB of SNR, so it needs FEC, and it moves bit error rates from "essentially never" to "corrected constantly".
-- **Thinking an equalizer is free gain.** A CTLE boosts noise together with the signal. A DFE avoids that but can propagate errors.
-- **Using the ideal ADC formula for a real system.** 6.02 × N + 1.76 dB is an upper bound for a full-scale sine with quantization noise only. Jitter, thermal noise and distortion all lower the real value.
-- **Using the bandgap output as a law of nature.** The result of about 1.2 V is a consequence of cancelling two slopes. The exact output depends on the circuit and its curvature correction.
-- **Relying on a single corner or a single Monte Carlo sample.** Analog designs must work across all combinations of process, voltage and temperature, and across the random spread.
-- **Ignoring ESD capacitance.** The protection circuit on a high-speed pin is not free. It loads the signal.
+- **Treating the PLL's clock as perfect.** Its edges have jitter, which eats timing margin and ADC bits.
+- **Forgetting that reference noise is multiplied by N.** A bigger N means a noisier output.
+- **Assuming PAM4 is simply faster.** It halves the frequency the wire must carry but costs 9.5 dB of eye height.
+- **Thinking an equaliser is free.** The CTLE in the drawing boosts noise with the signal, and too much equalisation closes the eye again.
+- **Checking an analog block at one corner.** It must work at every corner and across the Monte Carlo spread.
+- **Ignoring ESD capacitance.** The protection on a fast pin loads the signal.
 
 ## Check yourself
 
-<details><summary>1. A chip has a 50 MHz reference and needs a 12.8 GHz clock from an integer-N PLL. What is N? By how many dB does reference noise rise at the output inside the loop bandwidth, and what loop bandwidth does the factor-of-ten rule of thumb suggest?</summary>
+<details><summary>1. A chip has a 50 MHz reference and needs 12.8 GHz from an integer-N PLL. What is N? With the drawing's VCO (10 to 20 GHz), what happens if someone sets N = 500?</summary>
 
-N = 12.8 GHz / 50 MHz = 256. The noise power factor is N², or 20 × log<sub>10</sub>(256) = 48.2 dB. The rule of thumb in Perrott's lecture (bandwidth about one tenth of the reference) gives 50 MHz / 10 = 5 MHz. It is a common design choice, not a requirement.
+N = 12.8 GHz ÷ 50 MHz = **256**. With N = 500 the target is 500 × 50 MHz = 25 GHz, above the VCO's 20 GHz limit. The loop drives the VCO to the top of its range and never locks.
 </details>
 
-<details><summary>2. A designer says "we will run the link as PAM4 so the channel loss is lower". Using 112 Gb/s as the lane rate, find the symbol rate and the Nyquist frequency for NRZ and PAM4, and explain what the designer gives up.</summary>
+<details><summary>2. A lane carries 112 Gb/s. Find the symbol rate and the Nyquist frequency (half the symbol rate) for NRZ and for PAM4, and say what PAM4 gives up.</summary>
 
-NRZ: 112 GBd, Nyquist 56 GHz. PAM4: 2 bits per symbol, so 56 GBd, Nyquist 28 GHz. The channel is a low-pass filter, so loss is lower at 28 GHz than at 56 GHz. The cost is eye height: each of three eyes is one third of the NRZ height, a loss of 20 × log<sub>10</sub>(1/3) = 9.5 dB of SNR, plus more for non-linearity. The link then needs stronger equalization and FEC, with the latency and bandwidth overhead they bring.
+NRZ: 112 GBd, Nyquist 56 GHz. PAM4, 2 bits per symbol: 56 GBd, Nyquist 28 GHz, where the wire loses less. The cost is eye height: three eyes, each a third of the NRZ height, 9.5 dB less signal, so the link needs stronger equalisation and error correction.
 </details>
 
-<details><summary>3. An ADC samples a 2 GHz tone. The clock has 200 fs rms jitter. What SNR does jitter alone permit, and how many effective bits is that?</summary>
+<details><summary>3. Why does a bandgap reference's output stay put as the chip warms, and how can the same circuit measure the temperature?</summary>
 
-2π × 2 × 10<sup>9</sup> × 200 × 10<sup>−15</sup> = 2.51 × 10<sup>−3</sup>. SNR = −20 × log<sub>10</sub>(2.51 × 10<sup>−3</sup>) = 52.0 dB. ENOB = (52.0 − 1.76) / 6.02 = 8.3 bits. Adding quantization noise of a 12-bit ADC (74 dB) in power would give slightly less than 52 dB, so the clock, not the converter, sets the resolution.
+It adds a junction voltage that falls with temperature to a scaled voltage that rises; with the right scaling (K = 11.2 in the drawing) the slopes cancel and the sum stays near 1.2 V. The rising voltage on its own is proportional to absolute temperature, so measuring it with an ADC reads the temperature.
 </details>
 
-<details><summary>4. Why does a bandgap reference come out near 1.2 V, and why does it not come out at exactly 1.200 V?</summary>
+<details><summary>4. A matched pair has a mismatch spread of 1.12 mV at 20 µm² of gate each. What area halves it, and why does a newer process not fix this for free?</summary>
 
-It sums V<sub>BE</sub> (about 0.65 V, falling about 2 mV/K) and a PTAT voltage scaled so that its rising slope equals 2 mV/K. The zero-slope sum is close to the extrapolated silicon bandgap voltage, which Allen and the Analog Devices text both give as 1.205 V. It is not exactly 1.200 V because V<sub>BE</sub> is not perfectly linear in temperature (curvature), because the real V<sub>BE</sub> depends on the bias current, and because the designer sets the gain to flatten the response at a chosen temperature, which gives values such as the 1.25 V of the worked example or the 1.262 V of Allen's example.
+The spread falls with the square root of area, so halving it takes four times the area: **80 µm²** (0.56 mV). The area is set by the precision needed, not by how small the process can draw a transistor, so precise analog circuits stay large while logic shrinks.
 </details>
 
-<details><summary>5. You need the offset of a differential pair to be below 0.5 mV (1σ) in a process with A<sub>VT</sub> = 5 mV·µm. What gate area do you need, and what happens to it if the spec tightens to 0.25 mV?</summary>
+<details><summary>5. Why does the ESD protection on a SerDes pin matter for the link, not just for handling the chip?</summary>
 
-σ = A<sub>VT</sub> / √(WL), so √(WL) = 5 / 0.5 = 10 µm and WL = 100 µm². For 0.25 mV, √(WL) = 20 µm, so WL = 400 µm². Halving the mismatch quadruples the area, with a corresponding increase in parasitic capacitance. The mismatch from threshold voltage only is considered here, and the real offset adds the mismatch in current factor.
+The diodes and clamp add capacitance to the pin, which loads the fast signal and closes the eye. The I/O cell has to protect the core while adding as little capacitance as possible.
 </details>
 
-<details><summary>6. A new PCIe 6.0 link trains at 32 GT/s but fails at 64 GT/s on a long board trace. List two analog causes and one digital knob you would check.</summary>
+<details><summary>Challenge (uses More detail): 6. An ADC samples a 2 GHz tone with a clock of 200 fs rms jitter. What SNR does jitter alone allow, and how many effective bits is that?</summary>
 
-Analog: higher channel loss at 16 GHz than the equalizer can undo, so the PAM4 eyes close (eye height is one third of NRZ, so the margin is thinner); and clock jitter or supply noise on the SerDes PLL, which closes the eye horizontally. Digital or configuration: the equalization settings that the link negotiates during training (the transmitter FFE taps requested by the receiver). Other valid answers include a bad via or connector reflection, crosstalk, and a too-high pre-FEC error rate that exceeds what the light FEC can correct.
+2π × 2 × 10<sup>9</sup> × 200 × 10<sup>−15</sup> = 2.51 × 10<sup>−3</sup>, so SNR = −20 × log<sub>10</sub>(2.51 × 10<sup>−3</sup>) = **52.0 dB** and ENOB = (52.0 − 1.76) ÷ 6.02 = **8.3 bits**. A 12-bit converter (74 dB) would add a little more noise in power, so the clock, not the converter, sets the resolution.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. A new PCIe 6.0 link trains at 32 GT/s but fails at 64 GT/s on a long board trace. Give two analog causes and one setting to check.</summary>
+
+Analog: the channel loss at 16 GHz is more than the equalisers can undo, so the PAM4 eyes (a third the NRZ height) close; or jitter or supply noise on the SerDes PLL closes the eye horizontally. Setting: the transmitter FFE taps negotiated during link training. Also valid: a reflection at a via or connector, crosstalk, or a pre-correction error rate above what the light FEC can fix.
 </details>
 
 ## Go deeper
 
-**Read.** For the PLL, Perrott's MIT 6.976 lecture series (listed in the sources, and also available from the CppSim site) goes from the block diagram to phase-noise analysis. For matching, start with the Pelgrom, Duinmaijer and Welbers 1989 paper and the Berkeley EE240B matching notes. For links, the Tektronix note and the DesignCon PAM4 tutorial are the readable starting points.
+**Read.** Perrott's MIT 6.976 lectures go from the PLL block diagram to phase-noise analysis. For links, the Tektronix PAM4 note and the DesignCon PAM4 tutorial; for matching, the Pelgrom, Duinmaijer and Welbers 1989 paper and Boser's matching notes.
 
-**Textbooks.** *Design of Analog CMOS Integrated Circuits* by Behzad Razavi is a standard graduate text, and *CMOS Analog Circuit Design* by Allen and Holberg is the book behind the bandgap lecture above. Both are real, widely used books. Choose the chapters on references, oscillators and PLLs.
+**Textbooks.** *Design of Analog CMOS Integrated Circuits* by Behzad Razavi, and *CMOS Analog Circuit Design* by Allen and Holberg: the chapters on references, oscillators and PLLs.
 
-**Do it.** Install ngspice and Xschem, and simulate a bandgap-style circuit: two diodes with area ratio 8, sweep the temperature from −40 °C to 125 °C and watch the V<sub>BE</sub> and ΔV<sub>BE</sub> slopes match the numbers in this chapter. Then repeat with a Monte Carlo mismatch on the resistors. This is the kind of work an analog designer does every day, and it takes an afternoon.
+**Do it.** Install ngspice and Xschem and simulate two diodes with an area ratio of 8 from −40 °C to 125 °C: check the V<sub>BE</sub> and ΔV<sub>BE</sub> slopes against this chapter, then add Monte Carlo mismatch to the resistors.
 
-**Where this goes next.** The next chapter is about tape-out cost and open-source silicon, and the final chapter maps the career roles.
+**Next:** tape-out, its cost, and open-source silicon.

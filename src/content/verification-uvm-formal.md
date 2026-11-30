@@ -1,12 +1,23 @@
 ---
 title: "Verification: testbenches, coverage, assertions and formal"
-summary: How a design is shown to match its specification: testbench architecture, constrained-random tests, coverage, assertions, UVM at concept level, formal proof, and how to check an AI accelerator against a bit-exact model.
+summary: How a design is shown to match its specification: testbench parts, constrained-random tests, coverage, UVM, assertions, formal proof, and how to check an AI accelerator against a bit-exact model.
 level: advanced
-minutes: 55
+minutes: 30
+format: lessons
 prerequisites: [rtl-design-for-synthesis, simulation-testbenches-waveforms]
-reviewed: 2026-11-27
+needs:
+  - a self-checking testbench compares the design with a reference model | simulation-testbenches-waveforms
+  - a valid/ready handshake, where an offer must stay, with stable data, until it is taken | rtl-design-for-synthesis
+  - tape-out, after which a bug costs new masks | big-picture
+  - int8 values, and an accumulator that adds their products | numerics-for-ai
+  - round to nearest, ties to even | binary-arithmetic-number-formats
+reviewed: 2026-11-30
 sources:
+  - Siemens EDA, 2024 Wilson Research Group IC/ASIC functional verification trend report (white paper) | https://static.sw.cdn.siemens.com/siemens-disw-assets/public/1NyfMZJ3nuPhMGQCGFDITG/en-US/ic-asic-functional-verification-trend-report-wp-86424-d3.pdf
   - Siemens EDA Verification Horizons, Part 8 of the 2022 Wilson Research Group Functional Verification Study | https://blogs.sw.siemens.com/verificationhorizons/2022/12/12/part-8-the-2022-wilson-research-group-functional-verification-study/
+  - Siemens EDA Verification Horizons, The 2026 Functional Verification Study (September 2026) | https://blogs.sw.siemens.com/verificationhorizons/2026/09/08/the-2026-functional-verification-study/
+  - Verification Academy, 2026 Functional Verification Study, executive findings | https://verificationacademy.com/topics/planning-measurement-and-analysis/wrg-industry-data-and-trends/2026-functional-verification-study-executive-findings-paper/
+  - Accellera, UVM 1.2 User's Guide (2015), section 1.1, typical UVM testbench architecture | https://www.accellera.org/images/downloads/standards/uvm/uvm_users_guide_1.2.pdf
   - Accellera, Universal Verification Methodology (UVM) standard downloads | https://www.accellera.org/downloads/standards/uvm
   - Accellera UVM reference implementation (uvm-core, IEEE 1800.2-2020 kit; phase and factory source) | https://github.com/accellera-official/uvm-core
   - Verilator manual, Coverage Analysis | https://verilator.org/guide/latest/simulating.html
@@ -27,181 +38,78 @@ sources:
 
 ## Why this matters
 
-A chip cannot be patched after it is built. A software bug costs a release; a hardware bug found in silicon costs a new set of masks and months. Everything the chip does has to be checked before tape-out, on a model of the design that is slow to simulate and whose input space is far too large to test exhaustively. Verification is the discipline of deciding what to check, how to check it, and when you know enough.
-
-It is also where much of the effort goes. The 2022 Wilson Research Group functional verification study, run for Siemens EDA, reports that design engineers spent on average 49 percent of their time on verification, and that most market segments have about one verification engineer for each design engineer at the project's peak, with 5 to 1 "not unusual" for processors. That is an industry survey, dated 2022, not a law of nature, but it is why a hardware team has as many verification engineers as designers.
-
-For an AI accelerator the problems are specific. The arithmetic must be bit-exact against a software model, down to the rounding rule at a tie. Random layer shapes must exercise partial tiles and corner cases that real networks hit rarely. A handshake bug in one DMA channel can hang the whole chip. And the "golden" reference is a Python model that you can write yourself, so an AI engineer can contribute to verification from day one.
-
-This chapter assumes you can write a simulation testbench and read waveforms. It covers the methodology above that level. How the RTL was written is in the previous chapter; how it becomes gates is in the next.
+A chip cannot be patched once it is made, so every behaviour must be checked before tape-out. That checking, called **verification**, is about half the work of a chip team. For an AI accelerator it means showing that the hardware's arithmetic matches a software model bit for bit, and that no handshake can hang the chip.
 
 ## What you will be able to do
 
-- Write a verification plan that lists features, checks and coverage, and explain when verification is done.
-- Lay out a testbench with a driver, monitor, scoreboard and reference model, and build one in Python with cocotb.
-- Explain constrained-random stimulus and compute how long random testing takes to hit rare cases.
-- Distinguish code coverage from functional coverage, and read a coverage report.
-- Write assertions for a handshake, and say what formal tools can prove that simulation cannot.
-- Describe UVM's main ideas, and say which verification levels (RTL, gate-level, emulation, FPGA) catch which bugs.
-- Plan the verification of an AI accelerator with a bit-exact reference model.
+- Lay out a testbench with a driver, monitors, a reference model and a scoreboard.
+- Use random tests, coverage and assertions, and read their reports.
+- Say what UVM is, and what formal verification proves that simulation cannot.
 
-## Core ideas
+## Checking is half the work
 
-### What verification is
+**Verification** shows that a design does what its specification says. You cannot simulate every case: each extra bit of input or stored state doubles them. In the 2024 Wilson Research Group study, design engineers spent 49 % of their time verifying.
 
-**Verification** checks that a design does what its specification says. It is different from testing manufactured chips (that is the chapter on design for test) and from validation, which asks whether the specification itself was the right one.
+```figure
+id: state-space-explosion
+kind: interactive
+what: Two tracks. On the top track, bits of input and state from 1 to 256, with a draggable orange handle and clickable marks at 8 (an 8-bit counter), 64 (the two inputs of a 32-bit adder) and 128. The bottom track is a log time axis from a nanosecond to past a million years, with marks at 1 s, 1 day, 1 year, 1,000 years and 1 million years; a dot shows how long trying every combination once would take at a billion per second (64 bits, 1.8 × 10^19 cases, about 585 years). A strip below shows a design engineer's time in the 2024 study, 51 % design and 49 % verification.
+teaches: Each extra bit doubles the cases, so no design of real size can be tested exhaustively; verification is about choosing what to check, which is why it takes so much of a project.
+```
 
-Verification cannot prove the absence of all bugs by simulation, because the input space is vast: a design with a few hundred input and state bits has more states than can ever be visited. So the practice is built on three questions.
+<details class="more"><summary>More detail: the industry numbers, and what verification is not</summary>
 
-1. **What must be checked?** A written list of features and behaviours.
-2. **How is each one checked?** A checker or reference that can say pass or fail.
-3. **How do we know it was exercised?** Coverage: a measure of which of the listed situations the tests actually reached.
+The Wilson Research Group surveys for Siemens EDA are the most-cited source on verification effort. They are surveys of project teams, not laws, and their numbers move from study to study.
 
-A passing test with no check proves nothing, and a check that never fires because the case was never reached proves nothing either. Verification is complete when every item in the plan has been exercised and checked, not when the tests stop failing.
+| Study | Finding |
+|---|---|
+| 2022 | Design engineers spent on average 49 % of their time on verification. On average, about one verification engineer per design engineer at the project's peak |
+| 2024 | Design engineers again spent 49 % of their time on verification. In some segments, such as processors, "a 5-to-1 ratio of verification to design engineers is not unusual". Only 14 % of IC/ASIC projects got working first silicon, the lowest in twenty years, and 75 % were behind schedule |
+| 2026 | Verification "consumes roughly half of project time". 5 % of IC/ASIC respondents reported first-silicon success, against 14.4 % in 2024 |
 
-### The verification plan
+The 2026 study documents a change in how participants were recruited after the 2022 study, so compare numbers across that change with care.
 
-The **verification plan** is a document (often a spreadsheet) with one line per feature from the specification. For each line it records how the feature will be checked (directed test, random test with a scoreboard, assertion, formal proof), what coverage will show it was hit, and who owns it. For an accelerator the lines look like: INT8 multiply-accumulate matches the model on all operand pairs; accumulator saturates at the documented limit; DMA handles a transfer that crosses an address boundary; a stalled output does not drop data; reset during a transfer leaves the block idle.
+**What verification is not.** It is different from testing manufactured chips for defects (the design-for-test chapter) and from **validation**, which asks whether the specification itself was the right one.
 
-Writing the plan forces you to read the specification critically; many specification gaps are found here, before any code exists.
+**The verification plan.** Because you cannot check everything, a team writes a **verification plan**: a list, often a spreadsheet, with one line per feature from the specification. Each line answers three questions. What must be checked? How is it checked (directed test, random test with a scoreboard, assertion, formal proof)? How will we know it was exercised (which coverage)? For an accelerator, lines look like: INT8 multiply-accumulate matches the model on all operand pairs; the accumulator saturates at the documented limit; the DMA (direct memory access engine) handles a transfer that crosses an address boundary; a stalled output does not drop data; reset during a transfer leaves the block idle. Writing the plan finds gaps in the specification before any code exists. Verification is done when every line has been exercised and checked, not when the tests stop failing.
 
-### Testbench architecture
+</details>
 
-A **testbench** is the code around the design under test (DUT) that drives it and checks it. The standard decomposition separates tasks so each can be reused.
+## A testbench drives, watches and compares
 
-- **Stimulus generator:** produces transactions (a whole operation such as "a read of 64 bytes from address X") rather than individual wire values.
-- **Driver:** turns a transaction into pin-level signal activity on the DUT's interface, obeying the protocol.
-- **Monitor:** watches the pins, with no influence on them, and reconstructs transactions. One monitor on the input and one on the output.
-- **Reference model:** a behavioural description of what the DUT should compute. It takes the same input transactions as the DUT and predicts the output.
-- **Scoreboard (checker):** compares the DUT's output transactions with the reference model's predictions, in order, and reports mismatches.
+The **driver** turns transactions (whole operations, such as one read) into activity on the pins of the **design under test (DUT)**. **Monitors** watch the pins and turn them back into transactions. A **reference model** predicts each output, and the **scoreboard** compares prediction with result.
 
 ```figure
 id: testbench-architecture
-kind: diagram
-what: Block diagram. A stimulus generator feeds a driver, which connects by an interface (clk, rst_n, valid, ready, data) to the DUT in the centre. An input monitor and an output monitor sit on the interface wires. The input monitor's transactions go to a reference model, whose predicted output goes to the scoreboard; the output monitor's transactions also go to the scoreboard. A coverage collector receives transactions from both monitors. Assertions are drawn as small marks on the interface and inside the DUT.
-teaches: The reference model sees only what the input monitor saw, so it checks the DUT from the outside, and coverage and checking are separate from stimulus.
+kind: interactive
+what: Block diagram. Stimulus feeds a driver, which drives the pins of the DUT, a unit that divides an accumulator by 4 and rounds ((acc + 2) >>> 2). An input monitor taps the input pins and feeds a reference model; an output monitor watches the output pins. The model's expected values and the output monitor's actual values meet in a scoreboard; both monitors also feed a coverage box. A switch in the DUT plants a bug (acc >>> 2, forgetting the + 2); a switch in the model swaps exact integer maths for Python's round(acc / 4). A table lists eight inputs (9, −6, 2, 14, −3, 6, 21, −2) with expected, actual and a tick or cross, and a verdict. Clicking a box explains its job.
+teaches: Each part has one job; the scoreboard catches a DUT bug, and a reference model that is only close (Python's ties-to-even round) also fails, so the model must be bit-exact.
 ```
 
-The cocotb project's own best-practices example, a matrix multiplier, is built exactly this way: reusable monitors and drivers for a streaming data/valid interface, a pure Python model "to compute expected results", randomized stimulus with random gaps between sends, and an in-order checker that logs every mismatch rather than stopping at the first. The documentation notes that the model is written without any cocotb features so it can be reused in software unit tests.
+<details class="more"><summary>More detail: bit-exact models for an accelerator, and a cocotb test</summary>
 
-### Directed and constrained-random testing
+**Why the model must pick the tie rule.** The RTL computes `(acc + 2) >> 2` with an arithmetic shift, which rounds halves upward. Python's `round(acc / 4)` rounds halves to even. They agree except on ties, where acc leaves remainder 2 when divided by 4:
 
-A **directed test** exercises one scenario that you thought of. It is easy to write and easy to debug, and it covers only what you imagined.
-
-**Constrained-random** testing generates stimulus randomly within rules (constraints) that keep it legal: for example, any matrix shape from 1 to 64 in each dimension, any INT8 data, a random delay between 0 and 7 cycles between transfers. A random test finds situations that you did not think of. A **seed** (the number that starts the random generator) makes a run reproducible: record it, and a failure can be replayed exactly.
-
-Random testing needs a measure of progress, so it is paired with coverage in a loop called **coverage-driven verification**: run many seeds, merge the coverage, find the unhit items, and either tighten constraints toward them or write a directed test for them.
-
-How long does random testing take? Suppose there are B equally likely situations and each test hits one at random. The expected number of tests to see all B is B × H<sub>B</sub> (the coupon collector result), where H<sub>B</sub> is the B-th harmonic number. Consider an accelerator with a 16 × 16 array, where the number of leftover rows (M mod 16) and leftover columns (N mod 16) of a layer decide the partial-tile behaviour.
-
-- Remainder classes of M alone: B = 16, expected 16 × 3.38 ≈ 54 tests.
-- M and N together: B = 16 × 16 = 256, H<sub>256</sub> = 6.12, so 256 × 6.12 ≈ 1,568 tests.
-- Add the remainder of K: B = 4,096, H<sub>4096</sub> = 8.90, so about 36,400 tests.
-
-The figure grows quickly with every extra dimension, and it assumes the bins are equally likely, which they rarely are. A bin with probability 1 in 1,000 per test is hit within 1,000 tests only 1 − (0.999)<sup>1000</sup> = 63.2 % of the time, within 2,000 tests 86.5 %, and within 5,000 tests 99.3 %. The lesson is that rare corner cases need a directed push (a constraint that favours them, or a dedicated test), not more of the same random tests.
-
-### Coverage
-
-**Coverage** is a measure of what the tests exercised. It comes in two kinds that answer different questions.
-
-**Code coverage** is collected automatically from the RTL and asks whether the tests ran each part of the code. Verilator, the open-source simulator, documents these kinds: line coverage (each basic block), branch coverage (each side of each `if` and `case`), toggle coverage (whether each bit went both 0 → 1 and 1 → 0) and FSM coverage (states and transitions, for state machines it can recognise). Code coverage finds code that was never run, and cannot say whether the behaviour was right or whether a needed scenario is missing.
-
-**Functional coverage** is written by the verification engineer from the plan. SystemVerilog has two constructs for it. A `covergroup` samples values at an event and counts them in **bins** (ranges of values), with **cross** coverage counting combinations, and a `cover property` counts whether a sequence of events (such as "valid and ready both high with a stall before it") occurred. Functional coverage answers the question the plan asked: did we see an INT8 minimum value times a minimum value, a stalled output with a full input, a transfer of exactly one byte?
-
-Neither one says the design is correct. Coverage says the situation was reached; a checker has to say whether the result was right. A high coverage number with weak checking is the commonest false comfort in verification.
-
-### Assertions
-
-An **assertion** is a statement about the design's behaviour that a tool checks continuously. It is a checker embedded in or attached to the RTL, and it fires at the cycle and place where the problem occurs, not many cycles later when a wrong value reaches the scoreboard. Assertions work in simulation and in formal tools.
-
-SystemVerilog has **immediate assertions** (`assert (expr)`, evaluated when the statement executes) and **concurrent assertions** (`assert property`, evaluated over clock cycles and able to express sequences in time). The valid/ready rules from the previous chapter, taken from the AMBA AXI specification, are good examples: once valid is asserted without a matching ready, valid must stay asserted and the data must stay stable.
-
-```systemverilog
-// Concurrent assertion: an offered transfer is not withdrawn or changed
-a_hold: assert property (@(posedge clk) disable iff (!rst_n)
-  valid && !ready |=> valid && $stable(data));
-
-// Cover property: did we ever see a stalled transfer and then completion?
-c_stall: cover property (@(posedge clk) disable iff (!rst_n)
-  valid && !ready ##1 valid && ready);
-```
-
-`|=>` means "if the left side holds in this cycle, then the right side must hold in the next cycle". `$stable(data)` is true when `data` equals its value in the previous cycle. `disable iff (!rst_n)` switches the check off during reset.
-
-Assertions in the RTL document the designer's intent (the designer who wrote the FIFO knows it should never be written when full) and catch a violation at its source. Verification engineers add assertions on interfaces (protocol checks) and the designer adds them inside blocks (internal invariants).
-
-How much of the language your tools accept varies. Verilator's manual says it "partially supports assertions and assertion-driven functional coverage" and partially supports `covergroup`, bins and cross coverage. The open-source formal flow described below uses immediate assertions; its documentation says that support for concurrent SVA comes with a commercial front end.
-
-### UVM at the concept level
-
-The **Universal Verification Methodology (UVM)** is a standard library and set of conventions for building testbenches in SystemVerilog with classes. It is published by Accellera and standardised by the IEEE as 1800.2; the Accellera download page lists releases for the 2017 and 2020 editions of that standard, and the reference implementation is public (the `uvm-core` repository). Its aim, in Accellera's words, is interoperability and reuse of verification components. You do not need it to verify a small block. Most large ASIC teams use it, so you need to read it.
-
-The ideas to know:
-
-- **Transactions and sequences.** A *sequence item* is a transaction object. A *sequence* is code that creates a stream of items (directed or randomised under constraints). Tests are built by starting different sequences.
-- **Agent.** A reusable package for one interface: a *driver* (transaction to pins), a *monitor* (pins to transactions) and a *sequencer* (arbitrates sequences for the driver). An agent can be *active* (drives) or *passive* (monitors only), so the same agent can check an interface that is driven elsewhere.
-- **Environment, scoreboard, coverage.** An environment instantiates agents and a scoreboard and connects them with transaction-level ports; coverage collectors subscribe to monitors.
-- **Phases.** Components are constructed, connected and run in a defined order. The source of the reference library defines: `build` (a function, called top-down so parents exist before children), `connect`, `end_of_elaboration`, `start_of_simulation`, then `run` (the one phase that consumes simulation time, a task), then `extract`, `check`, `report` and `final`. Components "raise an objection" to keep the run phase alive until they finish.
-- **Factory.** Components and objects are created through a registry rather than by calling the constructor directly, so a test can swap one type for another (a driver that injects errors in place of the normal driver) without editing the environment.
-- **Configuration database.** A mechanism for passing settings (virtual interfaces, parameters) down the hierarchy without long argument lists.
-
-The cost is heavy boilerplate, a steep learning curve and a need for a simulator with the SystemVerilog class features UVM uses. The benefit is that engineers moving between projects find the same structure. Verilator's documentation lists partial support for assertions and coverage; whether it suffices for a given UVM testbench is something to check against its current manual.
-
-### Formal verification
-
-**Formal verification** uses mathematical analysis instead of simulation. It comes in two main forms.
-
-**Property checking** asks a solver whether a property can ever be violated, over every possible input sequence. SymbiYosys (SBY), a front end for formal flows built on Yosys, defines modes in its documentation:
-
-| Mode | What it does |
-|---|---|
-| `bmc` | Bounded model check: looks for an input sequence up to a chosen depth (number of cycles) that makes an `assert` false. A pass means no violation in that many cycles |
-| `prove` | Unbounded model check: tries to prove the assertion for all time (using induction), and can return UNKNOWN when the induction step fails |
-| `cover` | Finds shortest traces that reach each `cover` statement |
-| `live` | Checks liveness properties (something eventually happens) |
-
-Properties are written as `assume` (a restriction on the environment), `assert` (what must hold) and `cover` (a situation that must be reachable). A failing assertion produces a **counterexample**: a short waveform that reaches the violation. It is usually far smaller and easier to read than a failing random test.
-
-**Equivalence checking** proves that two descriptions of a design have the same behaviour: the RTL and the synthesised netlist, or the netlist before and after a small change. It does not check the design against a specification; it checks that a transformation preserved the function. EQY is the open-source equivalence checker based on Yosys, and the LibreLane flow has an optional step that runs an RTL-versus-netlist check with it, which the flow's source calls experimental and says needs the user to provide an EQY script for reliable results.
-
-Formal is powerful and has limits:
-
-- **State explosion.** The solver's work grows quickly with design size. Formal is strong on control logic and small blocks (arbiters, FIFOs, handshakes, protocol adapters) and weak on a full datapath such as a wide multiplier array.
-- **Bounds.** A bounded check proves nothing beyond its depth.
-- **Assumptions.** A property is proved only under the assumptions given. Too many or wrong assumptions make a proof vacuous. A cover statement that shows the scenario is reachable guards against this.
-- **Specification.** It checks the properties you wrote, no more.
-
-In practice teams use formal where it is strongest: connectivity, protocol compliance, deadlock freedom in arbiters and FIFOs, and equivalence, and use simulation for the broad system behaviour.
-
-### Other levels and the regression
-
-RTL simulation is the main workhorse, but other levels exist because each one finds bugs that the others miss.
-
-| Level | What runs | What it finds | Cost |
+| acc | exact acc/4 | RTL `(acc+2)>>2` | Python `round` |
 |---|---|---|---|
-| RTL simulation | The RTL in a software simulator | Functional bugs, with full visibility | Slow for big designs |
-| Gate-level simulation | The synthesised (and later placed) netlist, optionally with timing annotation | Reset and initialisation problems, X behaviour, differences between RTL and gates, some timing and power-up issues | Much slower than RTL |
-| Emulation | The design mapped onto dedicated emulation hardware | System-level behaviour, running software and long sequences | Expensive hardware, less visibility |
-| FPGA prototype | The design mapped onto FPGAs | The same, at higher speed and lower cost, for software development and long soak tests | Needs partitioning, and design changes for FPGAs |
+| −6 | −1.5 | −1 | −2 |
+| −2 | −0.5 | 0 | 0 |
+| 2 | 0.5 | 1 | 0 |
+| 6 | 1.5 | 2 | 2 |
 
-A **regression** is the whole test suite run repeatedly (nightly, and on every change) over many seeds. Good regressions record the seed with every run, merge coverage across all runs, triage failures by their error signature so that one root cause is not filed fifty times, and track bugs in an issue tracker with the test and seed that exposed each one. Verilator's coverage tool shows the same idea at small scale: `verilator_coverage` merges data files and has a `--rank` option that ranks tests by how many coverage points each one contributes, with rank 0 meaning the test is not needed to reach the covered points.
+Two of the four ties differ, so about one random accumulator value in eight mismatches. The fix is a model that reproduces the hardware's integer maths exactly (add the rounding constant, shift with floor semantics, clip), so a mismatch always means a bug. Whether the quantised network is accurate enough is a separate test, with a tolerance, against the floating-point framework.
 
-### Open-source verification tools
+**Overflow.** With signed INT8, (−128) × (−128) = 16,384 is the largest product. A 32-bit accumulator holds at most ⌊(2<sup>31</sup> − 1) / 16,384⌋ = 131,071 such products, so a reduction of 131,072 or more needs a documented behaviour and a test.
 
-The open-source ecosystem covers each of these roles. Their status was checked from the projects' own pages in November 2026.
+**Verifying an accelerator also means:**
 
-| Tool | Role | Notes |
-|---|---|---|
-| Verilator | Lint, and a compiler from Verilog and SystemVerilog to a fast C++ model | "Not a traditional simulator but a compiler"; mostly two-state; partial assertion and coverage support; active |
-| cocotb | Python testbenches that run in a simulator through its procedural interface | BSD licensed; supports Icarus Verilog 11.0 and newer, Verilator 5.036 and newer, and others; version 2.1.0 released August 2026 |
-| Icarus Verilog | Event-driven Verilog simulator | Active; GPL-2.0 |
-| SymbiYosys (SBY) | Formal property checking front end for Yosys | Open source; the commercial Tabby CAD Suite adds extensive SVA support |
-| EQY | Equivalence checking with Yosys | Active |
-| GTKWave, Surfer | Waveform viewers | Named in the cocotb and SBY documentation |
+- **Numerics corner cases:** most-negative values, zero and one-hot data, sums near overflow, saturation at both ends, and the special values of any floating-point format. Floating-point addition is not associative, so the model must add in the hardware's order.
+- **Random shapes:** sizes of 1, just above and below the array size, and not divisible by the tile.
+- **Control paths:** configuration registers, interrupts, error responses, reset mid-transfer, back-pressure on every output.
+- **Performance:** compare cycle counts with the architecture's model. A correct accelerator at 40 % of planned utilisation still has a bug.
+- **Gate-level runs:** a few simulations of the synthesised netlist. Turpin's paper explains how an `if` treats an unknown (X) condition as false in RTL simulation, so a reset bug can hide until gates or silicon.
 
-## Worked example 1: a cocotb test with a bit-exact reference
-
-Take the MAC module from the previous chapter (ports `clk`, `rst_n`, `clear`, `en`, `a`, `b`, `acc`). A test drives random INT8 sequences and compares the accumulator with a Python sum.
+**A cocotb test.** cocotb runs Python testbenches inside a simulator. This test drives random INT8 vectors into the MAC from the RTL chapter (ports `clk`, `rst_n`, `clear`, `en`, `a`, `b`, `acc`) and compares the sum with Python integers, which cannot overflow, so any wrap-around in the hardware shows up. It uses the cocotb 2.x calls from the First Steps page.
 
 ```python
 import random
@@ -237,90 +145,199 @@ async def mac_matches_model(dut):
         assert dut.acc.value.to_signed() == expected, (trial, n)
 ```
 
-The structure is a test with a stimulus loop, a model and a check. Choices worth noticing. The model uses Python integers, which cannot overflow, so any wrap-around in the 26-bit accumulator shows as a mismatch rather than being repeated in the model. The data is random but the sizes are small; a real test adds directed extremes (all −128 operands, alternating signs) because random values rarely hit the corners. The check message carries the trial number and length so that a failure is reproducible. The code uses the cocotb 2.x API shown in its First Steps example; a different cocotb version may need small changes.
+A real test adds directed extremes (all −128, alternating signs). cocotb's own best-practices example, a matrix multiplier, has the same parts: reusable drivers and monitors for a valid/data interface, a pure Python model, random gaps between sends, and an in-order checker that logs every mismatch.
 
-## Worked example 2: why the model must pick the tie rule
+</details>
 
-An accelerator narrows a 32-bit accumulator to INT8 by dividing by 4 and rounding. The RTL computes `(acc + 2) >> 2` with an arithmetic shift, which rounds halves upward. A Python reference that calls `round(acc / 4)` uses Python's rule of rounding halves to even. They agree except on ties, which occur when acc leaves remainder 2 (mod 4). A script over acc from −6 to 6 gives:
+## Random tests find what you did not imagine
 
-| acc | exact acc/4 | RTL `(acc+2)>>2` | Python `round` |
-|---|---|---|---|
-| −6 | −1.5 | −1 | −2 |
-| −2 | −0.5 | 0 | 0 |
-| 2 | 0.5 | 1 | 0 |
-| 6 | 1.5 | 2 | 2 |
+A **directed test** checks one case you thought of. A **constrained-random** test draws inputs at random within legal rules; its **seed** makes the run repeatable. **Coverage** counts which situations happened: random tests fill most of it fast, and directed tests fill the last holes.
 
-Two of the four ties differ (−6 and 2). A reference model that is "close" fails on these. A tie occurs for one accumulator value in four and half of the ties differ, so about one random accumulator value in eight mismatches. The fix is a model that reproduces the hardware's integer arithmetic exactly (add the rounding constant, shift with floor semantics, clip), so a mismatch always means a bug. The comparison to the floating-point framework result happens in a separate, tolerance-based test, because the question there is whether the quantised network is accurate enough, not whether the hardware matches its specification.
+```figure
+id: coverage-fill-map
+kind: interactive
+what: A 16 × 16 grid of coverage bins, one per pair of leftover rows (M mod 16) and leftover columns (N mod 16) of a layer, for a 16 × 16 array. Buttons run 1, 100 or 1,000 constrained-random tests (M and N each from 1 to 64) and colour the bins they hit; clicking an empty bin runs a directed test that fills it. A plot beside the grid shows bins hit against tests run, with the dashed average curve for random tests and a line at about 1,568 tests, the average needed to hit all 256. Read-outs give tests run, bins hit, holes left and the seed; Replay seed reruns the same tests.
+teaches: Random tests cover most bins quickly and the last few slowly; a seed makes a run reproducible; directed tests close the holes random testing keeps missing.
+```
 
-Two other corner cases from this chapter's numbers: with signed INT8, the product (−128) × (−128) = 16,384 is the largest, and a 32-bit accumulator can hold at most ⌊(2<sup>31</sup> − 1) / 16,384⌋ = 131,071 such products before it overflows, so a layer with a reduction length of 131,072 or more needs a documented behaviour, and a test for it.
+<details class="more"><summary>More detail: how long random testing takes, and regressions</summary>
 
-## How to read a coverage report
+If there are B equally likely bins and each test hits one at random, the expected number of tests to see all of them is B × H<sub>B</sub>, where H<sub>B</sub> = 1 + 1/2 + … + 1/B (the coupon collector result).
 
-Verilator's annotated coverage output prints each source line prefixed by a marker and a hit count. The report format, as the manual documents it, is:
+- Leftover rows alone: B = 16, so 16 × 3.38 ≈ 54 tests.
+- Rows and columns: B = 256, H<sub>256</sub> = 6.12, so about 1,568 tests.
+- Add the leftover of the third dimension K: B = 4,096, H<sub>4096</sub> = 8.90, so about 36,400 tests.
 
-- A line that starts with a space and a count: every coverage point on the line was hit at least the minimum number of times.
-- `%` and a count: all points on the line fell below the minimum. The line was effectively not exercised.
-- `~` and a count: some points are above the minimum and some below. Typically an `if` whose `else` was never taken.
-- With `--annotate-points`, each point is listed under the line with `+` (at or above the minimum) or `-` (below).
+Real bins are rarely equally likely. A bin with a 1-in-1,000 chance per test is hit within 1,000 tests only 1 − 0.999<sup>1000</sup> = 63.2 % of the time, within 2,000 tests 86.5 %, and within 5,000 tests 99.3 %. Rare cases need a push: a constraint that favours them, or a directed test. This loop (run many seeds, merge coverage, find holes, steer toward them) is called **coverage-driven verification**.
 
-The minimum defaults to 10 hits and is set with `--annotate-min`. Only files with low coverage are written unless `--annotate-all` is given.
+A **regression** is the whole suite run nightly and on every change, over many seeds. A good one records the seed of every run, merges coverage across runs, groups failures by error message so one cause is not filed fifty times, and links each bug to the test and seed that found it. Verilator's `verilator_coverage` merges coverage files, and its `--rank` option lists how much each test adds; rank 0 means a test is not needed to reach the covered points.
+
+</details>
+
+## Coverage says what ran, not what was right
+
+**Code coverage** is counted automatically: which lines and branches of the RTL ran. **Functional coverage** is written from the plan: which situations occurred. Neither checks a result. That is the scoreboard's job.
 
 ```figure
 id: coverage-report-annotated
-kind: table-visual
-what: A source listing of a small FIFO module in Verilator's annotated format. Each line is prefixed with a marker and count, for example " 100000  if (wr_en && !full)" , "~000010  if (rd_en && !empty)" with sub-lines "+000010 point: type=branch comment=if" and "-000000 point: type=branch comment=else", and "%000000  overflow_error <= 1'b1;". Below it, a covergroup table with bins for fill level (empty, 1-3, 4-7, full) and write/read activity, showing hit counts and one empty cross bin highlighted. Arrows from the markers to the legend.
-teaches: How to find unexercised lines and half-covered branches in a report, and the difference between a code-coverage hole and a functional-coverage hole.
+kind: interactive
+what: A FIFO's write and read logic in Verilator's annotated coverage format, each line prefixed by a marker and a six-digit count. The write and read lines start with a space (covered); the underflow check starts with ~ (one side hit only 3 times); the overflow line starts with % and 000000. Clicking a line opens its points (+ above the minimum of 10, − below). Below, a functional coverage table crosses write, read, and write + read with FIFO fill levels empty, 1 to 3, 4 to 7 and full; three cells are 0. Clicking a line or cell explains it. Read-outs: 8 of 12 code points (67 %), 9 of 12 functional bins (75 %).
+teaches: How to read a coverage report, and that code coverage finds code that never ran while functional coverage finds planned situations that never happened, even where every line ran.
 ```
 
-How to read a report in order:
+<details class="more"><summary>More detail: the kinds of coverage, and reading a report in order</summary>
 
-1. **Look at the summary first** (`verilator_coverage --report summary`), then at the files with low coverage.
-2. **Find `%` lines.** Each one is code or a corner that no test reached. Decide: is it dead code (remove it or exclude it with a documented reason), unreachable by design, or a missing test?
-3. **Find `~` lines.** A half-covered branch is the most useful finding: it shows a condition that always came out one way.
-4. **Check the functional coverage.** Empty bins and empty cross bins are scenarios from the plan that no test produced.
-5. **Do not stop at the percentage.** A line that was hit often enough to count as covered may still never have had its result checked.
+Verilator, the open-source simulator, documents four kinds of code coverage: **line** (each block of code), **branch** (each side of each `if` and `case`), **toggle** (each bit went both 0 → 1 and 1 → 0) and **FSM** (states and transitions of state machines it recognises).
 
-## How to read a failing assertion trace
+Functional coverage uses two SystemVerilog constructs. A `covergroup` samples values at an event and counts them in **bins** (ranges of values), with **cross** coverage counting combinations, as in the table. A `cover property` counts whether a sequence of events, such as a stall followed by a transfer, occurred. Verilator's manual says it partially supports assertions, `covergroup`, bins and cross coverage.
 
-When a formal tool or a simulator finds an assertion violation, it gives the assertion name, the cycle and a waveform. The SBY getting-started guide shows a failing FIFO check, with the tool's output ending in lines of this kind: `Assert failed in fifo: a_count_diff`, then `Writing trace to VCD file`, then `Status: failed`, and a summary line giving the path of the counterexample trace.
+The markers in an annotated report (`verilator_coverage --annotate`): a space means every point on the line reached the minimum; `%` means all fell below it; `~` means some did and some did not. With `--annotate-points`, each point is listed with `+` (at or above) or `−` (below). The minimum defaults to 10 hits (`--annotate-min`), and only files with low coverage are written unless `--annotate-all` is given.
 
-1. **Read the name and the property.** What does `a_count_diff` claim? The name should tell you which rule broke.
-2. **Open the trace and go to the last cycle.** The violation is there; the cause is earlier. Clocked immediate assertions are checked on the edge after the event, so the offending cycle may be the one before the final one, which the SBY documentation points out is non-intuitive.
-3. **Walk backward** along the signals in the property's expression, and find the first cycle where something unexpected happened. In the guide's example the cause was a read enable high on the first cycle while write enable was low, which moved the read address past the write address.
-4. **Decide who is wrong:** the design, the property, or the assumptions. A counterexample that violates the specification's rules is a design bug. A counterexample that uses an input the environment cannot produce needs a new `assume`.
+Read a report in this order:
+
+1. The summary (`verilator_coverage --report summary`), then the files with low coverage.
+2. Each `%` line: dead code (remove it, or exclude it with a written reason), impossible by design, or a missing test?
+3. Each `~` line: a condition that almost always came out one way. Often the most useful find.
+4. Empty functional bins and crosses: planned situations no test produced.
+5. Not the percentage alone: a covered line may never have had its result checked.
+
+</details>
+
+## UVM packs the testbench into standard parts
+
+The **Universal Verification Methodology (UVM)** is a SystemVerilog class library from Accellera, standardised as IEEE 1800.2. It puts the same parts in fixed boxes: an **agent** per interface (sequencer, driver, monitor), a scoreboard and coverage, inside an **environment** that a **test** builds and configures.
+
+```figure
+id: uvm-testbench-structure
+kind: interactive
+what: Nested boxes after the Accellera UVM 1.2 User's Guide. A top-level testbench module holds the DUT and a test. The test holds sequences (dashed: objects, not components) and an environment. The environment holds an input agent (sequencer, driver, monitor) and an output agent, a scoreboard (reference model plus compare) and a coverage collector. Drivers and monitors connect to the DUT through an interface bus; dashed blue analysis ports carry monitor transactions to the scoreboard and coverage. Each agent has an active / passive switch; passive greys out its sequencer and driver. Clicking any box shows the guide's definition in plain words.
+teaches: UVM's parts and how they nest, that they match the plain testbench's parts, and that a passive agent only watches an interface something else drives.
+```
+
+<details class="more"><summary>More detail: sequences, phases, the factory, and the cost</summary>
+
+These definitions follow section 1.1 of Accellera's UVM 1.2 User's Guide. The reference implementation is public as the `uvm-core` repository, and Accellera's download page lists releases for the 2017 and 2020 editions of IEEE 1800.2.
+
+- **Sequence items and sequences.** A sequence item is one transaction. A sequence is an object that generates a stream of them, directed or randomised under constraints. Tests differ mainly in which sequences they start.
+- **Sequencer.** An arbiter that controls the flow of sequence items from one or more sequences to the driver.
+- **Agent.** Active, it drives; passive, it only monitors. A passive agent lets a block's testbench be reused at chip level, where another block drives the interface.
+- **Scoreboard.** Receives transactions from the monitors' analysis ports, runs the inputs through a reference model (the guide also calls it the predictor), and compares.
+- **Phases.** Components are built, connected and run in a fixed order: `build` (top-down, so parents exist before children), `connect`, `end_of_elaboration`, `start_of_simulation`, then `run` (the only phase that takes simulation time), then `extract`, `check`, `report` and `final`. Components "raise an objection" to keep the run phase going until they finish.
+- **Factory.** Objects are created through a registry instead of directly, so a test can swap one class for another (an error-injecting driver for the normal one) without editing the environment.
+- **Configuration database.** Passes settings, such as which interface to drive, down the hierarchy.
+
+The cost is a lot of boilerplate, a steep learning curve, and a simulator with full SystemVerilog class support. The benefit is that engineers moving between projects find the same structure. You do not need UVM for a small block, but most large chip teams use it, so you need to read it.
+
+</details>
+
+## Assertions catch a bug where it happens
+
+An **assertion** is a rule about the design that the simulator checks at every clock edge. **SystemVerilog Assertions (SVA)** can describe rules over time, such as the valid/ready rule: an offer that was not taken must stay, with the same data.
 
 ```figure
 id: assertion-failure-waveform
-kind: waveform
-what: A counterexample waveform of a valid/ready pipeline stage with signals clk, rst_n, in_valid, in_ready, out_valid, out_ready, out_data over six cycles. Out_valid is high with out_data = D0 in cycle 3 and out_ready low, then in cycle 4 out_valid drops to 0 (the bug), with the assertion a_hold marked failed at the edge ending cycle 4 and a vertical marker on the cycle where the offer was withdrawn.
-teaches: A counterexample is a short, readable waveform; the failure is seen at the end, and the cause is the first cycle where an assumption of the property was broken.
+kind: interactive
+what: An editable waveform over eight clock edges with rows clk, out_valid, out_ready and out_data (D0, D1, D2) and an assertion row for a_hold (out_valid && !out_ready |=> out_valid && $stable(out_data)). At first out_valid offers D0 at edges 2 and 3 with out_ready low, then drops at edge 4: a red cross marks a_hold failing at edge 4, and a dashed ring marks edge 3, where the waiting offer began. Clicking cells flips out_valid or out_ready or changes the data; the assertion row updates with ticks, crosses or dots (nothing to check), and a panel gives the verdict and how often the cover property c_stall (a stall, then a transfer) was hit.
+teaches: An assertion is checked at every edge and fails at the exact cycle the rule breaks, so the cause is found one edge earlier instead of many cycles later at the scoreboard.
 ```
 
-## Worked example 3: a formal check of the handshake
+<details class="more"><summary>More detail: the assertion in code, and reading a failing trace</summary>
 
-The one-entry stage from the previous chapter promises that once it offers data, it keeps offering it until it is taken. In SBY's open front end the check is written with immediate assertions in a clocked block and the `$past` and `$stable` functions that the SBY documentation lists as supported.
+SystemVerilog has **immediate assertions** (`assert (expr)`, checked when the statement runs) and **concurrent assertions** (`assert property`, checked over clock cycles). This fragment goes inside the pipeline stage module; Verilator accepts it, while Icarus Verilog and Yosys's built-in reader do not parse concurrent assertions.
 
 ```systemverilog
+// Concurrent assertion: an offered transfer is not withdrawn or changed
+a_hold: assert property (@(posedge clk) disable iff (!rst_n)
+  out_valid && !out_ready |=> out_valid && $stable(out_data));
+
+// Cover property: did we ever see a stalled transfer and then completion?
+c_stall: cover property (@(posedge clk) disable iff (!rst_n)
+  out_valid && !out_ready ##1 out_valid && out_ready);
+```
+
+`|=>` means "if the left side holds at this edge, the right side must hold at the next". `$stable(out_data)` is true when `out_data` equals its value at the previous edge. `disable iff (!rst_n)` switches the check off during reset. The rule itself comes from the AMBA AXI specification: once VALID is asserted it must stay asserted until the handshake, with the data stable.
+
+The designer adds assertions inside blocks (a FIFO is never written when full); verification engineers add them on interfaces (protocol checks). They work in simulation and in formal tools.
+
+**Reading a failing assertion.** The tool gives the assertion's name, the time and a waveform.
+
+1. Read the name and the property: which rule broke?
+2. Go to the failing edge. The cause is earlier.
+3. Walk back along the signals in the property to the first cycle where something unexpected happened.
+4. Decide who is wrong: the design, the property, or an assumption about the inputs.
+
+</details>
+
+## Formal verification checks every input
+
+**Formal verification** uses a solver instead of test inputs. A **bounded model check** considers every input sequence up to a chosen number of cycles. If the rule can break, it returns a **counterexample**: the shortest waveform that breaks it.
+
+```figure
+id: formal-counterexample-trace
+kind: interactive
+what: A cycle axis from 1 to 10 with a draggable depth handle, above rows rst_n, in_valid, in_data, out_ready, out_valid and out_data, for the one-entry pipeline stage and its rule a_hold. A switch selects the buggy design (in_ready = 1, always accepts) or the fixed one (in_ready = !out_valid || out_ready). For the buggy design at depths 1 to 3 the checked region says all input sequences pass (8 to the power depth − 2); at depth 4 the counterexample appears: reset, in_valid with value 1, then out_ready low while value 2 arrives, and out_data changes to 2 at cycle 4, where a_hold fails. For the fixed design, depth 5 turns the result into a proof: no new state is reachable (5 states).
+teaches: A bounded check covers every input up to its depth, proves nothing beyond it, and returns the shortest counterexample; when no new state can be reached it becomes a proof for all depths.
+```
+
+<details class="more"><summary>More detail: proving the stage, equivalence checking, and the limits</summary>
+
+The open-source formal tool **SymbiYosys (SBY)**, built on Yosys, has these modes:
+
+| Mode | What it does |
+|---|---|
+| `bmc` | Bounded model check: looks for inputs, up to a chosen depth, that make an `assert` false |
+| `prove` | Tries to prove the assertion for all time (by induction); can return UNKNOWN |
+| `cover` | Finds the shortest traces that reach each `cover` statement |
+| `live` | Checks that something eventually happens |
+
+Properties are written as `assume` (a rule the inputs follow), `assert` (what must hold) and `cover` (a situation that must be reachable). SBY's open front end reads immediate assertions with `$past` and `$stable`; full SVA needs a commercial front end. Here is the stage with its check:
+
+```systemverilog
+// A one-entry pipeline stage with valid/ready handshakes on both sides.
+module pipe_stage (
+  input  logic       clk,
+  input  logic       rst_n,
+  input  logic       in_valid,
+  output logic       in_ready,
+  input  logic [7:0] in_data,
+  output logic       out_valid,
+  input  logic       out_ready,
+  output logic [7:0] out_data
+);
+  // Room for a new item when empty, or when the held item leaves this cycle.
+  assign in_ready = !out_valid || out_ready;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      out_valid <= 1'b0;
+      out_data  <= 8'd0;
+    end else if (in_ready) begin
+      out_valid <= in_valid;
+      if (in_valid) out_data <= in_data;
+    end
+  end
+
 `ifdef FORMAL
-  reg past_valid = 1'b0;
-  always @(posedge clk) past_valid <= 1'b1;
+  logic past_valid = 1'b0;
+  always_ff @(posedge clk) past_valid <= 1'b1;
 
-  always @(*) if (!past_valid) assume(!rst_n);   // start in reset
-  always @(*) if (past_valid)  assume(rst_n);    // then leave it released
+  always_comb if (!past_valid) assume (!rst_n);   // start in reset
+  always_comb if (past_valid)  assume (rst_n);    // then leave it released
 
-  always @(posedge clk)
+  always_ff @(posedge clk)
     if (past_valid && $past(out_valid && !out_ready)) begin
-      assert(out_valid);          // the offer was not withdrawn
-      assert($stable(out_data));  // and its data did not change
+      assert (out_valid);          // the offer was not withdrawn
+      assert ($stable(out_data));  // and its data did not change
     end
 
-  always @(posedge clk) cover(past_valid && out_valid && out_ready);
+  always_ff @(posedge clk) cover (past_valid && out_valid && out_ready);
 `endif
+endmodule
 ```
 
-with a task file:
+with an SBY task file:
 
-```
+```text
 [tasks]
 bmc
 prove
@@ -344,74 +361,85 @@ prep -top pipe_stage
 pipe_stage.sv
 ```
 
-`bmc` looks for a violation in the first 20 cycles; `prove` attempts an unbounded proof; `cover` confirms that a completed transfer is reachable, which shows the assumptions did not make the proof vacuous. If someone changes `in_ready` so that the stage can overwrite a held item, the `bmc` run should return a counterexample like the waveform above. The assumptions restrict reset to the first cycle; a design that must tolerate reset at any time needs a different property.
+The `cover` task shows a completed transfer is reachable, so the assumptions did not make the proof empty. For this chapter, Yosys's built-in solver proved the assertions by induction, and with `in_ready` tied to 1 it found the 4-cycle counterexample in the drawing.
 
-## Verifying an AI accelerator
+**Equivalence checking** proves two descriptions behave the same: RTL against the synthesised netlist, or a netlist before and after a small change. It checks that a transformation kept the function, not that the design meets its specification. EQY is the open-source equivalence checker on Yosys; the LibreLane flow has an optional, experimental RTL-versus-netlist step that uses it.
 
-The general method applies, with these specifics.
+**Limits.** The solver's work grows quickly with design size, so formal is strong on control logic (arbiters, FIFOs, handshakes) and weak on a wide multiplier array. A bounded check proves nothing past its depth. A property holds only under its assumptions: too strong, and the proof is empty. It checks only the properties you wrote.
 
-- **Bit-exact reference models.** Write the model in Python or C++ with integer arithmetic that reproduces the hardware, including accumulator width, rounding rule, saturation and the order of accumulation for floating-point formats (floating-point addition is not associative, so a different summation order gives different bits). Separate "matches the hardware spec" (bit-exact, in simulation) from "is accurate enough for the network" (tolerance, in a system-level test).
-- **Numerics corner cases.** Most-negative values, all-equal operands, zero and one-hot data, accumulations that approach overflow, saturation at both ends, and the special values of any floating-point format the block supports.
-- **Random shapes.** Random layer dimensions, including sizes of 1, sizes just above and below the array size, and sizes not divisible by the tile, with random strides, padding and data layouts. Cover the remainder classes as in the coverage example above.
-- **Protocol checks everywhere.** A handshake and stability assertion on every valid/ready channel, so a stall bug is found at its source and not as a hang an hour into a regression.
-- **Control paths.** Configuration registers, interrupts, error responses, reset in the middle of a transfer, back-pressure on every output, and DMA transfers that cross page or buffer boundaries.
-- **Performance checks.** Compare cycle counts with the analytical model from the architecture work. A functionally correct accelerator that runs at 40 % of the planned utilisation has a bug of a different kind.
-- **X and power.** Run gate-level simulation of a few key scenarios. Reset and initialisation problems can stay hidden in RTL simulation and show up in gates, for example where clock gating meets unreset datapath registers (Turpin's paper describes how a simulation that treats an unknown condition as false can hide this).
+**Other levels.** Each finds bugs the others miss:
 
-Turpin's paper also states why RTL simulation can pass where hardware fails: the `if` statement treats an X condition as false, so a bug can lie dormant. Verilator, the fast open-source simulator, is mostly two-state, and its manual says it substitutes known values for X, with an option to randomise them, so a design that depends on a particular unknown value tends to fail instead of hiding. Knowing which kind of simulator you are running tells you which class of bugs it can show.
+| Level | What runs | What it finds |
+|---|---|---|
+| RTL simulation | The RTL in a simulator | Functional bugs, with full visibility |
+| Gate-level simulation | The synthesised netlist | Reset and X problems, RTL-to-gates differences |
+| Emulation | The design on dedicated emulation hardware | System behaviour, running real software |
+| FPGA prototype | The design on FPGAs | The same, faster and cheaper, after changes for FPGAs |
+
+**Open-source tools** (checked November 2026): Verilator (lint, and a compiler to a fast C++ model; mostly two-state), Icarus Verilog (event-driven simulator), cocotb (Python testbenches; supports Icarus 11.0 and newer and Verilator 5.036 and newer), SBY (formal), EQY (equivalence), GTKWave and Surfer (waveform viewers).
+
+</details>
 
 ## Common mistakes
 
-- **Declaring victory on pass rate.** A suite of passing tests with low or unreviewed coverage means the tests did not look at much.
-- **Coverage without checks.** Reaching a situation is not the same as verifying the result.
-- **A reference model written from the RTL.** If the model copies the design's logic, it repeats the design's bugs. Write the model from the specification, independently.
-- **"Close enough" arithmetic checks.** A tolerance in a unit-level numeric check hides single-bit errors that are real hardware bugs. Keep the bit-exact check, and do accuracy checks elsewhere.
-- **Over-constraining random tests.** Constraints that make the generator never produce a legal but odd input leave exactly the gaps where bugs live.
-- **Unreviewed assumptions in formal.** Each `assume` is an unproved claim. List them, and check them as assertions at the block that drives the interface.
-- **No seed recorded.** A failure you cannot replay is a failure you cannot fix.
-- **Waiving coverage holes without a reason.** Each excluded line needs a written justification and a reviewer.
-- **Verifying only at block level.** Interface mismatches appear when blocks connect; plan integration-level tests too.
+- **Trusting the pass rate.** Passing tests with low coverage looked at little.
+- **Coverage without checks.** Reaching a situation is not checking its result.
+- **A model copied from the RTL.** It repeats the RTL's bugs. Write it from the specification.
+- **A model that is only close.** It fails on ties, or hides one-bit errors behind a tolerance. Match the hardware's integer maths exactly.
+- **No seed recorded.** A failure you cannot replay is one you cannot fix.
+- **Trusting a short bounded check.** It proves nothing past its depth.
 
 ## Check yourself
 
 <details><summary>1. A suite of 500 passing random tests reports 100 % line coverage and 62 % of the functional coverage bins. What do you conclude, and what do you do next?</summary>
 
-Every line of RTL was executed, but 38 % of the scenarios in the plan were not produced, so the design is not verified for them. Look at the unhit bins: some may be unreachable (check the constraints and the spec), some are rare (add a constraint that favours them or a directed test). Line coverage at 100 % says nothing about those cases, because the same line can run under many different conditions.
+Every line ran, but 38 % of the situations in the plan never happened, so the design is not verified for them. Look at the empty bins: some may be impossible (check the constraints and the specification), and some are rare (steer the random tests toward them, or write directed tests). Line coverage says nothing about them, because one line can run under many conditions.
 </details>
 
-<details><summary>2. A scenario has probability 1 in 500 per random test. About how many tests are needed to hit it with 95 % confidence?</summary>
+<details><summary>2. Why can you not simply simulate every input of a 32-bit adder, and what do teams do instead?</summary>
 
-The chance of missing it in n tests is (1 − 1/500)<sup>n</sup>. Setting that to 0.05 gives n = ln(0.05) / ln(0.998) ≈ 1,496 tests. About 3 times the mean waiting time of 500 tests. If the whole regression runs 1,000 tests, there is only a 1 − 0.998<sup>1000</sup> = 86.5 % chance that this case is hit even once.
+Its two inputs are 64 bits, so there are 2<sup>64</sup> ≈ 1.8 × 10<sup>19</sup> cases. Even at a billion a second that is about 585 years. Teams choose what to check: a plan, directed tests for corners, constrained-random tests measured by coverage, assertions, and formal checks for control logic.
 </details>
 
-<details><summary>3. Your reference model uses Python's round() on acc/8 to model a hardware divide-by-8 with `(acc + 4) >> 3`. For which acc values among 0 to 20 do they disagree?</summary>
+<details><summary>3. The scoreboard reports mismatches only for inputs that sit exactly halfway, such as acc = 2 and −6. The reference model uses Python's round(). Is the DUT wrong?</summary>
 
-Ties occur when acc mod 8 = 4: acc = 4, 12, 20. Hardware rounds halves up: 4/8 = 0.5 gives 1, 12/8 = 1.5 gives 2, 20/8 = 2.5 gives 3. Python's round gives halves to even: round(0.5) = 0, round(1.5) = 2, round(2.5) = 2. They disagree at acc = 4 (1 versus 0) and acc = 20 (3 versus 2) but agree at 12 (both 2). All other values are not ties and agree.
+Probably not. Python rounds halves to even, while the hardware's (acc + 2) >> 2 rounds them up, so the two disagree on half of the ties. Fix the model to use the hardware's exact integer maths; then any mismatch means a real bug.
 </details>
 
-<details><summary>4. A formal `prove` run on a FIFO passes in a second. A colleague notices that the design was given `assume(!write_enable)` to simplify the proof. Why might the result be worthless, and how can you check?</summary>
+<details><summary>4. Why does a UVM agent have a passive mode, and when would you use it?</summary>
 
-With writes forbidden, the FIFO is never filled and none of the interesting states are reachable, so an assertion about overflow holds trivially: the proof is vacuous. Add `cover` statements for the interesting situations (FIFO becomes full, a write while full is attempted by the environment) and run in cover mode. If they cannot be reached, the assumptions are too strong. Replace the assumption with a narrower one, and check it as an assertion on whatever drives the FIFO.
+A passive agent keeps only its monitor, so it watches an interface without driving it. Use it where something else drives the interface, such as a link between two blocks in a full-chip testbench. Its monitor still feeds the scoreboard and coverage.
 </details>
 
-<details><summary>5. Why does an agent in UVM come with a passive mode, and when would you use it?</summary>
+<details><summary>5. A bounded model check to depth 20 passes. What does that prove, and what does it not?</summary>
 
-A passive agent has a monitor but no driver or sequencer, so it observes an interface without driving it. Use it where something else already drives the interface, such as an internal interface between two blocks in a full-chip testbench, or when a block's testbench is reused at chip level. The same monitor then still feeds coverage and scoreboard checks.
+No input sequence of up to 20 cycles breaks the property: all of them, not a sample. It says nothing about cycle 21 or later. To cover every depth you need an unbounded proof, such as induction, or a check that no new state can be reached.
 </details>
 
-<details><summary>6. An INT8 matrix multiply with reduction length K = 200,000 is accumulated in 32 bits. Can it overflow, and what should the verification plan say?</summary>
+<details><summary>Challenge (uses More detail): 6. A situation has a 1-in-500 chance per random test. About how many tests give a 95 % chance of hitting it?</summary>
 
-Yes. The worst case is every product equal to (−128) × (−128) = 16,384. The 32-bit signed maximum is 2<sup>31</sup> − 1 = 2,147,483,647, which allows ⌊2,147,483,647 / 16,384⌋ = 131,071 such products. At K = 200,000 the sum would be 200,000 × 16,384 = 3,276,800,000, which exceeds the limit. The plan must state the intended behaviour (saturate, wrap, or forbid by specification), include a directed test with all operands at −128, and compare against a model that reproduces that behaviour exactly.
+The chance of missing it in n tests is (1 − 1/500)<sup>n</sup>. Setting that to 0.05 gives n = ln(0.05) / ln(0.998) ≈ 1,496 tests, about three times the average wait of 500. A regression of 1,000 tests hits it only 1 − 0.998<sup>1000</sup> = 86.5 % of the time.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. A formal prove run on a FIFO passes in a second, but the design was given assume(!write_enable). Why might the result be worthless, and how do you check?</summary>
+
+With writes forbidden, the FIFO never fills, so a property about overflow holds trivially: the proof is empty. Add `cover` statements for the interesting situations (the FIFO becomes full; a write is attempted while full) and run cover mode. If they cannot be reached, the assumption is too strong. Narrow it, and check it as an assertion on whatever drives the FIFO.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. An INT8 matrix multiply with a reduction length of 200,000 is accumulated in 32 bits. Can it overflow, and what should the plan say?</summary>
+
+Yes. The worst product is (−128) × (−128) = 16,384, and 2<sup>31</sup> − 1 = 2,147,483,647 allows only 131,071 of them. 200,000 × 16,384 = 3,276,800,000 exceeds the limit. The plan must state the behaviour (saturate, wrap, or forbid), include a directed test with all operands at −128, and use a model that reproduces that behaviour exactly.
+</details>
+
+<details><summary>Challenge (uses More detail): 9. The hardware divides by 8 with (acc + 4) >> 3, and the model uses Python's round(acc / 8). For which acc from 0 to 20 do they disagree?</summary>
+
+Ties occur when acc leaves remainder 4 after dividing by 8: acc = 4, 12, 20. The hardware rounds halves up (1, 2, 3); Python rounds them to even (0, 2, 2). They disagree at 4 and 20 and agree at 12. All other values are not ties and agree.
 </details>
 
 ## Go deeper
 
-**Write the cocotb test yourself.** Install cocotb and Icarus Verilog or Verilator, and follow the First Steps tutorial. Then adapt the example above to the MAC you wrote earlier: add the directed extremes, a saturation case and a coverage count of which operand classes occurred.
+**Write a cocotb test.** Install cocotb with Icarus Verilog or Verilator, follow the First Steps tutorial, then adapt the test above to your own MAC, adding the directed extremes.
 
-**Run a formal proof.** Install the OSS CAD Suite, which bundles SBY, Yosys and solvers, and run the FIFO example from the SBY getting-started guide. Run the `nofullskip` task, open the counterexample in a waveform viewer, and find the first cycle where the buffer's count and address difference disagree.
+**Run a formal proof.** Install the OSS CAD Suite (SBY, Yosys and solvers), run the FIFO example from the SBY getting-started guide, and read its counterexample.
 
-**Read the matrix-multiplier best-practices example.** The cocotb documentation walks through a monitor, driver, model and in-order checker for a streaming matrix multiplier, with random stimulus. It is a compact model of a testbench for an accelerator block.
-
-**Read the primary text.** The AMBA AXI specification's section on the valid-ready transport states the rules you assert. For UVM, the reference implementation's source is public in the `uvm-core` repository and the IEEE 1800.2 standard defines it. A widely used textbook on verification methodology, *Writing Testbenches Using SystemVerilog* by Janick Bergeron, covers constrained-random verification and coverage in detail.
-
-**Where this goes next.** The next chapter shows what synthesis builds from your RTL and how the equivalence and gate-level checks relate to the netlist. The timing chapter explains the checks that simulation cannot do, and the test chapter covers testing the manufactured chip.
+**Read the sources.** Accellera's UVM 1.2 User's Guide, section 1.1, describes every UVM part in two pages. The 2024 Wilson Research Group report shows the industry's numbers. *Writing Testbenches Using SystemVerilog* by Janick Bergeron covers constrained-random verification and coverage in depth.

@@ -2,9 +2,16 @@
 title: Timing closure, power integrity and signoff
 summary: How static timing analysis proves a chip meets its clock target across corners and variation, how setup and hold violations are fixed, and what else must pass before tape-out.
 level: advanced
-minutes: 50
+minutes: 25
+format: lessons
 prerequisites: [physical-design-reading-layouts, clocks-and-timing]
-reviewed: 2026-11-27
+needs:
+  - setup, hold, slack and clock skew on one register-to-register path | clocks-and-timing
+  - a gate-level netlist of standard cells, and the Liberty timing library | synthesis-standard-cells
+  - the clock tree, the power grid and routed metal wires of a layout | physical-design-reading-layouts
+  - the files a flow passes along (SDC constraints, SPEF wire data, GDSII) | chip-design-flow-overview
+  - voltage drop in a resistor is current times resistance | voltage-current-resistance
+reviewed: 2026-11-30
 sources:
   - OpenSTA command reference (report_checks, set_clock_uncertainty, set_timing_derate, corner scoping) | https://raw.githubusercontent.com/The-OpenROAD-Project/OpenSTA/master/doc/Commands.md
   - OpenSTA note on crosstalk (SI) delay analysis | https://raw.githubusercontent.com/The-OpenROAD-Project/OpenSTA/master/doc/SIDelayAnalysis.md
@@ -16,259 +23,264 @@ sources:
 
 ## Why this matters
 
-A chip with a 1 GHz target is not "a 1 GHz chip" until someone proves that every one of its millions of register-to-register paths settles within the clock period, in every operating condition the part will meet in the field. That proof is signoff. It is the last gate before the design goes to mask making, and a mistake found after it costs a respin, not an edit.
-
-For AI chips this work is unusually heavy. A matrix engine is a huge array of identical multiply-accumulate units fed by wide buses, so thousands of near-identical paths all sit close to the critical limit at the same time, and fixing one often exposes the next. The array also draws large currents in bursts, so the power-delivery network is under the same stress as the logic: voltage droop slows gates, and sustained current density in thin wires wears them out. The frequency your architecture assumed, and therefore the TOPS figure in the product brief, is decided here.
-
-This chapter assumes you have read about setup, hold and the critical path in the clocks and timing chapter, and about floorplanning, routing and metal layers in the physical design chapter. It extends the same arithmetic to a whole chip with variation, then covers the checks that are not about timing.
+Your accelerator's TOPS figure assumed a clock speed. **Signoff** is the proof, before tape-out, that every path meets that clock in every condition, and that the power wiring and layout are sound. A matrix engine is the hard case: thousands of identical multiply-add paths sit near the limit at once.
 
 ## What you will be able to do
 
-- Define arrival time, required time and slack, and compute setup and hold slack from the numbers in a timing report.
-- Explain why signoff uses static timing analysis (STA) instead of simulating the netlist, and what STA cannot tell you.
-- Say what a process-voltage-temperature (PVT) corner, on-chip variation and common path pessimism removal are, and which corner is the usual worst case for setup and for hold.
-- Choose a fix for a setup violation and a different fix for a hold violation, and say why only one of them can be cured by a slower clock.
-- Estimate how supply droop and wire temperature affect timing and lifetime, using the models in this chapter and stating where they stop being valid.
-- Go through a signoff checklist covering timing, IR drop, electromigration, DRC, LVS, ERC, density, equivalence and ESD.
+- Compute setup and hold slack from a timing report, line by line.
+- Say which corner threatens setup, which threatens hold, and why variation needs margin.
+- Choose a fix for a setup failure and a different one for hold, then name the other signoff checks.
 
-## Core ideas
+## STA times every path at once
 
-### Static timing analysis: checking every path without a testbench
+**Static timing analysis (STA)** adds up gate and wire delays instead of running tests. A gate's output arrives at its latest input's arrival time plus its own delay, so one pass through the netlist times every path, including paths no test would ever exercise.
 
-Static timing analysis (STA) computes the delay of every path through a synchronous design from the gate delays and wire parasitics, and compares each path with the clock edge that captures it. It does not apply input patterns, so it does not matter whether any test ever exercises the path. That is the reason signoff uses it. A simulation with delays annotated (gate-level simulation) only checks the paths your test vectors happen to sensitise, and it is far too slow to cover a full chip. STA covers all paths without needing any input patterns, and is fast enough to run inside optimisation loops, where full circuit simulation would be too slow (Wikipedia, "Static timing analysis"). Gate-level simulation is still run, to check things STA does not see: reset and initialisation, and that the constraints describe what the design really does.
+```figure
+id: sta-graph-arrival
+kind: interactive
+what: A small netlist of three launch flip-flops (A, B, C), six gates (g1 to g6) with their delays in picoseconds, and two capture flip-flops (X, Y). Every gate shows the arrival time at its output, computed as its latest input plus its own delay. The worst path into the selected capture flip-flop (B, g2, g4, g6 into X at first) is drawn in orange, and each capture flip-flop shows its slack against a required time of 1,000 − 70 = 930 ps (+190 ps at X and +430 ps at Y at first). Clicking a gate makes it slower; clicking X or Y traces its worst path.
+teaches: STA needs no test patterns: one forward pass gives every point its latest arrival time, which covers all paths, and the worst path is found by walking back along the latest inputs.
+```
 
-STA has a price. It is only as good as the constraints (the SDC file: clocks, input and output delays, exceptions), and by default it times every topological path, including some that no input can ever activate. Those false paths, and multicycle paths that legitimately have more than one clock period, must be declared by the engineer. The tool trusts the declaration. A wrongly declared false path hides a real failure, which is why exception lists are reviewed like code.
+<details class="more"><summary>More detail: why signoff uses STA, and what it cannot see</summary>
 
-### Arrival time, required time and slack
+STA compares each path with the clock edge that captures it. It applies no input patterns, so it does not matter whether any test exercises the path. A simulation with delays annotated (gate-level simulation) only checks the paths your test vectors happen to sensitise, and it is far too slow for a full chip. STA covers all paths and is fast enough to run inside optimisation loops (Wikipedia, "Static timing analysis"). Gate-level simulation is still run for what STA does not see: reset and initialisation, and whether the constraints describe what the design really does.
 
-Every timing check compares two times at the capture point.
+STA is only as good as its constraints, the **SDC** (Synopsys Design Constraints) file: clocks, input and output delays, and exceptions. By default it times every path in the netlist, including some no input can ever activate. Such **false paths**, and **multicycle paths** that legitimately take more than one clock period, must be declared by the engineer, and the tool trusts the declaration. A wrongly declared false path hides a real failure, which is why exception lists are reviewed like code.
 
-- The **arrival time** is when the data actually gets there.
-- The **required time** is the latest (for setup) or earliest (for hold) time the capturing flip-flop can tolerate.
-- The **slack** is the margin. For a setup check, **slack = required time − arrival time**. For hold, the sign is flipped, so that positive is again good: **hold slack = arrival time − required time**. Positive slack means the check passes. Zero or negative means it fails or has no margin.
+Tools group paths into **path groups**, usually by capturing clock, so a hard clock domain cannot hide behind an easy one. Three summary numbers appear in every closure meeting. **WNS** (worst negative slack) is the most negative slack over all endpoints. **TNS** (total negative slack) is the sum of all negative endpoint slacks. The count of failing endpoints says whether you have one bad path or a systemic problem: WNS −5 ps with TNS −5 ps is a different job from WNS −5 ps with TNS −40 ns.
 
-For a path from flip-flop FF1 to flip-flop FF2 with clock period T, the pieces are these.
+Besides setup and hold there are other timing checks of equal weight: recovery and removal on asynchronous resets (the setup and hold of a reset release), clock-gating checks, and minimum pulse width. STA does not check clock-domain crossings, functional correctness or power-up sequencing; other tools and tests cover those.
 
-Setup (data must settle before the next capture edge):
+</details>
 
-- arrival = launch clock latency + clock-to-Q delay + combinational path delay
-- required = T + capture clock latency − clock uncertainty − setup time of FF2 + clock reconvergence credit (explained below)
+## Slack: required minus arrival
 
-Hold (data must not change too soon after the same edge that FF2 is capturing):
-
-- arrival = launch clock latency + clock-to-Q delay + shortest combinational path delay
-- required = capture clock latency + hold time of FF2 + hold uncertainty − clock reconvergence credit
-
-Two things about these equations matter more than the algebra. First, **clock latency** is the delay from the clock source to each flip-flop's clock pin. Once the clock tree is built (the design is in the "propagated clock" state), the two flip-flops have different latencies, and the difference is the skew. Second, **hold does not contain T**. A hold check compares two events caused by the same clock edge, so no change of clock frequency can fix it.
-
-**Clock uncertainty** is a margin you subtract on purpose. It covers clock jitter (edge-to-edge variation of the clock source) and any skew or modelling error you do not want to analyse in detail. OpenSTA's `set_clock_uncertainty` describes it as "the uncertainty or jitter in a clock", and it can be given separately for setup and for hold.
-
-Three summary numbers appear in every closure meeting. **WNS** (worst negative slack) is the most negative slack over all endpoints. **TNS** (total negative slack) is the sum of all negative endpoint slacks, so it measures how much of the design is failing. The number of failing endpoints says whether you have one bad path or a systemic problem. A design with WNS of −5 ps and TNS of −5 ps is a different job from one with WNS of −5 ps and TNS of −40 ns.
-
-A related point: tools group paths into **path groups**, usually by capturing clock, so that a hard clock domain cannot hide behind an easy one. Besides setup and hold there are other timing checks at the same level of importance: recovery and removal on asynchronous resets (the setup and hold of a reset release), clock-gating checks, and minimum pulse width.
+Setup slack compares the long path with the next clock edge at the capturing flip-flop; hold slack compares the shortest path with the same edge. Drag FF2's clock later: setup gains exactly what hold loses. Drag the period: only setup moves.
 
 ```figure
 id: slack-timeline
-kind: timing
-what: Two clock waveforms, launch clock and capture clock, drawn for the worked example (period 1000 ps, launch latency 420 ps, capture latency 418 ps after the early derate). Below them a data-arrival bar starting at 420 ps, adding clock-to-Q 210 ps and the five logic stages (105, 147, 168, 84, 210 ps), ending at 1344 ps. A vertical line marks the required time 1328 ps, with the 16 ps gap labelled slack = -16 ps. The setup time, the 50 ps uncertainty and the 30 ps CRPR credit are shown as small steps between the capture edge and the required time.
-teaches: Where each term of the setup equation sits on a time axis, and that slack is the gap between where the data arrives and the latest point the capture flop allows.
+kind: interactive
+what: A time axis from 0 to 2,000 ps with three clock rows (the clock at its source, at FF1 after 400 ps of latency, and at FF2 after 440 ps), then two bars. The setup bar starts at FF1's edge with clock-to-Q (200 ps) and logic (680 ps), arriving at 1,280 ps; the required time 1,320 ps sits before FF2's next edge, minus 50 ps of uncertainty and a 70 ps setup time, and a bracket shows setup slack +40 ps. The hold bar is the short path (clock-to-Q plus a 30 ps buffer) arriving at 630 ps against FF2's same edge plus 20 ps hold time and 20 ps hold uncertainty (480 ps): hold slack +150 ps. Orange bars drag the end of the logic, FF2's clock edge and the clock period; two slack meters at the bottom turn red when negative.
+teaches: Setup slack = required − arrival against the next edge; hold slack = arrival − required against the same edge, so the period never appears in hold; and clock skew trades setup slack for hold slack one for one.
 ```
 
-### Corners: one design, many chips and many conditions
+<details class="more"><summary>More detail: the two equations, term by term</summary>
 
-Delays are not fixed numbers. They depend on how the transistors were made (process), the supply voltage at the cell, and the temperature. A **corner** is one fixed combination of these, for example "slow process, low voltage, high temperature". Foundries characterise the standard cells at each corner and ship a Liberty (.lib) file per corner. STA is then run at each corner and the design must pass at all of them.
+For a path from flip-flop FF1 to FF2 with clock period T:
 
-The reasoning is directional. For a **setup** check you want the slowest data and the earliest capture clock, so the usual worst case is the slow-process corner at low voltage. For a **hold** check you want the fastest data, so the worst case is the fast-process corner at high voltage. The temperature that is worst depends on the process: in some advanced processes at low supply voltage, cells are slower when cold than when hot (called temperature inversion), so the cold corner can be the worst setup corner. A signoff engineer takes the corner list from the foundry's signoff guidance and does not assume that "hot is worst".
+**Setup** (data must settle before the next capture edge):
 
-Corners multiply with **modes**. A mode is a way the chip is used, with its own clocks and constraints: functional, scan shift, scan capture, low-power. Analysing every useful mode-and-corner combination (a "scenario") at once is **multi-mode multi-corner (MMMC)** analysis. A large AI SoC can have dozens of scenarios, and each needs its own run or its own slice of one. Only constraints that describe an operating point (derates, input and output delays, uncertainty, clock latency) can be scoped to a corner. Clocks and exceptions belong to the mode (this scoping rule is from the OpenSTA documentation, and commercial tools use the same idea).
+- arrival = launch clock latency + clock-to-Q + logic delay + wire delay
+- required = T + capture clock latency − clock uncertainty − setup time of FF2 (+ the shared-clock credit of the next lesson)
+- setup slack = required − arrival
 
-### On-chip variation and common path pessimism removal
+**Hold** (data must not change too soon after the edge FF2 is capturing):
 
-A corner treats the whole die as one chip. Real chips are not uniform: two identical gates a few millimetres apart differ in speed because of local process variation, local voltage drop and local temperature. This **on-chip variation (OCV)** matters most where launch and capture clocks take different branches of the tree.
+- arrival = launch clock latency + clock-to-Q + shortest logic delay + wire delay
+- required = capture clock latency + hold time of FF2 + hold uncertainty (− the shared-clock credit)
+- hold slack = arrival − required, so that positive is again good
 
-The simplest model is a flat derate. For setup, launch-clock and data paths are multiplied by a factor above 1 (late) and the capture-clock path by a factor below 1 (early). OpenSTA's `set_timing_derate -late` and `-early` do exactly this, and can be restricted to clock or data paths, cells or nets. Flat derates are pessimistic, because they assume every cell on a path is worst at the same time. A long path averages over many cells, so statistical models replace the flat factor: **AOCV** (advanced OCV) uses derate tables indexed by logic depth, and **POCV** (parametric OCV) models each cell delay as a mean and a standard deviation, taken from the library, and combines them along the path. Which one a project uses is a signoff-methodology decision that comes with the process; the course does not need you to choose.
+**Clock latency** is the delay from the clock source to a flip-flop's clock pin. Once the clock tree is built ("propagated clock"), each flip-flop has its own latency, and the difference (capture minus launch) is the **skew**. **Clock uncertainty** is a margin subtracted on purpose for jitter and for skew you do not model in detail; OpenSTA's `set_clock_uncertainty` describes it as "the uncertainty or jitter in a clock", and it can be set separately for setup and for hold.
 
-Derating creates a logical problem. The launch and capture clock paths usually share a stretch of tree from the clock root to a branch point. A buffer in that stretch cannot be both slow and fast for the same edge, but the late and early derates have just treated it that way. **Common path pessimism removal (CPPR)**, also called CRPR (clock reconvergence pessimism removal), adds the unjustified difference back: the common delay times the difference between the late and early derates. It appears as its own line in timing reports ("clock reconvergence pessimism"). If you use flat derates and forget CRPR, you will see hundreds of picoseconds of false violation on a clock that is largely shared.
+In the drawing, the nominal path gives setup: 400 + 200 + 680 = 1,280 ps against 1,000 + 440 − 50 − 70 = 1,320 ps, slack **+40 ps**. Hold: 400 + 200 + 30 = 630 ps against 440 + 20 + 20 = 480 ps, slack **+150 ps**.
 
-Note the direction of the two checks again. Setup derates data and launch clock late and capture clock early. Hold does the reverse: launch clock and data early, capture clock late.
+**What "meeting timing" means for a frequency target.** In every signoff scenario, setup and hold worst slack are zero or better after uncertainty, variation margins and the shared-clock credit, and every exception has been reviewed. A path's fastest period is T − slack, provided the margins and skew do not change with T. The chip's frequency is set by the worst path over all scenarios. Speed grades sold to customers come from testing each part (next chapter), not from the signoff number.
+
+</details>
+
+## Corners and on-chip variation
+
+Delays change with **process, voltage and temperature (PVT)**. A **corner** is one fixed mix: slow transistors at low voltage threaten setup; fast ones at high voltage threaten hold. Gates on one die also differ, so tools add **on-chip variation (OCV)** margins, then give back the margin double-counted on the clock path both flip-flops share.
 
 ```figure
 id: ocv-common-path
-kind: diagram
-what: A clock tree drawn from a root buffer. A shared trunk of delay 300 ps ends at a branch buffer; one leaf branch (nominal 100 ps) goes to FF1's clock pin and another (nominal 140 ps) to FF2's clock pin. Two copies of the trunk are annotated for the setup check: x1.05 on the launch side (315 ps) and x0.95 on the capture side (285 ps), with a bracket showing the 30 ps difference labelled CRPR credit. FF1 and FF2 are joined by a data path box.
-teaches: Why the shared part of the clock path cannot be both late and early, and how the CRPR credit is computed as common delay times (late derate minus early derate).
+kind: interactive
+what: Two corner chips at the top (slow process, low voltage, checking setup; fast process, high voltage, checking hold). Below, a clock tree drawn to scale: a shared trunk (300 ps in the slow corner, 180 ps in the fast) ending at a draggable orange branch point, then a leaf to FF1 (100 or 60 ps) and a leaf to FF2 (140 ps), and the data path from FF1 to FF2. With margins on, each leaf and flip-flop latency shows its ×1.05 or ×0.95 factor, and a green bracket on the trunk shows the credit (trunk × 0.10). At the bottom, three clickable slack meters: nominal (+40 setup, +10 hold), with margins (−46, −24.5) and with the credit (−16, −6.5).
+teaches: Setup is checked at the slow corner and hold at the fast corner; variation margins can turn a passing path into a failing one; and the shared part of the clock path earns back its double-counted margin, more so the more the two paths share.
 ```
 
-### Crosstalk-induced delay
+<details class="more"><summary>More detail: corners, modes, variation models and the shared-clock credit</summary>
 
-Neighbouring wires are coupled by capacitance. When a net switches while its neighbour (the aggressor) switches at the same time, the coupling capacitor changes the net's effective delay. The OpenSTA note on SI delay analysis states the rule used for signoff: for max (setup) analysis, aggressors switch in the opposite direction to the victim, which slows the victim's edge; for min (hold) analysis, they switch in the same direction, which speeds it up. Delay calculation first treats coupling as capacitance to ground, then a second pass adds the extra delay for each victim from the aggressors that can plausibly switch in the same time window. This is why a route that met timing in the layout tool can fail in signoff STA with extracted coupling data, and why routers are told to space or shield sensitive nets.
+Foundries characterise the standard cells at each corner and ship a Liberty (.lib) file per corner; STA runs at each and the design must pass all of them. The usual worst case for **setup** is the slow-process corner at low voltage; for **hold**, the fast-process corner at high voltage. The worst temperature depends on the process: in some advanced processes at low supply voltage, cells are slower when cold (**temperature inversion**), so the cold corner can be the worst setup corner. Take the corner list from the foundry's signoff guidance; do not assume "hot is worst".
 
-### The closure loop: fixing setup and hold
+Corners multiply with **modes** (functional, scan shift, scan capture, low-power), each with its own clocks and constraints. Analysing every useful mode-and-corner pair (a **scenario**) is **multi-mode multi-corner (MMMC)** analysis; a large AI chip can have dozens of scenarios. In OpenSTA, only operating-point constraints (derates, input and output delays, uncertainty, clock latency) can be scoped to a corner; clocks and exceptions belong to the mode.
 
-**Timing closure** is the iterative process of making all slacks non-negative. Signoff STA finds violations; the engineer and the tools change the netlist or layout; the design is re-extracted and re-timed. Late changes are made as **engineering change orders (ECOs)**: small edits to the placed and routed design (swap a cell, insert a buffer) that leave almost everything else untouched, so the work already verified stays valid.
+**On-chip variation.** The simplest model is a flat **derate**: for setup, launch clock and data delays × a factor above 1 (late), capture clock × a factor below 1 (early); hold is the reverse. OpenSTA's `set_timing_derate -late` and `-early` do this, for clock or data paths, cells or nets. Flat derates assume every cell is worst at once, which is pessimistic on long paths, so statistical models replace them: **AOCV** (advanced OCV) uses derate tables indexed by logic depth, and **POCV** (parametric OCV) gives each cell delay a mean and a standard deviation from the library. The choice comes with the process.
 
-Setup fixes make the failing path faster, or give it more time:
+**Common path pessimism removal (CPPR)**, also called CRPR (clock reconvergence pessimism removal), fixes a contradiction: a buffer in the shared trunk cannot be late for the launch and early for the capture of the same edge. The credit is the shared delay times (late − early derate) and appears in reports as "clock reconvergence pessimism". Forget it and a mostly shared clock shows hundreds of picoseconds of false violation.
 
-| Fix | What it does | Cost |
-|---|---|---|
-| Upsize or swap to a lower-threshold-voltage cell | Stronger drive or faster transistors | Area, and leakage if threshold is lowered |
-| Buffering or restructuring | Splits a long or heavily loaded net, removes logic levels | Area, power |
-| Better placement or routing | Shorter wires, less resistance, a wider or higher-layer route | Routing resources |
-| Useful skew | Delay the capture clock or advance the launch clock a little | Takes slack from the next stage, so it needs checking |
-| Change the RTL | Move a register, add a pipeline stage | Latency, area, and a redo of verification |
+**Worked setup check, slow corner** (constructed numbers, not from any real process). T = 1,000 ps; trunk 300 ps, leaf to FF1 100 ps, leaf to FF2 140 ps; derates × 1.05 late, × 0.95 early; uncertainty 50 ps; setup 70 ps.
 
-Hold fixes make the shortest path slower. The usual one is inserting delay cells or buffers on the failing path, close to the capture flip-flop so as not to disturb setup elsewhere. The cost is area and power for the extra cells, and a new setup check on that same path. A hold buffer on a path whose setup slack is only a few picoseconds simply moves the violation to setup.
+1. Launch clock: 400 × 1.05 = **420 ps**. Clock-to-Q: 200 × 1.05 = **210 ps**.
+2. Logic, nominal 100, 140, 160, 80, 200 ps: derated 105, 147, 168, 84, 210, sum **714 ps**. Each stage delay includes its wire.
+3. **Arrival** = 420 + 210 + 714 = **1,344 ps**.
+4. Capture clock: 440 × 0.95 = 418 ps. Credit: 300 × (1.05 − 0.95) = **30 ps**.
+5. **Required** = 1,000 + 418 − 50 + 30 − 70 = **1,328 ps**. **Slack = −16 ps**; without the credit, −46 ps.
 
-The key asymmetry is this. A setup violation can always be cured, in the last resort, by lowering the clock frequency, because T is in the setup equation. A hold violation cannot, because T is not in the hold equation. A chip with a setup failure can be sold at a lower speed grade. A chip with a hold failure may not work at any speed, and since it depends on the fast corner it can fail in one part from the wafer and not another. Hold fixing therefore has to be finished before tape-out, and the hold corners are checked as strictly as the setup ones.
+**Worked hold check, fast corner.** Trunk 180 ps, leaf to FF1 60 ps, leaf to FF2 140 ps; hold derates × 0.95 on launch and data, × 1.05 on capture; one 30 ps buffer; clock-to-Q 100 ps; hold 20 ps; hold uncertainty 20 ps.
 
-```figure
-id: closure-loop
-kind: diagram
-what: A loop diagram: place and route output feeds parasitic extraction (SPEF), then MMMC signoff STA, which produces a report of violations. From there two arrows lead to fix actions: setup fixes (upsize, buffer, restructure, useful skew) and hold fixes (insert delay buffers), both entering an ECO step, which feeds back into extraction. A decision diamond "WNS and hold slack >= 0 in every scenario?" exits the loop to signoff when the answer is yes.
-teaches: Timing closure is a loop that ends only when every scenario passes; each ECO changes parasitics, so the analysis is re-run on the changed design.
-```
+1. **Arrival** = 240 × 0.95 + 100 × 0.95 + 30 × 0.95 = 228 + 95 + 28.5 = **351.5 ps**.
+2. Capture clock: 320 × 1.05 = 336 ps. Credit: 180 × 0.10 = 18 ps.
+3. **Required** = 336 + 20 + 20 − 18 = **358 ps**. **Hold slack = −6.5 ps**, and the period appears nowhere.
 
-### Power integrity: IR drop
+**Crosstalk.** Neighbouring wires are coupled by capacitance. The OpenSTA note on signal-integrity delay states the signoff rule: for max (setup) analysis, aggressor wires switch opposite to the victim, slowing it; for min (hold), they switch the same way, speeding it up. This is why a route that met timing in the layout tool can fail signoff STA with extracted coupling, and why routers space or shield sensitive nets.
 
-The logic assumes the supply it was characterised at. The real supply at a cell is the supply pin voltage minus the drop across the power network, which is a resistor mesh (package, bumps, thick top metal, thin lower-metal straps and rails) carrying current. **IR drop** is that voltage loss, I × R.
+</details>
 
-- **Static IR drop** uses average current. It exposes weak spots in the grid: not enough straps or vias, or a cell cluster far from a bump.
-- **Dynamic IR drop** uses current as a function of time, from switching activity in a particular vector or workload. It adds the effect of fast current changes through inductance and the on-die capacitance that supplies charge (decoupling cells and the capacitance of the logic itself). A chip that is fine on average can droop badly in the few cycles when a matrix engine switches on.
+## Read a timing report line by line
 
-A voltage lower at the cell makes the cell slower, which feeds directly into the setup analysis. A simple model for the effect is the alpha-power law (Sakurai and Newton, 1990): gate delay ∝ V / (V − V<sub>t</sub>)<sup>α</sup>, where V<sub>t</sub> is the threshold voltage and α is a fitted exponent. This is a model, not a law, and the parameters here are illustrative, not from any process. Take V = 0.75 V, V<sub>t</sub> = 0.30 V, α = 1.3. If a block draws 4 A through an effective grid-plus-package resistance of 6 mΩ, the drop is 4 × 0.006 = 24 mV, or 3.2 % of the supply. The cell sees 0.726 V, and the model gives a delay increase of about 3.9 %. A 50 mV drop under the same assumptions would cost about 8.8 %. On a 700 ps path that is about 27 ps, more than the 16 ps violation in the worked example below. This is why signoff either timing-analyses with voltage-drop-aware delays or reserves a margin for it, and why IR drop signoff and timing signoff are linked.
-
-Fixes are physical: more or wider straps, more vias, more bumps near hot spots, decoupling-capacitor cells where dynamic drop is worst, and spreading the cells that switch together.
-
-```figure
-id: ir-drop-map
-kind: layout
-what: A top-view colour map of a 10 mm x 10 mm die, supply bumps shown as dots on a regular grid, with a heat-map overlay of voltage drop from 0 mV (blue) to 40 mV (red). The drop is highest in a rectangle in the middle labelled "matrix engine, 4 A", far from bumps, and lower near the die edge. A legend gives the colour scale in mV and the 3.2 % budget line at 24 mV.
-teaches: How to read an IR drop map: hot spots appear where high current density meets a long path to the nearest bump, and the fix is wherever the map is red.
-```
-
-### Electromigration
-
-**Electromigration (EM)** is the slow movement of metal atoms in a wire pushed by the electron flow, which eventually opens a void (open circuit) or builds a hillock (short). It is a wear-out mechanism: the chip passes every test on day one and fails after years. Black's equation, an empirical model from J. R. Black's 1969 papers, gives the median time to failure of a simple single-segment wire:
-
-MTF = A / jⁿ × exp(E<sub>a</sub> / kT)
-
-with j the current density, E<sub>a</sub> the activation energy, k Boltzmann's constant (8.617 × 10⁻⁵ eV/K) and T the absolute temperature. Black's original exponent was 2. The Lienig et al. text (chapter 2) reports that later work uses n close to 1 where growth of a void limits life and close to 2 where nucleation does, and gives for copper an activation energy around 0.9 eV with n between 1.1 and 1.3, noting that A and E<sub>a</sub> are specific to a technology and that the equation was built for simple wires and does not apply directly to complete routed nets.
-
-Even so, it shows the shape of the risk. With E<sub>a</sub> = 0.9 eV, raising a wire from 105 °C to 115 °C shortens its expected life by exp[(0.9 / 8.617×10⁻⁵) × (1/378.15 − 1/388.15)] = 2.04 times. Keeping the same life at 115 °C needs the current density cut to about 0.55 of its value if n = 1.2. Doubling the current density with n = 1.2 cuts life to 2<sup>−1.2</sup> = 0.44 of its value. Wire width, current and temperature are therefore linked, and the hot spots from the IR drop map are often the same places.
-
-Foundries turn this into design rules: a maximum current per wire width, per layer and per temperature, with a lifetime target at a stated junction temperature. Signoff EM tools compute the actual average, RMS and peak currents in every segment from the activity data and check them against those limits. Two refinements matter in practice. Very short wires tolerate more current density, described by the Blech product (current density times length has a threshold below which the wire is effectively immune). And alternating current partly heals the damage, which is why clock and signal wires have different limits from supply wires, which carry current in one direction.
-
-### Physical and logical checks
-
-Timing and power are not the whole signoff. Each of these checks is run on the final layout and must be clean, or have a waiver that a person has justified in writing.
-
-| Check | Question it answers |
-|---|---|
-| **DRC** (design rule check) | Does every shape in the layout obey the foundry's geometric rules (width, spacing, enclosure, density, antenna rules)? |
-| **LVS** (layout versus schematic) | Does the circuit extracted from the layout match the netlist: same devices, same connections? |
-| **ERC** (electrical rule check) | Floating gates, shorted power rails, missing well ties, nets driven by two outputs |
-| **Density** | Is metal and poly density within the foundry's window everywhere? Planarisation during manufacture needs it |
-| **Logic equivalence (LEC)** | Is the final netlist, after ECOs and optimisations, logically the same function as the signed-off RTL or the previous netlist? |
-| **Reliability and ESD** | Do I/O cells and protection structures meet the electrostatic-discharge targets, and is latch-up prevented? |
-
-DRC and LVS answer different questions. A layout can be geometrically legal and yet connect the wrong things (clean DRC, failing LVS), or wire up exactly the right circuit with a shape that breaks a spacing rule (clean LVS, failing DRC). **Antenna rules** limit how much metal is connected to a transistor gate without a path to the substrate during manufacture, because plasma etching can charge long wires and damage the gate oxide. ESD protection is tested on the finished parts to published standards: component-level human body model (JS-001) and charged device model (JS-002), joint standards of the ESD Association and JEDEC.
-
-### What "meeting timing" means for a frequency target
-
-A frequency target is met when, in every signoff scenario, setup WNS and hold WNS are zero or better after clock uncertainty, derating and CRPR are applied, and the exceptions have been reviewed. The achievable frequency for a path is the period at which its slack is zero: T<sub>min</sub> = T − slack, provided that the uncertainty, derates and skew do not change with T. The frequency of the chip is set by the worst path across all scenarios. Speed grades sold to customers are a separate matter, covered in the next chapter, Design for test, yield and binning: they come from testing each part, not from the signoff number.
-
-## Worked example: slack with derates and CRPR
-
-All numbers below are constructed for this chapter to show the arithmetic. They are not from any real process. The check is a flop-to-flop path in a slow, low-voltage corner, clock period T = 1000 ps (1 GHz).
-
-**Clock tree.** The two clock paths share a 300 ps trunk. The leaf branch to FF1 is 100 ps nominal, so the launch latency is 400 ps, and the leaf to FF2 is 140 ps, a capture latency of 440 ps. Derates for setup: launch clock and data × 1.05, capture clock × 0.95. Clock uncertainty (setup) is 50 ps. FF2's setup time is 70 ps.
-
-1. Launch clock arrival: 400 × 1.05 = **420 ps**.
-2. Clock-to-Q of FF1: 200 × 1.05 = **210 ps**.
-3. Logic, nominal stage delays 100, 140, 160, 80 and 200 ps (sum 680). Derated: 105, 147, 168, 84 and 210 ps, sum **714 ps**.
-4. **Data arrival** = 420 + 210 + 714 = **1344 ps**.
-5. Capture clock: 440 × 0.95 = 418 ps.
-6. CRPR credit: the trunk is 300 ps. Late, 300 × 1.05 = 315 ps. Early, 300 × 0.95 = 285 ps. Credit = 315 − 285 = **30 ps**.
-7. **Required** = 1000 + 418 − 50 (uncertainty) + 30 (CRPR) − 70 (setup) = **1328 ps**.
-8. **Slack** = 1328 − 1344 = **−16 ps**. The path fails. Without the CRPR credit it would be −46 ps, which shows how much pessimism the credit removes.
-
-The failing path can only run at T − slack = 1000 + 16 = 1016 ps, which is 984 MHz. To fix it, upsize the 200 ps stage so that its nominal delay drops to 180 ps, which is 189 ps derated, 21 ps less. New arrival = 1323 ps and the slack becomes 1328 − 1323 = **+5 ps**. If you had instead moved the clock tree to give FF2 more latency, you would have created risk for the hold check between the same two flops.
-
-**Hold at the fast corner.** The same two flops, now at the fast, high-voltage corner with smaller delays. The shared trunk is 180 ps, FF1's leaf is 60 ps and FF2's leaf is 140 ps (more skew than before). Derates for hold: launch clock and data × 0.95, capture clock × 1.05. The shortest logic is one buffer of 30 ps, clock-to-Q is 100 ps, FF2's hold time is 20 ps and the hold uncertainty is 20 ps.
-
-1. Launch clock: (180 + 60) × 0.95 = 228 ps. Clock-to-Q: 100 × 0.95 = 95 ps. Buffer: 30 × 0.95 = 28.5 ps. **Arrival** = 228 + 95 + 28.5 = **351.5 ps**.
-2. Capture clock: (180 + 140) × 1.05 = 336 ps. CRPR credit: 180 × (1.05 − 0.95) = 18 ps.
-3. **Required** = 336 + 20 + 20 − 18 = **358 ps**.
-4. **Hold slack** = 351.5 − 358 = **−6.5 ps**. It fails, and the clock period appears nowhere in the calculation.
-
-Insert one delay cell of nominal 20 ps on the path: 20 × 0.95 = 19 ps of extra min delay, so the slack becomes −6.5 + 19 = **+12.5 ps**. Then re-check this path's setup slack at the slow corner, because the same cell adds delay there too (at the slow corner the cell is slower, so the added delay is larger).
-
-## How to read a timing report
-
-A report from an STA tool (this layout is OpenSTA's `report_checks`, and commercial tools print the same sections in a similar order) is a table of one path. Read it in this order.
-
-1. **The header.** Startpoint and endpoint, the clock for each, the path group, and the path type: `max` is setup and `min` is hold.
-2. **The launch half.** A "clock network delay (propagated)" line gives the launch latency. Then the cells, one per line, each with the delay of that stage (Delay) and the cumulative time (Time). The `^` and `v` marks mark a rising or falling transition. The last line is "data arrival time".
-3. **The capture half.** The capture clock edge (the next edge, at T, for setup), the capture network delay, "clock uncertainty" (negative for setup), and "clock reconvergence pessimism" (positive credit). For a flop, a "library setup time" line, which is negative because it reduces the available time. The total is "data required time".
-4. **The last line.** `slack (MET)` or `slack (VIOLATED)`. The slack is the required time minus the arrival time for setup.
-
-A fixed way to work through a report is to look at the largest single delay lines first (a cell with a large fanout or a long wire), then the skew between the launch and capture latency, then the uncertainty and CRPR lines. If a hold report has a launch latency much smaller than the capture latency, the cause is skew and not the logic, so hold buffers will be a patch while the clock tree remains the real problem. If you run OpenSTA, the `-format full_clock` option in `report_checks` expands the clock path cell by cell so you can see where launch and capture diverge.
+A timing report prints one path as the equation, one term per line. The launch half sums to the **data arrival time**, the capture half to the **data required time**, and the last line is the slack. Click each line.
 
 ```figure
 id: timing-report-annotated
-kind: table-visual
-what: A setup timing report laid out as the worked example, one line per row with columns Delay, Time and a description: clock network delay (propagated) 420.0, FF1/CK, FF1/Q 210.0 -> 630.0, five logic cells with delays 105.0, 147.0, 168.0, 84.0, 210.0 ending at data arrival time 1344.0; then capture clock edge 1000.0, clock network delay 418.0, clock uncertainty -50.0, clock reconvergence pessimism +30.0, library setup time -70.0, data required time 1328.0, and a final slack (VIOLATED) -16.0. Coloured brackets mark launch half, capture half and the slack line.
-teaches: How to read a timing report from top to bottom and where each term of the setup equation appears as a line.
+kind: interactive
+what: The worked setup path as an OpenSTA-style report_checks listing in picoseconds, with Delay, Time and Description columns: clock network delay (propagated) 420.0, FF1/Q 210.0 to 630.0, five cells (105.0, 147.0, 168.0, 84.0, 210.0) to data arrival time 1344.0; then the capture clock edge 1000.0, clock network delay 418.0, clock uncertainty −50.0, clock reconvergence pessimism 30.0, library setup time −70.0, data required time 1328.0 and slack (VIOLATED) −16.0. Blue and orange bars mark the launch and capture halves. Clicking a line explains it and lights up its term in the slack equation; a switch shows the fast-corner hold report (path type min, slack −6.5).
+teaches: How to read a timing report from top to bottom, and which line is which term of the setup and hold equations.
 ```
+
+<details class="more"><summary>More detail: the order to read a report in</summary>
+
+This layout is OpenSTA's `report_checks`; commercial tools print the same sections in a similar order.
+
+1. **The header.** Startpoint and endpoint, the clock for each, the path group and the path type: `max` is setup, `min` is hold.
+2. **The launch half.** "Clock network delay (propagated)" is the launch latency. Then one line per cell output, with that stage's delay (Delay) and the running total (Time); `^` and `v` mark a rising or falling transition. By default each cell line includes the wire into that cell; `-fields input_pin` adds lines for the cell inputs as well. The half ends at "data arrival time".
+3. **The capture half.** The capture edge (at T for setup, at 0 for hold), the capture network delay, "clock uncertainty", "clock reconvergence pessimism" and the "library setup time" (negative, because it shortens the time available). It ends at "data required time".
+4. **The last line.** `slack (MET)` or `slack (VIOLATED)`.
+
+Work through a report in a fixed order: the largest single delay lines first (a cell with a large fanout or a long wire), then the skew between launch and capture latency, then the uncertainty and credit lines. If a hold report shows a launch latency much smaller than the capture latency, the cause is skew, not logic, and hold buffers only patch the clock tree's problem. `report_checks -format full_clock` expands the clock path cell by cell, so you can see where launch and capture diverge.
+
+</details>
+
+## Fix setup and hold differently
+
+**Timing closure** is the loop of finding violations, changing the design and re-checking. Setup needs a faster long path, fewer cells per cycle or a slower clock. Hold needs more delay on the short path; no clock period can fix it.
+
+```figure
+id: closure-loop
+kind: interactive
+what: A loop of three boxes (extract wire delays, STA at every corner, fix as an engineering change order) above two slack meters for the worked path, setup at the slow corner (−16 ps) and hold at the fast corner (−6.5 ps). Five clickable fix cards, each with its cost: upsize the slowest cell (setup +5), add a pipeline register (setup +278), delay FF2's clock by 20 ps (setup +3, hold −27.5), slow the clock to 1,016 ps (setup 0, hold unchanged), add a 20 ps delay cell on the short path (hold +12.5). A panel says whether both checks pass.
+teaches: Setup and hold need different fixes; useful skew trades one for the other; slowing the clock cannot fix hold; every fix is another trip round the loop.
+```
+
+<details class="more"><summary>More detail: the fix list, engineering change orders and the hold asymmetry</summary>
+
+Late changes are made as **engineering change orders (ECOs)**: small edits to the placed and routed design (swap a cell, insert a buffer) that leave almost everything else untouched, so verified work stays valid. Each ECO changes the wires, so the design is re-extracted (wire resistance and capacitance, written as **SPEF**, the Standard Parasitic Exchange Format) and re-timed.
+
+| Setup fix | What it does | Cost |
+|---|---|---|
+| Upsize, or swap to a lower-threshold-voltage cell | Stronger drive or faster transistors | Area, and leakage if the threshold is lowered |
+| Buffering or restructuring | Splits a long or heavily loaded wire, removes logic levels | Area, power |
+| Better placement or routing | Shorter wires, a wider or higher-layer route | Routing resources |
+| Useful skew | Delay the capture clock or advance the launch clock | Takes slack from hold and from the next stage |
+| Change the RTL (register-transfer level code) | Move a register, add a pipeline stage | Latency, area, and re-verification |
+
+In the worked example, upsizing the 200 ps stage to 180 ps nominal (189 ps derated, 21 ps less) brings arrival to 1,323 ps and slack to **+5 ps**. The failing path could also run at T − slack = 1,016 ps, which is 984 MHz.
+
+Hold fixes make the shortest path slower: delay cells or buffers, placed close to the capture flip-flop so as not to disturb other paths. One 20 ps delay cell adds 20 × 0.95 = 19 ps at the fast corner: −6.5 + 19 = **+12.5 ps**. Then re-check that path's setup at the slow corner, where the cell is slower still; a hold buffer on a path with only a few picoseconds of setup slack just moves the violation.
+
+**The asymmetry.** A setup failure can always be cured by a slower clock, because T is in the setup equation, and such a chip can be sold at a lower speed grade. A hold failure cannot: T is not in the hold equation, and since hold depends on the fast corner, it can fail in one part from a wafer and not another. Hold fixing must be finished before tape-out.
+
+</details>
+
+## IR drop and electromigration
+
+The power wiring is a resistor network. Current through it loses voltage (**IR drop**, current × resistance), and lower voltage makes gates slower. Current also slowly pushes metal atoms along a wire (**electromigration**, EM) until it breaks, years later.
+
+```figure
+id: ir-drop-em
+kind: interactive
+what: Left, a supply bump at 0.75 V, the grid and package resistance (6 mΩ, clickable to double the power straps and halve it), and a matrix-engine block whose current is dragged along a 0 to 8 A scale. Read-outs give the drop (24 mV, 3.2 % at 4 A), the voltage the cells see (0.726 V) and a 700 ps path bar that grows by the extra delay (about 28 ps, 3.9 %). Right, a copper wire with electrons drawn on it, a temperature scale (85 to 125 °C) and a current-density scale (0.5 to 2 times) to drag, and a log bar of expected life relative to 105 °C and 1 times: 0.49 at 115 °C, 0.44 at twice the current.
+teaches: IR drop takes voltage from the cells and so takes timing slack; electromigration life falls faster than current rises and roughly halves for each 10 °C here; both are checked at signoff.
+```
+
+<details class="more"><summary>More detail: static and dynamic drop, the delay model and Black's equation</summary>
+
+- **Static IR drop** uses average current. It finds weak spots in the grid: too few straps or vias, or cells far from a supply bump.
+- **Dynamic IR drop** uses current over time from a particular workload. It adds fast current changes through inductance, and the on-die capacitance that supplies charge (decoupling cells and the logic itself). A chip that is fine on average can droop badly in the few cycles when a matrix engine switches on.
+
+A simple model of the slowdown is the alpha-power law (Sakurai and Newton, 1990): gate delay ∝ V / (V − V<sub>t</sub>)<sup>α</sup>, with V<sub>t</sub> the threshold voltage and α a fitted exponent. It is a model, not a law, and these parameters are illustrative: V = 0.75 V, V<sub>t</sub> = 0.30 V, α = 1.3. A block drawing 4 A through 6 mΩ loses 4 × 0.006 = 24 mV (3.2 %); cells at 0.726 V are about 3.9 % slower, about 28 ps on a 700 ps path, more than the 16 ps the worked path was short. A 50 mV drop costs about 8.8 %, about 61 ps on the same path. This is why signoff either times with voltage-drop-aware delays or reserves a margin. Fixes are physical: more or wider straps, more vias, more bumps near hot spots, decoupling cells, and spreading cells that switch together.
+
+**Black's equation**, an empirical model from J. R. Black's 1969 papers, gives the median time to failure of a simple wire: MTF = A / j<sup>n</sup> × exp(E<sub>a</sub> / kT), with j the current density, E<sub>a</sub> the activation energy, k Boltzmann's constant (8.617 × 10⁻⁵ eV/K) and T the absolute temperature. Black's exponent was 2. Lienig et al. (chapter 2) report n near 1 where void growth limits life and near 2 where void nucleation does, and for copper E<sub>a</sub> around 0.9 eV with n between 1.1 and 1.3; A and E<sub>a</sub> are specific to a technology, and the equation does not apply directly to whole routed nets.
+
+With E<sub>a</sub> = 0.9 eV, 105 °C to 115 °C shortens life by exp[(0.9 / 8.617×10⁻⁵) × (1/378.15 − 1/388.15)] = 2.04 times; keeping the same life needs the current density cut to about 0.55 if n = 1.2. Doubling current density with n = 1.2 leaves 2<sup>−1.2</sup> = 0.44 of the life.
+
+Foundries turn this into rules: a maximum current per wire width, per layer and per temperature, for a lifetime target. Signoff EM tools compute average, RMS and peak currents in every segment and check them. Very short wires tolerate more (the **Blech product**: current density times length has a threshold below which a wire is effectively immune), and alternating current partly heals damage, so signal and clock wires have different limits from supply wires.
+
+</details>
+
+## The other signoff checks
+
+The final layout must also pass checks on its shapes (**DRC**, design rule check), its connections (**LVS**, layout versus schematic), electrical rules (**ERC**), logic (**LEC**, logic equivalence check) and static-discharge protection (**ESD**). Each catches different mistakes, so passing one says nothing about the others.
+
+```figure
+id: signoff-checklist
+kind: interactive
+what: A row of nine mistakes to plant (wires too close, a missing via, a long antenna wire, a floating input, an ECO that changed the logic, a fast-corner hold failure, a busy block far from the bumps, an overloaded supply strap, an unprotected pad) and a grid of eight check tiles: STA, IR drop, EM, DRC (design rule check), LVS (layout versus schematic), ERC (electrical rule check), LEC (logic equivalence check) and ESD (electrostatic discharge). Planting a mistake turns the checks that catch it red and leaves the rest green; clicking a tile shows the question that check answers.
+teaches: Each signoff check asks a different question, so a design must pass all of them: clean DRC does not mean correct wiring, and correct wiring does not mean correct logic.
+```
+
+<details class="more"><summary>More detail: what each check asks</summary>
+
+Each check runs on the final layout and must be clean, or carry a waiver a person has justified in writing.
+
+| Check | Question it answers |
+|---|---|
+| **DRC** (design rule check) | Does every shape obey the foundry's rules: width, spacing, enclosure, density, antenna? |
+| **LVS** (layout versus schematic) | Does the circuit extracted from the layout match the netlist: same devices, same connections? |
+| **ERC** (electrical rule check) | Floating gates, shorted power rails, missing well ties, nets driven by two outputs |
+| **Density** | Is metal and polysilicon density within the foundry's window everywhere? Chemical-mechanical polishing needs it |
+| **LEC** (logic equivalence check) | Is the final netlist, after ECOs and optimisation, the same logic as the signed-off RTL or previous netlist? |
+| **Reliability and ESD** | Do I/O cells and protection structures meet electrostatic-discharge targets, and is latch-up prevented? |
+
+DRC and LVS answer different questions: a layout can be geometrically legal and connect the wrong things (clean DRC, failing LVS), or wire exactly the right circuit with a shape that breaks a spacing rule. **Antenna rules** limit how much metal can connect to a transistor gate with no path to the substrate during manufacture, because plasma etching charges long wires and can damage the gate oxide. ESD protection is tested on finished parts to published standards: the human body model (JS-001) and charged device model (JS-002), joint standards of the ESD Association and JEDEC.
+
+</details>
 
 ## Common mistakes
 
-- **Tightening the clock to fix hold.** Hold slack does not depend on the period. Only changing delays (the path or the clock arrival at the capture flop) helps.
-- **Signing off at one corner.** A design that passes setup at the slow corner can fail hold at the fast corner. Both sides, in every scenario, are required.
-- **Trusting an exception you did not check.** A false path or multicycle path declared in the SDC is an assertion that turns off a check. Review each against what the design really does.
-- **Forgetting CRPR, or applying it to the wrong path.** The credit applies to the shared clock segment only. Missing it makes the design look worse than it is. Applying it with the wrong derate direction makes it look better than it is.
-- **Fixing setup with a hold-breaking clock skew.** Delaying the capture clock to gain setup slack takes slack from hold at the same flop, and from the next stage's setup.
-- **Treating IR drop and timing as separate problems.** Voltage drop slows gates, so a path that met timing with an ideal supply may not in the real grid.
-- **Treating Black's equation as an accurate lifetime predictor.** It is an empirical model for simple wires, with technology-specific constants. Signoff uses the foundry's current-density rules, not your own calculation.
-- **Confusing a clean DRC with a correct design.** DRC says the shapes are legal. LVS says they make the intended circuit. You need both, and LEC to show the logic still matches.
-- **Believing STA found every problem.** STA checks synchronous timing paths under its constraints. It does not check clock-domain-crossing behaviour, functional correctness or power-up sequencing, which other tools and tests cover.
+- **Slowing the clock to fix hold.** The period is not in the hold check. Add delay to the short path, or reduce the skew.
+- **Signing off at one corner.** A path can pass setup at the slow corner and fail hold at the fast one.
+- **Moving FF2's clock later to fix setup** without re-checking hold at that flip-flop and setup of the next stage.
+- **Treating IR drop and timing as separate.** Voltage drop slows gates, so a path that met timing with an ideal supply may fail on the real grid.
+- **Trusting a clean DRC.** Legal shapes can still make the wrong circuit; you also need LVS and LEC.
 
 ## Check yourself
 
-<details><summary>1. A path has launch clock latency 300 ps, clock-to-Q 180 ps, combinational delay 1020 ps, capture clock latency 340 ps, T = 1250 ps, setup uncertainty 40 ps, setup time 60 ps and a CRPR credit of 20 ps. What is the setup slack, and what is it if the tool did not apply the credit?</summary>
+<details><summary>1. A setup path has launch clock latency 300 ps, clock-to-Q 180 ps, logic and wires 1,020 ps, capture clock latency 340 ps, T = 1,250 ps, uncertainty 40 ps, setup time 60 ps and a 20 ps credit for the shared clock trunk. What is the slack, and what is it without the credit?</summary>
 
-Arrival = 300 + 180 + 1020 = 1500 ps. Required = 1250 + 340 − 40 + 20 − 60 = 1510 ps. Slack = 1510 − 1500 = **+10 ps**. Without the credit the required time is 1490 ps and the slack is **−10 ps**, so the path would appear to fail. The 20 ps of credit is the difference between passing and failing here.
+Arrival = 300 + 180 + 1,020 = 1,500 ps. Required = 1,250 + 340 − 40 + 20 − 60 = 1,510 ps. Slack = **+10 ps**. Without the credit the required time is 1,490 ps and the slack is **−10 ps**: the credit decides pass or fail here.
 </details>
 
-<details><summary>2. After synthesis a team finds a hold violation of −30 ps at the fast corner on a path between two flops. A colleague proposes dropping the clock from 1 GHz to 500 MHz. Why will this not work, and what would?</summary>
+<details><summary>2. A hold report shows launch latency 200 ps, clock-to-Q 120 ps, logic 40 ps, capture latency 350 ps, hold time 30 ps and hold uncertainty 20 ps. What is the hold slack? A colleague suggests halving the clock frequency. Will it help, and what would?</summary>
 
-Hold slack = arrival − required, and neither term contains the clock period: both come from the same clock edge. Halving the frequency changes nothing. What works is slowing the minimum-delay data path by at least 30 ps plus margin (insert delay cells near FF2), or reducing the capture-clock latency relative to the launch-clock latency (skew). After either, re-check the setup slack of that path at the slow corner, because the delay cells slow the max path too.
+Arrival = 200 + 120 + 40 = 360 ps. Required = 350 + 30 + 20 = 400 ps. Hold slack = 360 − 400 = **−40 ps**. Halving the frequency changes nothing: the period is not in either term. Add at least 40 ps of delay to the short path (a delay cell near the capturing flip-flop), or cut the 150 ps of skew; then re-check that path's setup at the slow corner.
 </details>
 
-<details><summary>3. A copper wire's current density rises by a factor of 1.5 because a block's activity has grown, with no change in temperature. Using Black's equation with n = 2, what happens to the median time to failure? What if n = 1.2?</summary>
+<details><summary>3. Why is setup checked at the slow corner and hold at the fast one?</summary>
 
-MTF ∝ j<sup>−n</sup>. For n = 2 it falls by 1.5<sup>−2</sup> = 0.444, so the life is less than half. For n = 1.2 it falls by 1.5<sup>−1.2</sup> = 0.615. The exponent depends on the failure mode and technology, so a signoff tool uses the foundry's rule and not this calculation. The point of the exercise is that life falls faster than the current rises.
+Setup fails when data is too slow, so you check where cells are slowest: slow process, low voltage. Hold fails when data is too fast, so you check where they are fastest: fast process, high voltage. A design must pass both, at every corner on the foundry's list.
 </details>
 
-<details><summary>4. A 0.80 V block draws 2 A on average through a net grid resistance of 10 mΩ. What is the static IR drop and what fraction of the supply is that? Does the number say anything about the worst droop?</summary>
+<details><summary>4. A 0.80 V block draws 2 A on average through 10 mΩ of grid resistance. What is the IR drop, as a share of the supply? What does it do to the block's timing?</summary>
 
-Drop = 2 × 0.010 = 20 mV, which is 20 / 800 = 2.5 % of the supply. It is a static (average) figure. Dynamic droop depends on how fast the current changes and on the inductance and decoupling in the path, so it can be larger in short bursts. The average cannot give the worst droop.
+Drop = 2 × 0.010 = 20 mV, which is 20 / 800 = 2.5 % of the supply. The cells see 0.78 V, so they are slower and setup slack shrinks. This is an average: short bursts of current can droop the supply further.
 </details>
 
-<details><summary>5. A layout passes DRC with no violations, but LVS reports "net VDD_CORE has 2 pins in the layout and 3 in the schematic". Which of the two checks is telling you about a problem, and what does the message suggest?</summary>
+<details><summary>5. A layout passes DRC, but LVS reports that net VDD_CORE has 2 pins in the layout and 3 in the netlist. Which check found the problem, and what is it likely to be?</summary>
 
-LVS is reporting the problem. It means the extracted layout has fewer connections on that net than the netlist: probably an open, or a pin that was never connected, which a geometric check cannot see because every shape present is legal. DRC only checks shapes against rules; it cannot know the intended connectivity.
+LVS. The layout has fewer connections on that net than the netlist: probably an open, such as a missing via, or a pin never connected. DRC only checks shapes against rules, and every shape present is legal, so it cannot know the intended connections.
 </details>
 
-<details><summary>6. Why is setup usually checked at the slow corner and hold at the fast one, and why is "hot is worst" not a safe rule for setup in modern processes?</summary>
+<details><summary>Challenge (uses More detail): 6. A copper wire's current density rises 1.5 times with no change in temperature. Using Black's equation, what happens to its median life with n = 2, and with n = 1.2?</summary>
 
-Setup fails when data is too slow or the capture clock too early, so you test with slow cells (slow process, low voltage). Hold fails when data is too fast, so you test with fast cells (fast process, high voltage). In some advanced processes at low supply voltage, delay is larger at low temperature (temperature inversion), so the cold corner can be the worst setup corner. The foundry's signoff guidance lists the corners to use and you should follow it.
+Life ∝ j<sup>−n</sup>. For n = 2 it falls to 1.5<sup>−2</sup> = 0.444 of its value; for n = 1.2, to 1.5<sup>−1.2</sup> = 0.615. Life falls faster than current rises. Signoff uses the foundry's current-density rules, not this calculation.
 </details>
 
 ## Go deeper
 
-**Try it with open tools.** OpenSTA is open source (the OpenROAD project) and reads Verilog netlists, Liberty files, SDC and SPEF. Run `report_checks` on a small design from an open flow, change `set_clock_uncertainty` and `set_timing_derate`, and watch the "clock uncertainty" and "clock network delay" lines change. Then run with `-path_delay min` to see a hold report. The VLSIDA chip-tutorials page in the Sources shows real outputs to compare against.
+**Try it with open tools.** OpenSTA (part of OpenROAD) reads Verilog netlists, Liberty, SDC and SPEF. Run `report_checks` on a small design from an open flow, change `set_clock_uncertainty` and `set_timing_derate`, and watch the lines move; add `-path_delay min` for a hold report. Compare with the VLSIDA tutorial in Sources.
 
-**Read the primary texts.** *Static Timing Analysis for Nanometer Designs: A Practical Approach* by J. Bhasker and Rakesh Chadha (Springer, 2009) is a book-length treatment of exactly this chapter. *The Art of Timing Closure: Advanced ASIC Design Implementation* by Khosrow Golshan (Springer, 2020) covers the closure loop. For electromigration, chapter 2 of Lienig et al., *Fundamentals of Electromigration-Aware Integrated Circuit Design* (Springer, 2025), is the source for Black's equation here. The alpha-power law is from T. Sakurai and R. Newton, IEEE Journal of Solid-State Circuits, 1990.
+**Read.** *Static Timing Analysis for Nanometer Designs* by J. Bhasker and Rakesh Chadha (Springer, 2009). *The Art of Timing Closure* by Khosrow Golshan (Springer, 2020). Lienig et al., chapter 2, for electromigration.
 
-**Where this goes next.** The next chapter, Design for test, yield and binning, covers how the finished silicon is tested and why parts of the same wafer end up in different speed grades. Later, the chapter on tape-out and cost shows where signoff sits in the schedule.
+**Next:** design for test, yield and binning, where speed grades come from.
