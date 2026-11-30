@@ -1,15 +1,23 @@
 ---
 title: Simulation, testbenches and reading waveforms
-summary: How an event-driven simulator runs your RTL, how to build a self-checking testbench with a reference model, how to read a waveform and debug a failure from it, and where gate-level and timing simulation fit.
+summary: How a simulator runs your design through time, how a testbench drives it and checks it against a reference model, and how to read a waveform to find the line that broke it.
 level: intermediate
-minutes: 50
+minutes: 25
+format: lessons
 prerequisites: [verilog-systemverilog-basics]
-reviewed: 2026-11-27
+needs:
+  - modules, always_ff, always_comb and nonblocking assignment | verilog-systemverilog-basics
+  - the 1011 detector, a Mealy state machine with states S0, S1, S10 and S101 | state-machines-counters
+  - a flip-flop changes only at a rising clock edge | latches-flip-flops
+  - period and frequency of a clock | waves-and-frequency
+  - hexadecimal numbers | programming-from-zero
+reviewed: 2026-11-29
 sources:
   - IEEE Std 1800-2017, SystemVerilog (event scheduling, VCD tasks, if and conditional rules; copy hosted by MIT) | https://fpga.mit.edu/6205/_static/F23/documentation/1800-2017.pdf
   - Nonblocking Assignments in Verilog Synthesis, Coding Styles That Kill! (Cummings, SNUG 2000) | https://csg.csail.mit.edu/6.375/6_375_2009_www/papers/cummings-nonblocking-snug99.pdf
   - Verilator documentation, overview | https://verilator.org/guide/latest/overview.html
   - Verilator documentation, command line options | https://verilator.org/guide/latest/exe_verilator.html
+  - Verilator documentation, language support (unknown states) | https://verilator.org/guide/latest/languages.html
   - Icarus Verilog, getting started | https://steveicarus.github.io/iverilog/usage/getting_started.html
   - Icarus Verilog, command line flags | https://steveicarus.github.io/iverilog/usage/command_line_flags.html
   - cocotb 2.0.0 quickstart guide | https://docs.cocotb.org/en/v2.0.0/quickstart.html
@@ -22,128 +30,28 @@ sources:
 
 ## Why this matters
 
-Writing RTL is the smaller half of chip design. Verification, which means showing that the design does what the specification says, is widely reported to take the largest share of a project's effort, and it starts with simulation: running your RTL on a computer, driving it with test inputs and comparing its outputs with what they should be. A mistake found in simulation costs minutes. The same mistake found in silicon, after a tape-out, can cost a respin.
-
-For an AI chip the pattern is concrete. A multiply-accumulate unit or a systolic array is simulated against a bit-exact reference model, often written in Python with the same integer or floating-point formats, and any mismatch in a single output element is a bug. That reference model is the test oracle, and you will write many of them. Tools that let a Python testbench drive an RTL simulator, such as cocotb, exist to make that easy.
-
-The skill has two halves. You have to build tests that check results automatically, because a human cannot compare a million cycles by eye. And you have to read waveforms, the plots of signals over time, because that is how you find why a failing test failed. This chapter teaches both, using the detector from the earlier chapters.
-
-It assumes the Verilog chapter: modules, `always_ff`, `always_comb`, blocking and nonblocking assignment.
+Before a chip is built, its design runs as a program on a computer: a **simulation**. A bug found there costs minutes. The same bug found after tape-out costs new masks. Chip teams spend a large share of every project testing designs this way, and the tests must check themselves, because nobody can read a million clock cycles by eye.
 
 ## What you will be able to do
 
-- Explain how an event-driven simulator advances time, what a delta cycle is and where races come from.
-- Write a testbench with clock and reset generation, stimulus, a reference model and an automatic pass/fail check.
-- Use `$display`, `$monitor`, `$finish` and the dump tasks, and know what each prints or records.
-- Read a waveform: find the clock edge, read buses in hex, recognise X and Z, and walk back from a failing output to its cause.
-- Explain why a design that looks right in a waveform is not verified.
-- Say what randomised stimulus, assertions and coverage add, and where cocotb fits.
-- Distinguish RTL, gate-level and timing simulation and say what each can and cannot catch.
+- Write a testbench that makes a clock, drives inputs and checks outputs.
+- Explain how a simulator moves through time.
+- Read a waveform and trace a failure back to one line of code.
 
-## Core ideas
+## A testbench is a test, not hardware
 
-### How an event-driven simulator works
-
-A simulator does not run your code like a program. It models a system of concurrent **processes**: `always` blocks, continuous assignments, primitives and `initial` blocks. The IEEE standard defines this as discrete event simulation: every change in a net or variable is an **update event**, and processes sensitive to that signal are then scheduled for an **evaluation event**, "in an arbitrary order". That last phrase is the origin of every simulation race.
-
-Time moves in **time slots**. All the events at one simulation time are processed before the simulator moves to the next time that has events, so it never goes backwards. Inside a time slot, the standard divides the work into ordered regions. Four matter for RTL:
-
-| Region | What runs there |
-|---|---|
-| Active | Most events: blocking assignments, continuous assignments, evaluating the right-hand side of nonblocking assignments, `$display` |
-| Inactive | Events that were delayed by `#0` |
-| NBA (nonblocking assignment update) | The left-hand-side updates of nonblocking assignments |
-| Postponed | `$monitor` and `$strobe` output, after all value changes in the slot are finished |
-
-The simulator runs the Active events until none are left, then the NBA events. An NBA update changes a signal, which wakes more processes, which run in a new pass of the Active region. This loop repeats until a time slot has no events left, and only then does time advance. Each pass is informally called a **delta cycle** (the term comes from VHDL; the standard describes the iterations without naming them). No simulation time passes between deltas: they all have the same timestamp.
-
-Follow one clock edge of the 1011 detector. At 55 ns the clock rises, and the state register holds S10 while the input is 1.
-
-1. **Active, first pass.** The `always_ff` block wakes on `posedge clk`. It evaluates the right-hand side of `state <= next`, where `next` is currently S101, and schedules an update.
-2. **NBA.** `state` becomes S101. That is an update event.
-3. **Active, second pass.** The `always_comb` block is sensitive to `state`, so it re-runs: `next` becomes S1 (for x = 1) and `z` becomes 1.
-4. **Nothing is left.** Time advances to the next event.
-
-All of this happens at 55 ns, but in two delta cycles. A waveform viewer shows only the final values at that time. This is exactly why nonblocking assignments model flip-flops: every right-hand side is read in the Active region, before any left-hand side changes in the NBA region, so all flip-flops see the values from before the edge, as in hardware. It is also why a testbench that drives an input with a blocking assignment on the same clock edge as the design samples it is a race. The design's `always_ff` and the testbench's driver both wake on `posedge clk`, in an arbitrary order, and the design may see the old or the new input. Cummings' guidelines address this class of problem, and the standard fix in simple testbenches is to drive stimulus on the opposite clock edge, as the example below does, or to use nonblocking assignments.
-
-```figure
-id: simulator-event-regions
-kind: diagram
-what: A vertical flow for one time slot at t = 55 ns of the 1011 detector. A box "Active" lists "clk rises; always_ff evaluates state <= next (RHS = S101), schedules update". An arrow down to "NBA: state := S101". An arrow labelled "update event wakes always_comb" back up to a second "Active" box listing "next := S1, z := 1". An arrow down to "no events left: advance time to 65 ns". A bracket on the right labelled "2 delta cycles, all at 55 ns" and a note "waveform shows only the final values".
-teaches: How Active and NBA regions alternate within one timestamp and why a nonblocking register update lets all flip-flops see pre-edge values.
-```
-
-Two other ways of simulating exist. A **compiled, two-state** simulator such as Verilator does not run an event queue in the traditional sense: the Verilator documentation says it "converts Verilog and SystemVerilog hardware description language designs into a C++ or SystemC model" and that it "is not a traditional simulator but a compiler". It is two-state by default (its four-state mode is documented as experimental), so it cannot represent X: a missing reset shows as a 0 or 1 and not as an unknown. That makes it fast and less informative about initialisation, and it is the reason to run a four-state simulator as well. The other route is a **commercial** event-driven simulator, such as Synopsys VCS, Cadence Xcelium or Siemens Questa, used for large projects; the open tools below are enough to learn everything in this chapter.
-
-### Anatomy of a testbench
-
-A **testbench** is a module with no ports that contains the **device under test (DUT)** and everything needed to exercise it. Its parts:
-
-1. **Instantiate the DUT**, with named connections.
-2. **Generate a clock.** `initial clk = 0; always #5 clk = ~clk;` toggles every 5 time units, giving a period of 10. A `` `timescale 1ns/1ps `` directive at the top says one unit is 1 ns, so this is a 100 MHz clock.
-3. **Apply reset**, then release it, away from the sampling edge.
-4. **Generate stimulus**: the inputs, from a directed list or a random source.
-5. **Check outputs automatically**, against a reference model or expected values.
-6. **Report and stop**: print PASS or FAIL and call `$finish`, with a watchdog timeout so a hung test does not run forever.
-7. **Record waveforms** for debugging.
-
-The system tasks you need are in the standard:
-
-| Task | What it does |
-|---|---|
-| `$display("x=%b", x)` | Prints once, at the moment it executes (Active region) |
-| `$monitor(...)` | Prints whenever one of its arguments changes, at the end of the time slot |
-| `$strobe(...)` | Prints once at the end of the current time slot, after nonblocking updates |
-| `$time` | The current simulation time in the module's time unit |
-| `$finish` | Ends the simulation |
-| `$dumpfile("f.vcd")`, `$dumpvars(0, top)` | Create a value-change-dump file and choose what to record |
-
-A subtle point: `$display` runs in the Active region, so a `$display` placed right after a nonblocking assignment shows the **old** value. `$strobe` and `$monitor` run in the Postponed region and show the final value. When your printed value disagrees with the waveform, this is a common cause. The VCD file is described in the standard as an ASCII file with "header information, variable definitions, and the value changes" for the variables you chose, which is why viewers can open it: it is a list of "at this time, this signal changed to this value".
+A **testbench** is Verilog that wraps your design, the **device under test (DUT)**. It makes the clock and the inputs, checks the outputs, and stops with `$finish`. It runs only in the **simulator**, the program that runs Verilog on your computer. It is never built into a chip.
 
 ```figure
 id: testbench-structure
-kind: diagram
-what: A block diagram of a testbench module. In the centre a box "DUT detect1011". On the left, boxes "clock generator" (always #5 clk = ~clk), "reset sequence" and "stimulus: directed pattern then random bits" feeding clk, rst and x. Below the DUT, a box "reference model: 3-bit history, z_exp = ({hist, x} == 4'b1011)". On the right, a "checker" box that takes z from the DUT and z_exp from the model, sampled at posedge clk, and updates counters "checks, matches, errors". Top right, an arrow from the checker to "PASS/FAIL then $finish", and a dashed arrow from the DUT signals to "waveform dump (VCD)".
-teaches: What the parts of a self-checking testbench are and how the reference model and the DUT see the same stimulus.
+kind: interactive
+what: A block diagram of the testbench tb_detect1011, drawn inside a dashed box labelled as running only in the simulator. A clock generator (always #5 clk = ~clk), a reset (rst = 1, then 0) and a stimulus (x = 0 1 0 1 1 0 1 1 1 0 1 1) feed clk, rst and x into the DUT, detect1011. The stimulus also feeds a reference model that works out z_exp. A checker compares z with z_exp and leads to PASS / FAIL, then $finish; a dashed arrow from the DUT goes to a waveform file (VCD). Clicking a box shows what it does and its code; a switch fades everything except the DUT.
+teaches: What the parts of a self-checking testbench are, and that only the design under test becomes hardware.
 ```
 
-### Self-checking tests and the reference model
+<details class="more"><summary>More detail: the whole testbench, and the print tasks</summary>
 
-A test that prints values for a person to read does not scale and does not protect you later. Instead, the testbench contains a **reference model**: an independent description of what the output should be, usually simpler and written in a different style than the design. The checker compares the DUT with the model every cycle and counts errors. After that, the test is a regression: you can rerun it after every change and see PASS or FAIL.
-
-Three rules make this reliable:
-
-- **The model must not share the DUT's structure.** If you copy the same FSM into the testbench, a misunderstanding of the specification is copied too. For the 1011 detector, the model here is a three-bit history of the last inputs and a comparison. It cannot make the same state-table mistake.
-- **A test must be able to fail.** A checker that never fires proves nothing. Count how many times the interesting event happened (here, matches) and fail the test if it is zero. A test where the stimulus never produces a 1011 pattern would otherwise pass trivially.
-- **Compare with `!==`, not `!=`.** The case-inequality operator treats X as a value, so an output stuck at X is flagged as a mismatch. With `!=`, the comparison returns X, which an `if` treats as false, so the error would be missed. This follows from the standard's rule that an `if` condition that evaluates to x or z counts as false.
-
-This is why you do not trust a design you have only looked at in a waveform. A waveform shows what happened for the inputs you thought to apply, and you read it with the expectations you already hold. A person tends to see what they expect. A reference-model checker has no expectations beyond the model, applies the same check to every cycle, and tells you when a thousand random inputs disagree with it.
-
-### Directed and random stimulus
-
-A **directed test** applies specific inputs you chose, such as the pattern 0 1 0 1 1 0 1 1 1 0 1 1, which exercises two overlapping matches. It is good for corner cases you know about. **Random stimulus** applies pseudo-random inputs, which reaches combinations you did not think of. `$random` is a Verilog system function that returns a 32-bit pseudo-random number, and SystemVerilog adds `$urandom` (which the standard defines in 18.13.1) and constrained-random features in classes, covered in the verification chapter. Random tests are reproducible when the seed is fixed: log the seed so a failure can be replayed.
-
-### Assertions and coverage
-
-An **assertion** is a statement of a property that must always hold, checked by the simulator at run time. A simple **immediate** assertion is `assert (z === z_exp) else $error("mismatch");`. A **concurrent** assertion states a property over clock cycles. For the detector, "the output can only be 1 when the current input is 1" is
-
-```systemverilog
-a_z_needs_x: assert property (@(posedge clk) disable iff (rst) z |-> x);
-```
-
-where `|->` means "if the left side holds, the right side must hold in the same cycle", and `disable iff (rst)` switches the check off during reset. Assertions placed inside the design document its assumptions and catch bugs at the point they occur, not hundreds of cycles later at an output. Verilator supports assertions, and its documentation notes that since version 5.038 they are enabled by default. The verification chapter treats them in depth.
-
-**Coverage** measures how much of the design your tests exercised. *Code coverage* records which lines, branches and toggles ran (Verilator's `--coverage` enables line, branch, toggle and other forms). *Functional coverage* records whether the situations you care about occurred, such as "an overlapping match happened". Tests that pass with low coverage have passed a small exam.
-
-### cocotb: Python testbenches
-
-**cocotb** is a "coroutine-based cosimulation testbench environment" that lets you write testbenches in Python instead of SystemVerilog. The DUT is the top level in the simulator, and Python code drives its signals and reads them back, using `async` functions and awaiting triggers such as a timer or a clock edge. A cocotb 2.0 test from its quickstart uses `@cocotb.test()`, `async def my_first_test(dut)`, `await Timer(1, unit="ns")`, `dut.clk.value = 0` and plain Python `assert`. Its default simulator in the quickstart is Icarus Verilog.
-
-For an AI engineer the appeal is direct: the reference model can be NumPy or PyTorch code, the random stimulus uses Python's libraries, and failures read as Python assertion errors. The cocotb API has changed between major versions (version 2.0 uses `unit` where earlier versions used `units`), so match any example to your installed version.
-
-## Worked example: a self-checking testbench for the detector
-
-The DUT is `detect1011` from the Verilog chapter. The testbench follows. As with the earlier code, it could not be compiled here: it was re-read for widths, declarations and the assignment types, and every expected value below was computed with a script that models the same timing.
+The DUT is `detect1011` from the Verilog chapter. This testbench could not be compiled here: it was re-read for widths, declarations and assignment types, and the values in this chapter's drawings come from a script that replays the same timing.
 
 ```systemverilog
 `timescale 1ns/1ps
@@ -157,7 +65,7 @@ module tb_detect1011;
   logic [2:0]  hist;     // the three inputs before the current one
   logic        z_exp;    // expected output for the current input
   int unsigned checks  = 0;
-  int unsigned matches = 0;
+  int unsigned hits    = 0;   // times the pattern was seen (`matches` is a reserved word)
   int unsigned errors  = 0;
 
   localparam logic [11:0] PAT = 12'b010110111011;
@@ -180,7 +88,7 @@ module tb_detect1011;
   always @(posedge clk) begin
     if (!rst) begin
       checks++;
-      if (z_exp) matches++;
+      if (z_exp) hits++;
       if (z !== z_exp) begin
         errors++;
         $display("MISMATCH at %0d ns: x=%b z=%b expected %b", $time, x, z, z_exp);
@@ -204,14 +112,14 @@ module tb_detect1011;
     end
 
     repeat (1000) begin                   // then 1000 random bits
-      x = $random & 1;
+      x = 1'($random);                  // a random bit: keep the lowest bit
       @(negedge clk);
     end
 
-    if (errors == 0 && matches > 0)
-      $display("PASS: %0d checks, %0d matches", checks, matches);
+    if (errors == 0 && hits > 0)
+      $display("PASS: %0d checks, %0d hits", checks, hits);
     else
-      $display("FAIL: %0d errors, %0d matches in %0d checks", errors, matches, checks);
+      $display("FAIL: %0d errors, %0d hits in %0d checks", errors, hits, checks);
     $finish;
   end
 
@@ -224,135 +132,219 @@ module tb_detect1011;
 endmodule
 ```
 
-Notes on the choices. The reference model, `z_exp`, uses the history of the previous three inputs plus the current `x`, so it is independent of the DUT's state table. Inputs change on the falling edge and are sampled by both the DUT and the checker on the rising edge, which avoids the race described earlier. Reset is applied for two falling edges, released on the second, so the first rising edge with `rst` low is at 25 ns. There are 12 directed and 1000 random bits, one per rising edge, so a passing run reports 1012 checks. The number of matches depends on the random sequence, but the directed part alone gives three, since the pattern contains three overlapping matches. A typical way to run it is
+Reset is held for two falling edges, so the first rising edge with `rst` low is at 25 ns. There are 12 directed and 1000 random bits, one per rising edge, so a passing run reports 1012 checks. The directed part alone gives three matches. The watchdog stops a test that hangs.
 
-```
-iverilog -g2012 -o sim tb_detect1011.sv detect1011.sv
-vvp sim
-```
-
-following the Icarus getting-started pattern (`iverilog` compiles, `vvp` runs); the `-g2012` flag selects the 2012 standard, and Icarus's documentation says that SystemVerilog support is still being completed, so a version that rejects a construct needs the code adjusted or a different tool. With Verilator, `verilator --binary` builds an executable simulator ("an alias for --main --exe --build --timing", per its options page; the testbench uses `#` delays, so timing support is needed).
-
-### Reading the waveform
-
-The dump file can be opened in GTKWave ("a fully featured wave viewer", which reads VCD and other dump formats) or in Surfer, an open-source waveform viewer that also runs in a browser. In the viewer, add `clk`, `rst`, `x`, `dut.state` and `z`, and set the state to hexadecimal. Reading the run as a list of value changes gives:
-
-| Time (ns) | Event |
+| Task | What it does |
 |---|---|
-| 0 | `state` and `z` are X: nothing has been reset yet. `rst` = 1, `x` = 0 |
-| 5 | First rising edge, `rst` is 1, so `state` becomes S0 (hex 0) and `z` becomes 0 |
-| 20 | `rst` falls. `x` is 0, which is the first pattern bit |
-| 30 | `x` rises to 1 (second bit). 35: the edge moves `state` to S1 (hex 1) |
-| 40 | `x` falls to 0. 45: `state` to S10 (hex 3) |
-| 50 | `x` rises to 1. 55: `state` to S101 (hex 2) and `z` rises to 1 |
-| 65 | `state` to S1 and `z` falls to 0; at this edge the checker sampled z = 1 and expected 1 |
-| 85 to 95 | The second pulse of `z`: overlapping match on the pattern's 8th bit |
-| 125 to 135 | The third pulse |
+| `$display(...)` | Prints once, at the moment it runs |
+| `$monitor(...)` | Prints whenever one of its arguments changes, at the end of the time step |
+| `$strobe(...)` | Prints once at the end of the current time step, after nonblocking updates |
+| `$time` | The current simulation time in the module's time unit |
+| `$finish` | Ends the simulation |
+| `$dumpfile`, `$dumpvars` | Create a value change dump (VCD) file and choose what to record |
 
-Two features need explaining. The pulse on `z` starts at 55 ns, although the input bit that the check at 65 ns belongs to only arrives at 60 ns. In this testbench the inputs change on the falling edge, so between a rising edge and the next falling edge, a Mealy output combines the **new** state with the **old** input. Nobody samples it there, and it is not a bug, but it is why a Mealy output's meaningful value is the one just before the sampling edge. In a real system the input would also change just after the rising edge. Second, X appears at the start only, as expected, and once `rst` has been applied it never reappears: a persistent X later is a sign of a missing reset or an unconnected input.
+`$display` runs before nonblocking updates, so a `$display` right after `q <= d` shows the **old** value; `$strobe` and `$monitor` show the final one. The standard describes the VCD file as an ASCII file with "header information, variable definitions, and the value changes": a list of "at this time, this signal changed to this value".
+
+</details>
+
+## Time is a number, and # waits
+
+Simulated time is just a counter. `#5` means wait 5 time units, and `` `timescale 1ns/1ps `` makes one unit 1 ns. So `always #5 clk = ~clk;` flips the clock every 5 ns: a 10 ns period, 100 MHz. The testbench changes inputs on the falling edge, away from the rising edge where the design reads them.
+
+```figure
+id: clock-from-delays
+kind: interactive
+what: Three lines of code (`timescale 1ns/1ps, initial clk = 0, always #5 clk = ~clk) above a 0 to 80 ns timeline with rows for clk and rst. An orange handle on the first rising edge is dragged to change the delay from #2 to #15; the code, a #N bracket, a period bracket and read-outs of period and frequency follow (#5 gives 10 ns and 100 MHz). Clicking the timescale switches the unit to 1 µs (100 kHz). rst falls at the second falling edge. A row of dots marks every time at which the simulator has work.
+teaches: A # delay waits a number of time units, the timescale sets the unit, a clock is two delays per period, and simulated time jumps between events.
+```
+
+## The simulator jumps from event to event
+
+An **event** is a signal changing value. The simulator keeps a list of times with events and jumps from one to the next. At each time it runs only the blocks that listen to what changed, in rounds, until nothing changes. A waveform shows only the final values.
+
+```figure
+id: simulator-event-regions
+kind: animation
+what: A step-through of 50 to 55 ns of the detector. Across the top, the simulator's list of times with work (50, 55, 60, 65 ns) with the current one highlighted. Two boxes, "Run the blocks that woke up" and "Apply every <= update together", joined by arrows "then" and "a change wakes more blocks", and an exit box "Nothing left: jump to the next time". A table shows clk, x, state, next and z, marking what just changed. At 55 ns: round 1, always_ff schedules state <= S101; update, state becomes S101; round 2, always_comb sets next = S1 and z = 1; then nothing is left.
+teaches: An event-driven simulator jumps between times with events, and at one time runs rounds of blocks and nonblocking updates, so all flip-flops see the values from before the edge.
+```
+
+<details class="more"><summary>More detail: regions, delta cycles and races</summary>
+
+The IEEE standard defines discrete event simulation: every change in a net or variable is an **update event**, and processes sensitive to it are scheduled for an **evaluation event**, "in an arbitrary order". All events at one time are processed before time moves on. Inside one time slot the work is split into ordered regions; four matter here:
+
+| Region | What runs there |
+|---|---|
+| Active | Blocking assignments, continuous assignments, evaluating the right-hand side of nonblocking assignments, `$display` |
+| Inactive | Events delayed by `#0` |
+| NBA (nonblocking assignment update) | The left-hand-side updates of nonblocking assignments |
+| Postponed | `$monitor` and `$strobe` output |
+
+Each Active-then-NBA pass is informally called a **delta cycle** (a VHDL term; the standard describes the passes without naming them). No time passes between them.
+
+This is why nonblocking assignments model flip-flops: every right-hand side is read before any left-hand side changes. It is also why a testbench that drives an input with a blocking assignment on the same edge the design samples it is a **race**: both processes wake on that edge, in an arbitrary order, and the design may see the old or the new value. Cummings' paper covers this class of problem. The fix in simple testbenches is to drive on the opposite edge, as this one does, or to use nonblocking assignments.
+
+Verilator works differently: its documentation says it "converts Verilog and SystemVerilog hardware description language designs into a C++ or SystemC model" and "is not a traditional simulator but a compiler". Large projects use commercial event-driven simulators such as Synopsys VCS, Cadence Xcelium or Siemens Questa.
+
+</details>
+
+## Check against a reference model
+
+A **reference model** is a second, simpler description of the right answer. At every rising edge the checker compares the DUT with it, then prints PASS or FAIL. Compare with `!==`: it treats **X** (unknown) as a value, so an output stuck at X counts as an error.
+
+```figure
+id: self-checking-bug-catch
+kind: interactive
+what: Stimulus, design (detect1011), reference model and checker as boxes joined by x, z and z_exp arrows. Clicking the design cycles through no bug, a bug that restarts after a match, and an output that is never set (X); clicking the stimulus swaps the 010110111011 pattern for all zeros; clicking the checker swaps if (z !== z_exp) for if (z != z_exp). A table lists, for each of the 12 rising edges from 25 to 135 ns, x, z_exp, z and a tick or cross, and a verdict panel explains PASS or FAIL (the restart bug fails once at 95 ns; X with != passes wrongly; all zeros fails for having no matches).
+teaches: A self-checking testbench compares the design with an independent reference model every cycle, must be able to fail, and must compare with !== so X is caught.
+```
+
+<details class="more"><summary>More detail: three rules, random inputs, assertions and coverage</summary>
+
+- **The model must not share the DUT's structure.** Copy the same state machine into the testbench and a misreading of the specification is copied too. Here the model is a three-bit history and a comparison.
+- **A test must be able to fail.** Count how often the interesting event happened (here, `hits`) and fail if it never did.
+- **Compare with `!==`, not `!=`.** With `!=` an X gives X, and the standard runs an `if` branch only for "a nonzero known value", so the error is missed. Counting matches does not save you: the count comes from the model, not from the DUT.
+
+A **directed test** applies inputs you chose, such as the pattern with two overlapping matches. **Random stimulus** reaches cases you did not think of: `$random` returns a 32-bit pseudo-random number, and SystemVerilog adds `$urandom` and constrained-random features. Fix and log the seed so a failure can be replayed.
+
+An **assertion** states a property the simulator checks while it runs. For the detector, "z can only be 1 when x is 1":
+
+```systemverilog
+a_z_needs_x: assert property (@(posedge clk) disable iff (rst) z |-> x);
+```
+
+`|->` means "if the left side holds, the right side must hold in the same cycle". **Coverage** measures how much of the design your tests exercised: code coverage (lines, branches, toggles; Verilator's `--coverage`) and functional coverage (did an overlapping match happen?). The verification chapter treats these in depth.
+
+</details>
+
+## Read a waveform viewer
+
+A **waveform viewer** draws every signal against one time axis. A one-bit signal is a line. A **bus** (several bits) is a band with its value written in it. X means unknown; **Z** means nothing drives the wire. A **cursor** is a line you drag to read every value at one time.
 
 ```figure
 id: detector-waveform
-kind: waveform
-what: The first 140 ns of the testbench run for detect1011, time axis in ns with gridlines every 10 ns. Rows from top: clk (period 10 ns, rising edges at 5, 15, 25 ...), rst (high until 20 ns), x (0,1,0,1,1,0,1,1,1,0,1,1 starting at 20 ns and changing at each falling edge), state shown as a hex bus (X until 5, then 0, 0, 1, 3, 2, 1, 3, 2, 1 ...) changing at rising edges 5, 35, 45, 55, 65, 75, 85, 95..., and z (X until 5 ns, low, then high pulses at 55-65, 85-95 and 125-135). The three z pulses are highlighted and the X region at the start is shaded red. A callout at 55 ns says "2 delta cycles: state updates, then z".
-teaches: How to read buses in hex, where X appears and disappears, and how a Mealy output relates to the state and input around each clock edge.
+kind: interactive
+what: A viewer showing 0 to 140 ns of the testbench run: clk (10 ns period, rising edges at 5, 15, 25 ns), rst (high until 20 ns), x (0,1,0,1,1,0,1,1,1,0,1,1 from 20 ns, changing at falling edges), dut.state as a hex bus (X shaded red until 5 ns, then 0, 1 at 35, 3 at 45, 2 at 55, 1 at 65, 3 at 75, 2 at 85, 1 at 95, 3 at 115, 2 at 125, 1 at 135) and z (0, with pulses 55 to 65, 85 to 95 and 125 to 135 ns). A left column shows each value at the orange cursor, which is dragged or set by clicking the waves; a blue second cursor measures time between. Clicking the state name switches hex, binary and state names. A legend shows how 1, 0, X and Z are drawn, and a panel explains the values at the cursor and counts the z pulses found.
+teaches: How to read a waveform viewer: signals against time, buses as numbers, X before reset, and cursors to read values and measure time.
 ```
 
-### Debugging from a failing waveform
+<details class="more"><summary>More detail: the run as a list of changes, and a reading order</summary>
 
-Suppose a colleague wrote the S101 case so that the machine restarts at S0 after a match instead of falling back to S1: `S101: if (x) begin next = S0; z = 1'b1; end`. This ignores overlapping patterns. The directed pattern catches it. I modelled this bug with a script: the first match at bit 5 still gives z = 1, so that check passes. The state after it is wrong (S0 instead of S1), and at the eighth bit, where the overlapping match should occur, the buggy machine is in S1 instead of S101 and outputs 0. The testbench prints, on the edge at 95 ns:
+| Time (ns) | Event |
+|---|---|
+| 0 | `state` is X: nothing has reset it yet. `z` is already 0, because `always_comb` runs once at time 0 and its first line sets `z = 0`. `rst` = 1, `x` = 0 |
+| 5 | First rising edge with `rst` = 1: `state` becomes S0 (hex 0) |
+| 20 | `rst` falls; `x` is 0, the first pattern bit |
+| 35, 45 | `state` to S1 (hex 1), then S10 (hex 3) |
+| 55 | `state` to S101 (hex 2) and `z` rises |
+| 65 | `state` to S1, `z` falls; the checker sampled z = 1 and expected 1 |
+| 85 to 95, 125 to 135 | The second (overlapping) and third pulses |
 
-```
-MISMATCH at 95 ns: x=1 z=0 expected 1
-```
+The pulse starts at 55 ns, though the bit it belongs to arrives at 60 ns. Between a rising edge and the next falling edge, this Mealy output combines the **new** state with the **old** input. Nobody samples it there: what counts is the value just before the sampling edge.
 
-The directed part produces exactly this one mismatch, the random bits will add more, and the final line reports FAIL with the count. The method for finding the cause from the waveform:
+A reading order: find the clock edges; set each bus's radix (hex for data, names for states); treat any X after reset as a lead (a missing reset or an unconnected input); group signals in dataflow order; remember that in zero-delay simulation all rounds share one timestamp; use cursors and "next edge" search to move between events.
 
-1. **Go to the first mismatch, not the last.** Later errors are usually consequences. Put the cursor at 95 ns.
-2. **Read the failing output's inputs.** `z` depends on `state` and `x`. `x` is 1, as the pattern says. `state` is S1 (hex 1) but should be S101 (hex 2) for an overlap.
-3. **Walk back to where the state first differed.** Compare the state with what the specification predicts, edge by edge. At 75 ns it is S0 where the good design would be S10, and at 65 ns it is S0 where the good design would be S1. It matches until the 65 ns edge, right after the first match.
-4. **Read the code for that transition.** The state before 65 ns was S101 with x = 1 and `z` correctly 1. The next-state line sends it to S0, not S1. That is the bug.
-5. **Fix, rerun, and keep the test.** The directed pattern is now a regression test for the overlap case.
+</details>
+
+## Debug from the first mismatch
+
+When a check fails, start at the first mismatch, not the last. Look at what the wrong output depends on, then walk back edge by edge to where the state first differs from what the specification predicts. That edge points at one line of code.
 
 ```figure
 id: debug-waveform-overlap-bug
-kind: waveform
-what: Two aligned waveform panels for 50 to 100 ns of the detector. Top, the correct design: x, state as hex (2 at 55, 1 at 65, 3 at 75, 2 at 85, 1 at 95) and z pulse at 55-65 and 85-95. Bottom, the buggy design: x identical, state hex (2 at 55, 0 at 65, 0 at 75 ... 1 at 85, 1 at 95) and z pulse only at 55-65. A vertical cursor at 95 ns is labelled "first mismatch: expected z = 1, got 0", and an arrow at 65 ns is labelled "first state difference: S0 instead of S1".
-teaches: The debug method of starting at the first failing check and walking back along the signals to the first place the state differs from the expectation.
+kind: interactive
+what: A viewer of 20 to 140 ns for a detector with a planted bug (S101 with x = 1 goes to S0 instead of S1). Rows: x, dut.state in hex (2 at 55, 0 at 65, 1 at 85, 3 at 115, 2 at 125, 0 at 135), the state the specification predicts as a dashed green bus (1 at 65, 3 at 75, 2 at 85, 1 at 95), z, z_exp (dashed) and a checker row of ticks with one red cross at 95 ns. The cursor starts just before 95 ns; dragging it left, a panel says whether the state agrees with the prediction, and at 65 to 75 ns announces the first difference and the line to fix.
+teaches: Debug from the first failing check by walking back along the signals to the first clock edge where the state differs from the expectation.
 ```
 
-### How to read a waveform
+<details class="more"><summary>More detail: the walk back, step by step</summary>
 
-A viewer shows each signal as a row against a shared time axis. What to look at, in order:
+The bug: `S101: if (x) begin next = S0; z = 1'b1; end`, which ignores overlapping patterns. The testbench prints `MISMATCH at 95 ns: x=1 z=0 expected 1`; the random bits add more and the final line says FAIL.
 
-1. **The clock.** Find the rising edges that matter and the edge at which each register changes. Registered signals change just after a rising edge, in a waveform just to the right of it.
-2. **Buses.** A multi-bit signal is shown as a band with a value written in it. Set the radix (hex for data and addresses, decimal for counters, binary for control fields) or the labels mean little. For enumerated states, many viewers can show the names.
-3. **Colours and shapes.** Tools mark X (unknown) and Z (high impedance) distinctly, commonly in red and orange or with a special pattern, and a bus with a mix of known and unknown bits is shown as unknown. Treat X anywhere after reset as a lead.
-4. **Zoom and hierarchy.** Expand the hierarchy to find internal signals, and group related ones (inputs, state, outputs). Put the signals in dataflow order so you can read left to right.
-5. **Glitches.** A narrow pulse in a combinational signal, or two changes at the same timestamp, suggests delta-cycle behaviour or a real hazard. Remember that in zero-delay RTL simulation, all deltas share one timestamp, and the viewer shows only the settled value.
-6. **Cursors and search.** Use cursors to measure the time between events and "next edge" search to jump to changes in a signal.
+1. **Go to the first mismatch.** Later errors are usually knock-on effects.
+2. **Read the failing output's inputs.** `z` depends on `state` and `x`. `x` is 1, as the pattern says. `state` is S1 (hex 1) but should be S101 (hex 2).
+3. **Walk back.** At 75 ns the state is S0 where the specification predicts S10; at 65 ns it is S0 where it predicts S1. Before 65 ns everything agrees.
+4. **Read the code for that transition.** Before 65 ns the machine was in S101 with x = 1. The next-state line sends it to S0, not S1.
+5. **Fix, rerun, and keep the test.** The directed pattern is now a regression test for overlaps.
 
-## RTL, gate-level and timing simulation
+</details>
 
-The same design can be simulated at several levels, and each answers a different question.
+## Free tools to run it
 
-| Simulation | What is simulated | What it can catch | What it cannot |
+**Icarus Verilog** and **Verilator** are free simulators; **GTKWave** and **Surfer** are free waveform viewers. Verilator is fast but has no X, so also run Icarus to catch missing resets. **cocotb** lets you write the testbench in Python.
+
+```figure
+id: simulation-tool-flow
+kind: interactive
+what: A pipeline of boxes, your files into a simulator, which prints PASS or FAIL and writes tb_detect1011.vcd, which GTKWave or Surfer opens. Three clickable routes at the top: Icarus Verilog (iverilog -g2012 then vvp; an unreset register shows as X), Verilator (verilator --binary --trace-vcd then obj_dir/Vtb_detect1011; mostly two-state, so an unreset register starts at a random 0 or 1) and cocotb (a Python test file and the quickstart Makefile with SIM ?= icarus, run with make). A panel shows each route's commands.
+teaches: Which free tools do what, how a run goes from source files to a verdict and a waveform, and why a four-value simulator is still needed next to a fast two-value one.
+```
+
+<details class="more"><summary>More detail: the tools, and RTL, gate-level and timing simulation</summary>
+
+**Icarus:** `iverilog` compiles and `vvp` runs; its documentation says SystemVerilog support is still being completed, so a construct it rejects needs adjusting. **Verilator:** `--binary` is "an alias for --main --exe --build --timing"; `--trace-vcd` adds waveform output. Its language page says it is "mostly a two-state simulator" and that state variables typically start at random values. **cocotb** is a "coroutine-based cosimulation testbench environment": a 2.0 test uses `@cocotb.test()`, `async def`, `await Timer(1, unit="ns")`, `dut.clk.value = 0` and plain `assert`. Version 2.0 uses `unit` where earlier versions used `units`. For an AI engineer the appeal is that the reference model can be NumPy or PyTorch code.
+
+| Simulation | What is simulated | Catches | Misses |
 |---|---|---|---|
-| RTL | Your source code, in zero time except for testbench delays | Functional bugs: wrong logic, wrong state transitions, protocol errors | Timing failures such as setup and hold, or whether synthesis built what you meant |
-| Gate-level, zero or unit delay | The synthesized netlist of real library cells | Synthesis or reset and initialisation problems (a test that passes at RTL and fails here points at synthesis or X handling) | Genuine timing violations, since unit delay is not a timing check |
-| Gate-level with SDF (timing) | The netlist with real cell and wire delays annotated from the back-end | Setup and hold violations and glitches, when run at the appropriate corners | It is the slowest, so it is usually run on a subset of tests |
+| RTL | Your source, in zero time except testbench delays | Wrong logic, wrong state transitions | Timing; whether synthesis built what you meant |
+| Gate-level, zero or unit delay | The synthesized netlist of library cells | Synthesis, reset and X-handling problems | Real timing violations |
+| Gate-level with SDF | The netlist with real cell and wire delays | Setup and hold violations, at the right corners | It is slow, so it runs on a subset of tests |
 
-The delay information is carried in a Standard Delay Format (SDF) file, and applying it to the netlist is called back-annotation. According to the VLSI Trainers explanation, zero-delay gate-level simulation can produce false races that vanish with any nonzero delay, unit delay "is not a timing verification tool", and only SDF-annotated simulation can catch genuine timing violations. In a modern flow, static timing analysis does the bulk of timing checking without needing any test vectors, and gate-level simulation remains for things such as reset behaviour, X handling and scan logic. Later chapters on synthesis, timing closure and design for test cover these flows. For now, the point is that RTL simulation proves only function.
+SDF is the Standard Delay Format; applying it is called back-annotation. According to VLSI Trainers, unit delay "is not a timing verification tool". Static timing analysis does most timing checks without test vectors.
+
+</details>
 
 ## Common mistakes
 
-- **Trusting a waveform you inspected by eye.** Build a checker. Humans see what they expect.
-- **A test that cannot fail.** Make sure the stimulus produces the events you check, and fail the test if it does not.
-- **Driving and sampling on the same edge.** The order is arbitrary, so the result is a race. Drive on the opposite edge or use nonblocking assignments.
-- **Using `!=` or `==` to detect X.** They return X, which `if` treats as false. Use `!==` and `===` in checkers.
-- **Reading `$display` after a nonblocking assignment and expecting the new value.** Use `$strobe`, `$monitor` or the waveform.
-- **Starting at the last error.** Debug from the first failing check.
-- **Forgetting the end of the test.** Without `$finish` and a watchdog, a clock generator runs forever.
-- **Ignoring X after reset.** It usually means a missing reset or an undriven input.
-- **Using only a two-state simulator.** Run at least one four-state simulator as well, because a two-state one hides uninitialised values.
-- **Passing RTL tests and calling it done.** RTL simulation says nothing about timing or about what synthesis built.
+- **Trusting a waveform you only looked at.** Use a checker and a reference model.
+- **A test that cannot fail.** If the stimulus never makes the event you check, the test proves nothing.
+- **Comparing with `!=`.** An output stuck at X slips through. Use `!==`.
+- **Starting at the last error.** Start at the first mismatch and walk back.
+- **Changing inputs on the rising edge where the design reads them.** Change them on the falling edge.
+- **No end to the test.** The clock never stops by itself; finish with `$finish`.
+- **Running only Verilator.** It has no X, so a missing reset hides. Also run Icarus.
 
 ## Check yourself
 
-<details><summary>1. At a clock edge, a design has `q1 <= d; q2 <= q1;`. Before the edge, d = 1, q1 = 0, q2 = 0. What are q1 and q2 after the edge, and which simulator regions produce that result?</summary>
+<details><summary>1. A testbench has `` `timescale 1ns/1ps `` and `always #4 clk = ~clk;`. What are the clock's period and frequency?</summary>
 
-q1 = 1 and q2 = 0. In the Active region both right-hand sides are evaluated using the values from before the edge (d = 1 and q1 = 0), and the updates are scheduled. In the NBA region both left-hand sides are updated. q2 therefore receives the old q1, not the new one.
+Each `#4` waits 4 ns and the clock flips after each wait, so a period is two waits: 8 ns. Frequency = 1 ÷ 8 ns = 125 MHz.
 </details>
 
-<details><summary>2. A testbench drives `x` with a blocking assignment inside `always @(posedge clk)`, and the DUT samples `x` on the same edge. Why is the result unreliable, and how would you fix it?</summary>
+<details><summary>2. The checker uses `if (z != z_exp)`. The design's output is stuck at X for the whole test, and the test prints PASS. Why, and what is the fix?</summary>
 
-Both processes wake on the same rising edge, and the standard says the processes sensitive to an event are evaluated in an arbitrary order. The DUT may see the old value of `x` or the new one, and a different simulator or version may differ. Fix it by changing `x` on the opposite (falling) edge, or with a nonblocking assignment so the new value takes effect after the DUT's right-hand side has been evaluated.
+`z != z_exp` gives X when `z` is X, and an `if` runs its branch only for a known nonzero value, so no error is counted. The `hits` counter does not help, because it counts the model's matches, not the design's. Use `z !== z_exp`, which compares X as a value and reports every check.
 </details>
 
-<details><summary>3. The checker uses `if (z != z_exp)`. The DUT output is stuck at X for the whole test, and the test prints PASS. Why?</summary>
+<details><summary>3. A colleague's stimulus is all zeros. Every check passes. Should you trust the detector?</summary>
 
-`z != z_exp` evaluates to X when `z` is X, and the standard treats an `if` condition of x or z as false, so the error branch never runs. With `z !== z_exp` the X is compared as a value, the comparison is true, and the mismatch is reported. The second protection is a check that the test saw some matches: a stuck output would also produce none.
+No. The stimulus never contains 1011, so the expected output is always 0, and a detector that never outputs 1 would pass too. A test must be able to fail: use a pattern with matches (including overlapping ones) and fail the test if it saw no matches.
 </details>
 
-<details><summary>4. In the 1011 testbench, how many checks does a passing run report, and how many matches does the directed pattern alone give?</summary>
+<details><summary>4. A test reports mismatches at 95 ns, 310 ns and 520 ns. Where do you start, and how do you find the cause?</summary>
 
-The testbench applies 12 directed bits and 1000 random bits, one per rising edge after reset is released, so there are 12 + 1000 = 1012 checks. The directed pattern 010110111011 contains the sequence 1011 ending at bits 5, 8 and 12, so three matches, two of which overlap.
+At 95 ns, the first one; later ones are usually knock-on effects. Read what the wrong output depends on (here `state` and `x`), then move back edge by edge until the state first differs from what the specification predicts. The transition at that edge points at the line of code to fix.
 </details>
 
-<details><summary>5. You see z high from 55 ns to 65 ns, but the checker sampled it at 65 ns and expected 1. A colleague says the 55 to 60 ns part of the pulse is a bug. Is it?</summary>
+<details><summary>5. In the detector's waveform, `state` is X from 0 to 5 ns. Is that a bug? What would it mean if X appeared at 300 ns?</summary>
 
-No. The inputs change at falling edges (60 ns), and the state changes at the rising edge (55 ns). Between 55 and 60 ns the Mealy output combines the new state S101 with the old input x = 1, so it can show a value that is only valid by coincidence. The checker samples at the rising edge, where state and input are consistent. In the real system, the input would change just after the rising edge and the output would settle before the next edge. What matters is the value just before the sampling edge.
+Not a bug: nothing has reset the register before the first rising edge, at 5 ns. An X long after reset is a lead: usually a missing reset or an input nobody drives.
 </details>
 
-<details><summary>6. Why is running only RTL simulation not enough to sign off a chip design? Name two things a later simulation or analysis step catches.</summary>
+<details><summary>Challenge (uses More detail): 6. At a clock edge, a design has `q1 <= d; q2 <= q1;`. Before the edge, d = 1, q1 = 0, q2 = 0. What are q1 and q2 after the edge, and why?</summary>
 
-RTL simulation runs in zero time and uses your source, not the synthesized netlist. Gate-level simulation of the netlist checks that synthesis preserved the function and catches reset and X-handling problems, and SDF-annotated gate-level simulation, run at slow and fast corners, can catch setup and hold violations. Static timing analysis checks every path for timing without test vectors.
+q1 = 1 and q2 = 0. In the Active region both right-hand sides are read using the values from before the edge (d = 1, q1 = 0). In the NBA region both left-hand sides are updated together, so q2 receives the old q1.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. Why is passing RTL simulation not enough to sign off a chip? Name two later checks.</summary>
+
+RTL simulation runs your source in zero time, not the synthesized netlist. Gate-level simulation checks that synthesis kept the function and catches reset and X-handling problems; SDF-annotated gate-level simulation can catch setup and hold violations; static timing analysis checks every path without test vectors.
 </details>
 
 ## Go deeper
 
-**Do it.** Install Icarus Verilog and GTKWave (or Surfer). Type in the detector and the testbench, run it, and open the VCD. Then plant the overlap bug from the debugging section, find it from the waveform, and fix it. Next, rewrite the checker in cocotb with a Python reference model, driving the same stimulus: set `x` on the falling edge, wait a nanosecond, and compare `dut.z.value` with the model, as in the quickstart pattern.
+**Do it.** Install Icarus Verilog and GTKWave (or Surfer). Type in the detector and the testbench from the first fold, run it and open the VCD. Plant the overlap bug, find it from the waveform and fix it. Then rewrite the checker in cocotb with a Python reference model.
 
-**Read.** The scheduling clause of the IEEE 1800 standard (clause 4) is the authoritative description of regions and races. Cummings' paper on nonblocking assignments explains the race conditions that come up in testbenches. The Verilator and cocotb documentation, in the sources, will tell you how to run these tests quickly and from Python.
+**Read.** Clause 4 of the IEEE 1800 standard on scheduling, and Cummings' paper on nonblocking assignments and races (both in Sources).
 
-**Where this goes next.** The FPGA chapter takes the same RTL to hardware and shows how reports and board tests complement simulation. The verification chapter extends this one with constrained-random testing, UVM-style structure, coverage closure and formal methods.
+**Next.** The FPGA chapter takes the same design to real hardware. The verification chapter adds constrained-random tests, coverage and formal methods.
