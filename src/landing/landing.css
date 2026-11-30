@@ -106,6 +106,30 @@
 @keyframes zs-lens { 50% { opacity: 0.55; } }
 .zs-ring { animation: zs-ring 1.8s ease-in-out infinite; }
 @keyframes zs-ring { 50% { opacity: 0.35; } }
+/* The 3D zoom (zoom3d/): a canvas filling the frame, faded in once its first frame is drawn. */
+.zs3 { position: absolute; inset: 0; cursor: grab; touch-action: pan-y; opacity: 0; transition: opacity 500ms; outline: none; border-radius: inherit; }
+.zs3:active { cursor: grabbing; }
+.zs3:focus-visible { box-shadow: inset 0 0 0 3px #f0b323; }
+.zs__frame.is-ready .zs3 { opacity: 1; }
+.zs__loading {
+  position: absolute; left: 0; right: 0; top: 50%; margin: 0; transform: translateY(-50%); text-align: center;
+  font: 500 0.75rem var(--label); letter-spacing: 0.08em; text-transform: uppercase; color: #a88a6a;
+}
+.zs__controls { margin-top: 14px; }
+.zs__dots { display: flex; flex-wrap: wrap; gap: 6px; }
+.zs__dot {
+  padding: 6px 12px; border: 1px solid rgba(46, 31, 20, 0.22); border-radius: 999px; background: transparent;
+  font: 600 0.78rem var(--label); color: var(--ink-2); cursor: pointer;
+}
+.zs__dot:hover { border-color: var(--ink-2); }
+.zs__dot[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.zs__caption { margin: 10px 0 0; min-height: 4.5em; max-width: 62ch; font-size: 0.9rem; line-height: 1.5; color: var(--ink-2); }
+.zs__caption strong { color: var(--ink); }
+/* Keyboard route to naming parts: hidden until a button in it has focus. */
+.zs__parts { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.zs__parts:focus-within { position: static; width: auto; height: auto; overflow: visible; clip-path: none; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.zs__parts button { padding: 4px 10px; border: 1px solid rgba(46, 31, 20, 0.22); border-radius: 6px; background: transparent; font: 500 0.75rem var(--label); color: var(--ink-2); }
+.zs__parts button[aria-pressed='true'] { background: #f0b323; color: var(--ink); }
 .zs__scale { display: flex; align-items: center; gap: 10px; margin-top: 16px; font: 500 0.85rem var(--label); color: var(--ink-2); }
 .zs__scale-bar { width: 48px; height: 6px; border: 1.5px solid var(--ink-2); border-top: 0; }
 .zs__note { margin: 4px 0 0; font: 400 0.72rem var(--label); letter-spacing: 0.06em; text-transform: uppercase; color: #a88a6a; }
@@ -132,6 +156,10 @@
   .zs__scale { justify-content: center; margin-top: 10px; }
   .zs__note { display: none; }
   .zs__credit { margin-top: 2px; text-align: center; font-size: 0.62rem; }
+  .zs__controls { margin-top: 8px; }
+  .zs__dots { justify-content: center; gap: 4px; }
+  .zs__dot { padding: 4px 9px; font-size: 0.7rem; }
+  .zs__caption { min-height: 0; margin-top: 6px; font-size: 0.8rem; text-align: center; }
   .zs__mobile { display: block; min-height: 168px; padding-top: 6px; }
   .zs__mobile .zs__title { font-size: 2rem; margin-bottom: 6px; }
   .zs__mobile .zs__text { font-size: 1rem; margin: 0 0 8px; }
@@ -188,5 +216,6 @@
 @media (prefers-reduced-motion: reduce) {
   .zs__layer { transition: opacity 200ms; }
   .zs__lens, .zs-ring, .lp-hero__trace span { animation: none; }
+  .zs3 { transition: none; }
   .lp-btn, .lp-stair__block { transition: none; }
 }
