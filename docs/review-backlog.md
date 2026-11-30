@@ -33,9 +33,13 @@ between chapters.
 - `signals-and-oscilloscope`: assumed 10 pF probe capacitance in the ground-lead example.
 - `high-speed-signal-integrity`: the "one half to one sixth of rise time" transmission-line rule of
   thumb; IPC-2221 constants quoted via a TI note.
-- `instruction-sets-riscv` through `caches-memory-hierarchy`: Verilog verified by the writer with
-  pyslang and Yosys CXXRTL in a throwaway environment, not Icarus; not run on an FPGA.
-- `multicore-coherence-consistency`: RVWMO permitting the message-passing outcome (r1=1, r2=0).
+- CPU part (rebuilt 2026-11-30): all Verilog now compiles with Icarus, lints with Verilator and passes
+  Yosys (`npm run check:verilog`); the `build-a-cpu-verilog` testbench was run in Icarus and prints its
+  PASS line. Not yet run on an FPGA. RISC-V assembly and encodings are checked by the chapters' JS models
+  only (no RISC-V toolchain installed). Earlier claims of CXXRTL runs and random-program tests were
+  removed because they could not be reproduced.
+- Resolved 2026-11-30: RVWMO does permit the message-passing outcome (r1=1, r2=0) without fences; checked
+  against the RISC-V unprivileged specification's memory-model chapter.
 - `systolic-arrays-dataflow`, `roofline-bottleneck-analysis`, `designing-an-ai-accelerator`: the
   reading that the TPU v1 ridge of about 1,350 counts multiply-accumulates (independently recomputed:
   65,536 × 700 MHz / 34 GB/s = 1,349).
