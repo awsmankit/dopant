@@ -561,7 +561,9 @@ button, input, select { font: inherit; }
   border: 1.5px solid var(--ink); border-radius: 12px; overflow: hidden;
   background: #fffaf0; box-shadow: 0 6px 0 rgba(46, 31, 20, 0.08);
 }
-.fk-frame--wide { margin-left: clamp(-120px, -6vw, 0px); margin-right: clamp(-120px, -6vw, 0px); }
+/* Wide figures grow into the empty right margin only, and only where there is room: growing left covered the
+   "On this page" sidebar, and on phones any negative margin overflows the screen. */
+@media (min-width: 1400px) { .fk-frame--wide { margin-right: -120px; } }
 .fk-frame__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); background: var(--paper); }
 .fk-frame__title { font-weight: 800; font-size: 1rem; line-height: 1.3; }
 .fk-frame__kind { flex: none; font-size: 0.75rem; font-weight: 800; padding: 2px 9px; border-radius: 999px; color: #fff; background: var(--accent); }

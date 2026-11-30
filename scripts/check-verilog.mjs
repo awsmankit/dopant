@@ -16,7 +16,7 @@
 import { readdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 
 const CONTENT = new URL('../src/content/', import.meta.url).pathname;
 const has = (cmd) => spawnSync('which', [cmd]).status === 0;
@@ -32,6 +32,12 @@ const run = (cmd, args) => {
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 };
 const isTestbench = (code) => /\binitial\b|\$display|\$finish|\$dumpfile|#\s*\d/.test(code);
+// Each `module ... endmodule` in a block, so design modules can be separated from testbenches.
+const splitModules = (code) => [...code.matchAll(/^\s*module\s+\w+[\s\S]*?^\s*endmodule\b/gm)].map((m) => m[0]);
+// A testbench module has no ports or uses simulation-only code; `initial` alone is fine in design code
+// (FPGA tools use it to set starting values, as the course's register file does).
+const isTestbenchModule = (m) => /\$display|\$finish|\$dumpfile|#\s*\d/.test(m) || /^\s*module\s+\w+\s*(\(\s*\))?\s*;/m.test(m);
+const designOnly = (code) => splitModules(code).filter((m) => !isTestbenchModule(m)).join('\n');
 const moduleNames = (code) => [...code.matchAll(/^\s*module\s+(\w+)/gm)].map((m) => m[1]);
 
 // Every module the course defines, by name, so a testbench in one chapter can use a design from another.
@@ -68,6 +74,7 @@ for (const file of readdirSync(CONTENT).filter((f) => f.endsWith('.md')).sort())
     writeFileSync(own, b.code);
     // Compile the block alone; if it uses a module defined elsewhere in the chapter, add the others.
     let src = own;
+    let synthSrc = own; // what Yosys reads: design code only, never a testbench
     let ivl = run('iverilog', ['-g2012', '-o', '/dev/null', own]);
     if (!ivl.ok && /Unknown module type/.test(ivl.out)) {
       // Add the other modules from this chapter, then any module the course defines elsewhere.
@@ -78,6 +85,9 @@ for (const file of readdirSync(CONTENT).filter((f) => f.endsWith('.md')).sort())
       writeFileSync(lib, `${b.code}\n${others}`);
       src = lib;
       ivl = run('iverilog', ['-g2012', '-o', '/dev/null', lib]);
+      const designOthers = [...withModules.filter((o) => o !== b).map((o) => o.code), ...fromElsewhere].map(designOnly).join('\n');
+      synthSrc = join(dir, `${name.replace(/\W/g, '_')}_synth.sv`);
+      writeFileSync(synthSrc, `${b.code}\n${designOthers}`);
     }
     const tops = moduleNames(b.code);
     const lint = run('verilator', ['--lint-only', '-Wno-DECLFILENAME', '-Wno-MULTITOP', '-Wno-TIMESCALEMOD', '--timing', src]);
@@ -87,7 +97,14 @@ for (const file of readdirSync(CONTENT).filter((f) => f.endsWith('.md')).sort())
     if (!lint.ok) problems.push(`verilator:\n${lint.out}`);
     if (!isTestbench(b.code)) {
       for (const top of tops) {
-        const ys = run('yosys', ['-q', '-p', `read_verilog -sv ${src}; hierarchy -check -top ${top}; proc; check -assert`]);
+        const yosys = () => run('yosys', ['-q', '-p', `read_verilog -sv ${synthSrc}; hierarchy -check -top ${top}; proc; check -assert`]);
+        let ys = yosys();
+        // A ROM loaded with $readmemh needs its file to exist; give it one NOP (addi x0, x0, 0) and retry.
+        const hex = ys.out.match(/Can not open file `([\w.-]+)` for \\?\$readmem/);
+        if (!ys.ok && hex) {
+          writeFileSync(join(dir, hex[1]), '00000013\n');
+          ys = yosys();
+        }
         if (ys.ok) continue;
         const parseOnly = /syntax error/.test(ys.out) && ivl.ok && lint.ok;
         (parseOnly ? warnings : problems).push(`yosys (${top}):\n${ys.out.split('\n')[0]}`);
