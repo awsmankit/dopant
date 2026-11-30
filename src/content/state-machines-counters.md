@@ -1,10 +1,16 @@
 ---
 title: Counters and state machines
-summary: How a register plus next-state logic becomes a finite state machine, how counters (binary, Gray, ring, Johnson, LFSR) are special cases, and how to design, encode and read both.
+summary: How a register plus an adder makes a counter, how a register plus two blocks of logic makes a finite state machine, Moore versus Mealy, how many flip-flops a machine needs, and the LFSR.
 level: intermediate
-minutes: 45
+minutes: 20
+format: lessons
 prerequisites: [clocks-and-timing]
-reviewed: 2026-11-27
+needs:
+  - a flip-flop copies D to Q at the clock edge, and a register is a row of them | latches-flip-flops
+  - AND, OR, NOT and XOR gates | boolean-algebra-combinational
+  - binary numbers, and an adder that adds two of them | binary-arithmetic-number-formats
+  - logic must settle before the next clock edge | clocks-and-timing
+reviewed: 2026-11-29
 sources:
   - State Machine Coding Styles for Synthesis (Cummings, SNUG 1998) | https://www.csee.umbc.edu/~ameyk1/CummingsSNUG1998SJ_FSM.pdf
   - Efficient Shift Registers, LFSR Counters, and Long Pseudo-Random Sequence Generators (Alfke, XAPP052, 1996) | https://docs.amd.com/v/u/en-US/xapp052
@@ -15,155 +21,78 @@ sources:
 
 ## Why this matters
 
-Every digital chip is a pile of combinational logic that computes, and registers that remember. The part that decides *what to do next* is a finite state machine (FSM): a small register that holds "where am I in the sequence" and logic that updates it every clock. An accelerator is full of them. One FSM walks a DMA engine through "fetch descriptor, issue read, wait for data, write to SRAM, signal done". Another sequences a systolic array through load weights, stream activations, drain results. A counter is the simplest FSM of all, and the loop nests of a tiled matrix multiply are counters chained together: when the inner counter wraps, it enables the outer one.
-
-This chapter also builds the habit you need for the Verilog chapters that follow. Before you write any hardware description, you should be able to say how many flip-flops the design has, what the next-state function is, and what happens in the states you did not intend. A design you can draw as a state diagram and a table is a design you can write, simulate and debug.
-
-It assumes you know what a D flip-flop does at a clock edge and what setup time, hold time and the critical path mean (the previous chapters). It uses no Verilog; the language comes next.
+Chips do things in order: fetch, wait, write, signal done. A **counter** counts clock ticks. A **finite state machine (FSM)** remembers which step it is on and picks the next one. Together they are the control logic of every chip, AI accelerators included.
 
 ## What you will be able to do
 
-- Draw an FSM as a register plus next-state logic plus output logic, and say whether it is a Moore or a Mealy machine.
-- Read a state diagram and a state table, and turn either into flip-flops and gate equations.
-- Choose between binary, Gray and one-hot state encoding, and count the flip-flops and illegal states each one creates.
-- Design a counter of any modulus, size its width, and compute the terminal count for a given clock tick.
-- Explain why a ripple counter is slow and glitchy, and why a Gray counter changes one bit per step.
-- Build and check a small LFSR, and know what it is used for and where it fails.
-- Design a sequence detector and a traffic-light controller from scratch, and check each with a trace.
+- Build a counter from a register and an adder, and say when it wraps.
+- Split any state machine into its three parts, and tell Moore from Mealy.
+- Count the flip-flops a machine needs, and say what a linear-feedback shift register (LFSR) does.
 
-## Core ideas
+## A counter is a register plus an adder
 
-### The FSM model: state register, next-state logic, output logic
+A **register** (a row of flip-flops on one clock) holds the count. An **adder** works out count + 1, and each clock edge loads it back. n flip-flops hold 2ⁿ states, so the count runs 0 to 2ⁿ − 1, then **wraps** to 0.
 
-A **finite state machine** has a finite set of states, one of which is current. At each clock edge it moves to a next state that depends on the current state and on the inputs. In hardware this is three blocks, matching the block diagram in Cummings' paper:
+```figure
+id: counter-register-adder
+kind: interactive
+what: A register of 3 flip-flops (Q2 Q1 Q0) whose output, labelled Q, feeds a "+ 1" adder; the adder's sum loops back over the top into the register, labelled with the next count. A clock-edge button under the register loads it. The adder's carry out drops away below it, turning red at the top count. On the right, a ring of all 2ⁿ states (8 for 3 flip-flops) with the current one lit and the step from the top value back to 0 marked "wrap". Buttons on the register add or remove a flip-flop (1 to 4); clicking a flip-flop flips its bit and clicking a ring state loads it.
+teaches: A counter is a register feeding an adder that feeds it back. n flip-flops give 2ⁿ states, and at the top value the carry has no flip-flop to go to, so the count wraps to 0.
+```
 
-1. A **state register**: n flip-flops that hold the current state, clocked together.
-2. **Next-state logic**: combinational logic computing the next state from the current state and the inputs.
-3. **Output logic**: combinational logic computing the outputs.
+<details class="more"><summary>More detail: inside the adder, ticks and ripple counters</summary>
+
+**Inside the adder.** Bit i flips when all the bits below it are 1, so each flip-flop's input is Q<sub>i</sub> XOR (Q<sub>0</sub> AND … AND Q<sub>i−1</sub>). That AND chain is the adder's carry path: it grows with the width and sets the fastest clock a wide counter can use. All the flip-flops share one clock, so this is a **synchronous counter**.
+
+**Options.** An **enable** input lets the count advance only when it is 1. **Up/down** adds or subtracts 1. **Load** puts a given value in the register, such as the start of a timer. A **modulo-N** counter counts 0 to N − 1 and then returns to 0: it compares the count with the **terminal count** N − 1, and needs ⌈log₂ N⌉ bits.
+
+**Ticks.** A modulo-N counter makes a one-cycle pulse every N clocks. For a 1 Hz tick from a 100 MHz clock, N = 100 000 000. 2<sup>26</sup> = 67 108 864 is too small and 2<sup>27</sup> = 134 217 728 is enough, so the counter needs 27 bits, with terminal count 99 999 999 (hexadecimal 5F5E0FF). Use the tick as a **clock enable** for logic that stays on the fast clock. Do not use it as a clock: that creates a new clock domain, with all the problems of the clocking chapter.
+
+**Ripple counters.** Here only the first flip-flop sees the clock; each later one is clocked by the output of the one before. It needs no AND gates, but each stage adds its own delay, and the output passes through wrong values on the way. Going from 0111 to 1000 it shows 0110, 0100 and 0000 first, which a circuit watching for a value can mistake for a real count. With an *assumed* 0.5 ns per stage, a 16-bit ripple counter takes 16 × 0.5 = 8 ns to settle. The class notes in the sources put it the same way: ripple counters settle cumulatively, synchronous ones in one flip-flop delay "at the price of increased hardware". Use synchronous counters in new designs.
+
+</details>
+
+## A state machine is a register plus two blocks of logic
+
+A **finite state machine (FSM)** is a counter whose next step depends on inputs. Its **state register** holds the current state, **next-state logic** works out the next one from the state and the inputs, and **output logic** makes the outputs. Only the register remembers, and it changes only at a clock edge.
 
 ```figure
 id: fsm-block-diagram
-kind: diagram
-what: The standard FSM block diagram, left to right. Inputs enter a box "next-state logic" along with the fed-back state. Its output "next state" goes into a box "state register (n D flip-flops)" with the clock and a reset arrow entering from below. The register's output "state" goes back to the next-state logic and also to a box "output logic". A dashed arrow from the inputs to the output-logic box is labelled "Mealy machines only". Outputs leave on the right.
-teaches: The three parts of every FSM, where the only memory is, and that the dashed input-to-output path is the only structural difference between Moore and Mealy.
+kind: interactive
+what: The standard FSM block diagram running the chapter's 1011 detector. A clickable input x enters a "next-state logic" box, which also receives the state fed back from the "state register" box and shows the next state it has worked out. The register shows the current state and its flip-flops (2 for the Mealy version, 3 for the Moore version) and has a clock-edge button. The register's output also feeds an "output logic" box that shows z. A dashed wire from x to the output logic can be clicked to connect it (Mealy) or cut it (Moore). A strip underneath records x and z for each clock cycle.
+teaches: The three parts of every FSM, that only the register remembers and only changes at a clock edge, and that the wire from the inputs to the output logic is the only difference between Mealy and Moore.
 ```
 
-The state register is the only memory. Everything else is combinational, so the timing rule from the previous chapter applies unchanged: clock-to-Q of the state register, plus the delay through the next-state logic, plus setup, must fit inside one clock period.
+<details class="more"><summary>More detail: timing, state tables, reset and handshakes</summary>
 
-Two classes follow from how the outputs are computed. In a **Moore machine** the outputs depend only on the current state. In a **Mealy machine** at least one output depends on the current state *and* an input. The consequences are practical:
+**Timing.** The state register is the only memory; everything else is ordinary logic. So the rule from the clocking chapter applies: the register's clock-to-Q delay, plus the delay through the next-state logic, plus setup time, must fit in one clock period.
 
-| | Moore | Mealy |
-|---|---|---|
-| Output is a function of | state | state and inputs |
-| Output changes | only after a clock edge (plus logic delay) | as soon as an input changes, between edges |
-| Reaction to an input | one cycle later than Mealy | in the same cycle |
-| Number of states | often more | often fewer |
-| Risk | none special | an input glitch can pass straight to the output |
+**State tables.** A **state table** lists the same facts as a state diagram, one row per state and input: current state, input, next state, output. Two rules make it correct. Every state needs a next state for every input combination, even if it is "stay here". And exactly one transition must be true at a time, because the register can load only one next state.
 
-Neither is better. If another block samples your output on the next clock edge, a Mealy output that settles in time is fine and one cycle faster; if the output drives something asynchronous, such as a clock enable that feeds a clock gate or a pin on a board, you want the stable, state-only output of a Moore machine, or an output taken from its own flip-flop.
+**Reset.** Always reset the state register to a defined state. A machine with no reset state cannot be simulated or tested.
 
-### State diagrams and state tables
+**Handshakes.** Control between two blocks is often a small FSM. A minimal start/done handshake has three states. In IDLE the worker waits for start = 1. In BUSY it works and raises done when finished. In DONE it holds done = 1 until it sees start = 0, then returns to IDLE; without that last rule, a start held high would look like a second request. This is an example, not a standard protocol. The valid/ready handshake of real on-chip buses is also a small FSM on each side. The control unit of a processor that takes several cycles per instruction steps through fetch, decode, execute and write-back states, and the CPU chapters return to it.
 
-A **state diagram** draws each state as a circle and each transition as an arrow labelled with the condition that takes it. A **state table** lists the same information in rows: current state, input, next state, output. They hold the same information, and you should be comfortable moving from one to the other. The next section shows how to read them, and the worked examples draw them.
+</details>
 
-Two rules make a state table correct. Every state must have a transition defined for every input combination, even if it is "stay here". And exactly one transition must be true at a time, since the register can only load one next state. A diagram that violates either is not yet a machine.
+## Moore and Mealy answer at different times
 
-### From table to hardware: state encoding
-
-To build the machine you give each state a binary code. This choice is the **state encoding**, and it affects the number of flip-flops, the amount of logic and the speed. The common styles, as listed by Cummings, are:
-
-- **Binary** (sequential): the minimum number of flip-flops, ⌈log₂ N⌉ for N states. Five states need 3 flip-flops.
-- **Gray**: codes assigned so that states connected by transitions differ in one bit.
-- **One-hot**: one flip-flop per state, exactly one of them 1. Five states need 5 flip-flops. Deciding "am I in state S?" is reading one bit, and a flip-flop's next value depends on only the few transitions into its state.
-- **Johnson**: a shift-register code that steps through 2n codes with n flip-flops, described below.
-
-The trade-off is flip-flops against logic. Binary uses fewest flip-flops but needs decoding logic on both the input and output side of the register. One-hot uses more flip-flops but its logic is shallow. On an FPGA, where each logic cell comes with a flip-flop at no extra cost, one-hot is attractive: the Vivado synthesis guide (UG901 v2025.1) says one-hot is the default encoding for state machines of up to 32 states and "usually a good choice for optimizing speed or reducing power dissipation", with only two bits toggling per transition. In a standard-cell ASIC, a flip-flop is far larger than a NAND gate, so the answer depends on the design, and synthesis tools let you try each. Treat the choice as an experiment, not a rule.
-
-Encoding creates **unused states**. N states in n flip-flops leave 2<sup>n</sup> − N codes that the machine should never enter. With 5 states, binary leaves 8 − 5 = 3 illegal codes, and one-hot leaves 32 − 5 = 27. A power-up glitch, a bad reset or (in radiation environments) a flipped bit can put the machine in one of them. If the next-state logic was minimised by treating those rows as don't-cares, the machine can wander forever or lock up. The safe habits are: define the next state for every code, sending unused codes to the reset state, or tell the tool to do it. UG901 documents a `FSM_SAFE_STATE` attribute that makes Vivado add logic to detect an illegal state and return the machine to a known state on the next clock; its example is a one-hot machine found in the illegal pattern 0101.
-
-Always reset the state register to a defined state. A machine that has no defined reset state is not a machine you can simulate or test.
-
-### Counters
-
-A **counter** is an FSM whose state is its output and whose next state is "the next one in a fixed sequence". The simplest is the **binary up counter**: next = current + 1, wrapping at 2<sup>n</sup>. In hardware it is an incrementer feeding a register. Bit i toggles when all lower bits are 1, so each flip-flop's D input is Q<sub>i</sub> XOR (Q<sub>0</sub> AND … AND Q<sub>i−1</sub>). That AND chain is the carry path of the adder you met earlier, so its delay grows with width and sets the maximum clock of a wide counter. All the flip-flops share one clock, which is why this is called a **synchronous counter**.
-
-Useful variations are small changes to the same structure:
-
-- **Enable**: the count advances only when an enable input is 1. This is how a slow tick (below) drives a counter without a slow clock.
-- **Up/down**: add or subtract one according to a direction input.
-- **Load**: when a load input is 1, the register takes a given value, such as the start of a timer.
-- **Modulo-N**: count 0 to N − 1, then return to 0. The wrap is detected by comparing with the **terminal count** N − 1 and loading 0 (or reloading a start value) on the next edge. The width is ⌈log₂ N⌉ bits.
-
-A modulo-N counter produces a periodic *tick*: a one-cycle pulse every N clocks. For a 100 MHz clock and a 1 Hz tick, N = 100 000 000. Since 2<sup>26</sup> = 67 108 864 is too small and 2<sup>27</sup> = 134 217 728 is enough, the counter needs 27 bits, and its terminal count is 99 999 999 (hexadecimal 5F5E0FF). The tick should be used as a **clock enable** on logic that stays on the fast clock, not as a divided clock that feeds other flip-flops: a counter output used as a clock creates a new clock domain, with all the problems the clocking chapter described.
-
-```figure
-id: counter-code-waveforms
-kind: waveform
-what: Eight clock cycles side by side, with the same time axis for three counters starting at zero. Top: a 3-bit binary counter (Q2 Q1 Q0) showing 000, 001, 010, 011, 100, 101, 110, 111, with the 011 to 100 transition marked "3 bits change". Middle: a 3-bit Gray counter showing 000, 001, 011, 010, 110, 111, 101, 100 with exactly one trace changing at each edge, including the wrap from 100 to 000. Bottom: a 4-bit Johnson counter (Q1 to Q4) showing 0000, 1000, 1100, 1110, 1111, 0111, 0011, 0001 and then 0000 again, with each output a square wave of period 8 clocks shifted by one clock from its neighbour.
-teaches: What each counter code looks like on a waveform, that Gray changes one bit per step, and that Johnson outputs are evenly phase-shifted square waves.
-```
-
-#### Ripple counters
-
-In a **ripple (asynchronous) counter**, only the first flip-flop is clocked by the clock. Each later flip-flop is clocked by the output of the one before it, wired as a toggle stage. It needs no AND gates, so it is the smallest counter, but each stage adds its own clock-to-Q delay: a 4-bit ripple counter takes 4 stage delays to settle. Other drawbacks follow. During the ripple, the output shows wrong intermediate values. For a standard ripple up counter going from 0111 to 1000, the outputs pass through 0110, 0100 and 0000 before reaching 1000, which a decoder watching for a value can mistake for a real count. The flip-flops are not on a common clock, so static timing analysis and synchronous design rules do not apply to them in the normal way. As an illustration with an *assumed* 0.5 ns per stage, a 16-bit ripple counter takes 16 × 0.5 = 8 ns to settle after a clock edge, while a synchronous counter settles after one clock-to-Q plus its carry logic. The class notes in the sources compare the two in the same terms: ripple counters have a cumulative settling time, and synchronous counters have a settling time of one flip-flop delay, "at the price of increased hardware". You will meet ripple counters in old datasheets and in the internals of some clock dividers; for new synchronous designs, use synchronous counters.
-
-```figure
-id: ripple-counter-glitch
-kind: timing
-what: A 4-bit ripple counter's four outputs Q0 to Q3 against the input clock, at the instant of the count 0111 to 1000. After the clock edge, Q0 falls first, then Q1 one stage delay later, then Q2, then Q3 rises last, with vertical dashed lines marking each stage delay (t, 2t, 3t, 4t). Below the traces, the 4-bit value is shown as 0111, 0110, 0100, 0000, 1000, with the three wrong intermediate values highlighted.
-teaches: Why a ripple counter's output is only valid after the whole chain has settled, and where the false intermediate counts come from.
-```
-
-#### Gray-code counters
-
-In a **Gray code**, consecutive values differ in exactly one bit. The binary-to-Gray conversion is g = b XOR (b >> 1), and the inverse is a running XOR from the top bit down (b<sub>i</sub> = g<sub>i</sub> XOR b<sub>i+1</sub>). For 3 bits the sequence is 000, 001, 011, 010, 110, 111, 101, 100, and the last code (100) is also one bit away from the first (000), so the sequence wraps cleanly. Compare binary 011 to 100, where all three bits change at once.
-
-A Gray counter is the standard pointer in an asynchronous FIFO, the use covered in the clocking chapter: if a pointer in another clock domain is sampled while it is changing, a one-bit change can only be read as the old value or the new value, never as a code from somewhere else. A binary pointer changing several bits at once can be sampled as any mixture.
-The cyclic property is guaranteed for 2<sup>n</sup> codes. Other lengths need care. If you simply count 0 to N − 1 in Gray, the wrap from the last code back to 000 usually changes several bits. A known trick is to take a centred section of the 2<sup>n</sup> sequence of even length N: for N = 10, the Gray codes of binary 3 to 12, which are 0010, 0110, 0111, 0101, 0100, 1100, 1101, 1111, 1110, 1010, form a closed loop with one bit changing at every step including the wrap. (This was checked by script here for lengths 6, 10 and 12; it needs an even N.)
-
-#### Ring and Johnson counters
-
-A **ring counter** is a shift register whose last output feeds the first input. Initialise it to 1000 and it cycles 1000, 0100, 0010, 0001: n states in n flip-flops, and every state is already one-hot, so decoding is free. A **Johnson counter** (twisted-ring counter) feeds the *inverted* last output into the first stage. A 4-bit one runs through 0000, 1000, 1100, 1110, 1111, 0111, 0011, 0001 and then repeats. That is 2n = 8 states from n = 4 flip-flops, a modulus of 2n as the class notes state. Any state is recognised by looking at only two adjacent bits (for example, 1000 is the only state with Q1 = 1 and Q2 = 0), so decoding needs 2-input gates and the decoded outputs change in a clean sequence.
-
-Both counters share a danger: they use only some of the 2<sup>n</sup> codes. The 4-bit Johnson counter has 16 possible states, and a script that follows the feedback rule from every one of them finds two separate 8-state loops. The loop above is the legal one. The other, which contains 0010, 1001, 0100, 1010, 1101, 0110, 1011, 0101, never leads to the legal loop. If the counter powers up there, it stays there. A 6-bit Johnson counter has 64 states, of which the legal 12-state cycle is one of six loops. The fix is to add logic that forces the legal sequence from illegal states, or to reset the register to a legal value, which is part of the reset discipline of the previous section.
-
-#### LFSR counters and pseudo-random sequences
-
-A **linear-feedback shift register (LFSR)** is a shift register whose input bit is the XOR of selected stages (the *taps*). Wikipedia describes it as "a shift register whose input bit is a linear function of its previous state". With the right taps, an n-bit LFSR steps through every nonzero n-bit pattern before repeating: a **maximal-length** sequence of 2<sup>n</sup> − 1 states. It is a counter whose "count" is not binary. Its next-state logic is a single XOR gate or a few of them (the tap table below lists 2 or 4 taps for small widths), with no carry chain, so it is small and fast. The price is that its value is not a binary number you can compare or add.
-
-Take 4 stages Q1 to Q4 (Q1 is the stage that receives the new bit), with taps on Q4 and Q3, as listed for n = 4 in Table 3 of Xilinx application note XAPP052: new Q1 = Q4 XOR Q3, and each other stage takes the value of the one before it. Reading the register as Q4Q3Q2Q1 and starting from 0001, the states are:
-
-0001, 0010, 0100, 1001, 0011, 0110, 1101, 1010, 0101, 1011, 0111, 1111, 1110, 1100, 1000, and then 0001 again.
-
-That is 15 states, 2<sup>4</sup> − 1, as the theory predicts; the sequence was generated by script. The one missing pattern is 0000: with XOR feedback the all-zero state feeds back a 0 and never leaves, a **lock-up state**. XAPP052 notes that replacing the XOR with an XNOR moves the lock-up state to all-ones, which is convenient on an FPGA where flip-flops come up as zeros; from 0000 the XNOR version walks through 15 states and never reaches 1111 (also checked by script). Either way, the register must be initialised to a legal state.
-
-```figure
-id: lfsr-4bit-schematic
-kind: schematic
-what: Four D flip-flops in a row, labelled Q1, Q2, Q3, Q4 from left to right on one shared clock, each Q feeding the next D. An XOR gate takes inputs from Q3 and Q4, and its output feeds back to the D input of Q1. Beneath, the state sequence starting 0001 (written Q4Q3Q2Q1) listed in a column of 15 entries, with a loop arrow from the last (1000) back to the first, and the 0000 state drawn separately with a self-loop labelled "lock-up".
-teaches: How little hardware a maximal-length LFSR needs, how the state sequence follows from the feedback, and what the lock-up state is.
-```
-
-XAPP052's Table 3 lists taps for maximum-length LFSR counters up to 168 bits. For example n = 5 uses stages 5 and 3, n = 8 uses 8, 6, 5 and 4, and a script confirmed the maximal period for the entries for n = 3 to 8. Those taps are not the only ones that work, as the note says. Pick them from a table rather than by guessing, because most tap choices do not give a maximal sequence.
-
-LFSRs are used for cheap pseudo-random bits (test patterns, noise, the random bits hardware stochastic rounding needs), as the core of CRC calculators and scramblers, and as pattern generators for built-in self-test, which the design-for-test chapter returns to. Their weakness is the word "linear": the output is predictable, so an LFSR is not a source of cryptographic randomness.
-
-## Worked example: a sequence detector, Moore versus Mealy
-
-**Specification.** A serial input x arrives one bit per clock. The output z must be 1 when the last four bits received are 1011. Overlaps count: the stream 1011011 contains two matches.
-
-**States.** Each state remembers the longest suffix of the input so far that is also a prefix of 1011. That gives S0 (no useful suffix), S1 (the last bit is 1), S10 (the last two bits are 10) and S101. For the Moore version, add S1011 (match found).
-
-**Transitions.** The only subtle ones are those that follow a failed or completed match, where you fall back to the longest remaining suffix. From S101, an input 0 makes the last bits 1010, whose longest suffix that is a prefix of 1011 is 10, so go to S10. In the Moore S1011, an input 1 gives the suffix 1, so go to S1; an input 0 gives 10, so go to S10.
+**Moore** outputs depend on the state only; **Mealy** outputs depend on the state and the inputs. Both machines here spot the bits 1011 in a stream. Mealy answers during the final 1; Moore needs a fifth state and answers one clock later.
 
 ```figure
 id: seq-detector-state-diagrams
-kind: diagram
-what: Two state diagrams side by side for the overlapping 1011 detector. Left, Mealy: four circles S0, S1, S10, S101 with arrows labelled input/output. S0 loops on 0/0 and goes to S1 on 1/0; S1 loops on 1/0 and goes to S10 on 0/0; S10 goes to S0 on 0/0 and to S101 on 1/0; S101 goes to S10 on 0/0 and to S1 on 1/1 (the only arrow with output 1, highlighted). Right, Moore: five circles with the output written inside each (z=0 in S0, S1, S10, S101; z=1 in S1011), arrows labelled only by input: S101 goes to S1011 on 1, S1011 goes to S1 on 1 and S10 on 0, other arrows as in the Mealy diagram. A reset arrow points to S0 in both.
-teaches: How to read arrows labelled input/output versus state-only outputs, and why the Moore machine needs one more state than the Mealy machine.
+kind: interactive
+what: Two state diagrams side by side for the overlapping 1011 detector, fed the same bits. Left, Mealy: four circles S0, S1, S10, S101 with arrows labelled input/output; the only arrow with output 1 is S101 to S1 on input 1. Right, Moore: five circles with the output inside each (z=1 only in S1011), arrows labelled by input only. The learner feeds each bit by clicking an arrow leaving the highlighted state, or the 0 and 1 buttons; both current states light up, and a trace underneath lists the input, both states and both outputs for each cycle.
+teaches: How to read arrows labelled input/output versus outputs written inside states, that the Moore machine needs one more state, and that its output comes one clock after the Mealy output.
 ```
 
-**Mealy table**, with the encoding S0 = 00, S1 = 01, S10 = 11, S101 = 10 (a Gray-style assignment) and state bits (a, b):
+<details class="more"><summary>More detail: designing the detector, and reading a state diagram</summary>
+
+**Specification.** A serial input x arrives one bit per clock. Output z must be 1 when the last four bits are 1011. Overlaps count: 1011011 has two matches.
+
+**States.** Each state remembers the longest end of the input so far that is also a start of 1011: S0 (nothing useful), S1 (last bit 1), S10, S101, and for Moore S1011 (match found). After a failed or finished match, fall back to the longest part that still fits. From S101 an input 0 leaves 1010, whose useful end is 10, so go to S10. From the Moore S1011, 1 goes to S1 and 0 goes to S10.
+
+**Mealy table**, encoded S0 = 00, S1 = 01, S10 = 11, S101 = 10, with state bits (a, b):
 
 | a b | x = 0: next, z | x = 1: next, z |
 |---|---|---|
@@ -172,11 +101,11 @@ teaches: How to read arrows labelled input/output versus state-only outputs, and
 | 11 (S10) | 00, 0 | 10, 0 |
 | 10 (S101) | 11, 0 | 01, **1** |
 
-Reading the rows off the table and simplifying gives the equations, with ¬ for NOT, ⊕ for XOR, · for AND and + for OR: **a<sub>next</sub> = ¬x·(a ⊕ b) + a·b·x**, **b<sub>next</sub> = (a ⊕ b) + ¬a·x**, **z = a·¬b·x**. I checked all eight rows against these three equations by script. The machine is two flip-flops and a handful of gates, and because z depends on x it is a Mealy output.
+With ¬ for NOT, ⊕ for XOR, · for AND and + for OR: **a<sub>next</sub> = ¬x·(a ⊕ b) + a·b·x**, **b<sub>next</sub> = (a ⊕ b) + ¬a·x**, **z = a·¬b·x**. All eight rows were checked against these equations by script: two flip-flops and a handful of gates.
 
-**The trace.** For the input 0 1 0 1 1 0 1 1 1 0 1 1, with one bit per clock cycle:
+**Trace** for the input 0 1 0 1 1 0 1 1 1 0 1 1, states shown during each cycle:
 
-| Cycle | x | Mealy state | Mealy z | Moore state (same cycle) | Moore z |
+| Cycle | x | Mealy state | Mealy z | Moore state | Moore z |
 |---|---|---|---|---|---|
 | 1 | 0 | S0 | 0 | S0 | 0 |
 | 2 | 1 | S0 | 0 | S0 | 0 |
@@ -187,92 +116,145 @@ Reading the rows off the table and simplifying gives the equations, with ¬ for 
 | 7 | 1 | S10 | 0 | S10 | 0 |
 | 8 | 1 | S101 | **1** | S101 | 0 |
 
-The Mealy output rises in cycle 5, while the final 1 of the pattern is still on the input. The Moore output rises in cycle 6, a cycle later, because it can only report what the register has already seen. The same pattern repeats at the end of the stream (the overlapping match ending at cycle 12 is detected in cycle 12 by the Mealy machine and cycle 13 by the Moore machine). I ran both machines against a direct string search on 2000 random streams and they agreed, with the Moore output delayed by one cycle.
+The overlapping match ending at cycle 12 is seen in cycle 12 by the Mealy machine and cycle 13 by the Moore machine.
 
-## Worked example: a traffic-light controller
+| | Moore | Mealy |
+|---|---|---|
+| Output depends on | state | state and inputs |
+| Output changes | only after a clock edge | as soon as an input changes |
+| Number of states | often more | often fewer |
+| Risk | none special | an input glitch can pass straight to the output |
 
-**Specification.** Two roads, north-south (NS) and east-west (EW). A 1 Hz tick is available as an enable. NS is green for 5 s, then yellow for 2 s, then EW green 5 s, then EW yellow 2 s, and repeat. This is a simplified controller: a real one adds an all-red clearance interval, sensors and pedestrian phases.
+Neither is better. If the next block samples your output on the next clock edge, a Mealy output that settles in time is fine and a cycle faster. If the output drives something without a clock, such as a pin on a board, use a Moore output, or one taken straight from a flip-flop.
 
-**States and encoding.** Four states, so two flip-flops (a, b), assigned in a loop where each step changes one bit: NSG = 00, NSY = 01, EWG = 11, EWY = 10. Moving to the next state is a = b, b = ¬a; I checked that this sends 00 to 01 to 11 to 10 and back to 00.
+**Reading a state diagram.** (1) Find the reset arrow: that is where the machine starts. (2) Arrows labelled input/output (1/0) mean Mealy; outputs written inside circles mean Moore. (3) Many diagrams leave out "stay here" loops; the table must still define them. (4) Walk a short input from reset, writing the state and output each clock. (5) For each circle, the outgoing conditions must cover every input exactly once. (6) Count the states and work out the flip-flops and the unused codes.
 
-**The timer.** A down counter t is loaded with duration − 1 whenever the state changes (4 for a 5 s green, 1 for a 2 s yellow) and counts down on each tick. The condition *expired* is t = 0. Next state: if expired, advance, otherwise hold: **a<sub>next</sub> = expired ? b : a** and **b<sub>next</sub> = expired ? ¬a : b**.
+</details>
 
-**Outputs.** This is a Moore machine: the lights depend only on (a, b). NS red = a. EW red = ¬a. NS green = ¬a·¬b, NS yellow = ¬a·b, EW green = a·b, EW yellow = a·¬b. Exactly one of the NS lights and one of the EW lights is on in every state, and NS and EW are never both green or yellow, because the two groups use a and ¬a.
+## A traffic light is a state machine plus a counter
 
-A script run of this design gives the 14-tick pattern NSG ×5, NSY ×2, EWG ×5, EWY ×2, so a full cycle is 5 + 2 + 5 + 2 = 14 s, and then it repeats from NSG.
+Four states loop in order: north-south (NS) green, NS yellow, east-west (EW) green, EW yellow. A down counter times each one, and the state moves on only when it reaches 0. The lights depend on the state alone: a Moore machine.
 
 ```figure
 id: traffic-light-fsm
-kind: diagram
-what: A state diagram with four circles in a loop, NSG (00), NSY (01), EWG (11), EWY (10), each with its outputs inside (for NSG, NS green on and EW red on, and so on). Clockwise arrows are labelled "expired"; each circle has a self-loop labelled "not expired" with the duration beside it (5, 2, 5, 2 ticks). Beside it, a small box "tick counter" with arrows labelled "load duration-1 on state change" and "expired = (count = 0)" feeding back to the diagram.
+kind: interactive
+what: A state diagram with four circles in a loop, NSG (ab = 00), NSY (01), EWG (11), EWY (10), each showing its north-south and east-west lights. Arrows between them are labelled "expired"; each circle has a self-loop labelled "not expired" with its duration (5, 2, 5, 2 ticks). In the middle, a tick counter with a tick button shows the count and whether it has expired. On the right, the state bits a and b and two traffic lights driven by the output equations. Underneath, the 14 seconds of one cycle, which can be clicked to jump.
 teaches: How a state machine and a counter cooperate: the counter measures time, the FSM decides what comes next.
 ```
 
-**One-hot version.** The same machine in one-hot has four flip-flops, one per state, and no decoding: each output is just a flip-flop (NS green = NSG flip-flop, NS red = EWG OR EWY, and so on). Each flip-flop's next value is "I was set and I am not expired, or my predecessor was set and expired". The two encodings implement the same state diagram, so choose by the cost in flip-flops and gates for your target, as above.
+<details class="more"><summary>More detail: encoding, timer and outputs</summary>
 
-## Handshakes as state machines
+**Specification.** A 1 Hz tick is used as an enable. North-south (NS) is green for 5 s, then yellow for 2 s, then east-west (EW) green 5 s and yellow 2 s, and repeat. This is simplified: a real controller adds an all-red gap, sensors and pedestrian phases.
 
-Control logic between two blocks is often an FSM that follows a handshake. A minimal *start/done* handshake between a controller and a worker has three states. In IDLE the worker waits for start = 1. In BUSY it does the work and raises done when it has finished. In DONE it holds done = 1 until it sees start = 0, then returns to IDLE. The last rule matters: without it, a start signal held high would be mistaken for a second request. This three-state machine is an example you can build, not a standard protocol. The valid/ready handshake that real on-chip buses use is also a small FSM on each side, and a later chapter on synthesisable RTL treats it in detail.
+**Encoding.** Four states need two flip-flops (a, b), assigned so each step changes one bit: NSG = 00, NSY = 01, EWG = 11, EWY = 10. Moving on is a = b, b = ¬a, which sends 00 to 01 to 11 to 10 and back to 00.
 
-Control units inside processors are FSMs too: the control unit in a multi-cycle CPU steps through fetch, decode, execute and write-back states, and the later CPU chapters return to this.
+**Timer.** A down counter t is loaded with duration − 1 when the state changes (4 for green, 1 for yellow) and counts down each tick. *expired* means t = 0. Next state: **a<sub>next</sub> = expired ? b : a**, **b<sub>next</sub> = expired ? ¬a : b**.
 
-## How to read a state diagram
+**Outputs.** NS red = a, EW red = ¬a, NS green = ¬a·¬b, NS yellow = ¬a·b, EW green = a·b, EW yellow = a·¬b. NS and EW can never both be green or yellow, because one group uses a and the other ¬a. A script run gives NSG ×5, NSY ×2, EWG ×5, EWY ×2: a 14 s cycle.
 
-1. **Find the reset arrow** (often a short arrow from nowhere, or from a filled dot, into one state). That is where the machine starts.
-2. **Check what the labels mean.** An arrow labelled with a condition alone (x = 1, or just "start") is a Moore-style transition. An arrow labelled "input/output" (1/0) is Mealy: the output is produced during the transition. Outputs written inside a circle belong to the state, which means Moore.
-3. **Look for defaults.** Many diagrams omit "stay in this state" self-loops, or mark them with an asterisk and a footnote ("all other input conditions"). Cummings' benchmark diagram does this. If a diagram omits them, the table must still define them.
-4. **Walk a short input sequence** from the reset state, writing the state and output at each clock. If the machine does what the specification says, move on to the next test.
-5. **Check completeness.** For each circle, the outgoing conditions should cover every input combination exactly once. If two arrows can be true at the same time, or none can, the diagram has a bug.
-6. **Count the states** and ask how many flip-flops they imply, and what happens in the unused codes.
+**One-hot version.** One flip-flop per state, four in all, and no decoding: each light is read straight from flip-flops (NS red = EWG OR EWY). Each flip-flop's next value is "I was set and not expired, or my predecessor was set and expired".
+
+</details>
+
+## k flip-flops hold up to 2ᵏ states
+
+To build a machine, each state gets a binary code, its **state encoding**. k flip-flops hold up to 2ᵏ codes, so 5 states need 3 flip-flops and leave 3 codes unused. **One-hot** encoding uses one flip-flop per state instead. A glitch can still land in an unused code, so send every unused code back to reset.
+
+```figure
+id: state-encoding-flip-flops
+kind: interactive
+what: A row of state circles (2 to 16, starting at 5) ending in an orange drag handle; dragging it adds or removes states. Below, the flip-flops the machine needs, and for binary encoding a grid of every code those flip-flops can hold, with each state's code labelled and the unused codes hatched in red. Clicking an unused code explains that a safe design sends it to the reset state S0. In one-hot mode there is one flip-flop under each state, and a bar drawn to scale compares the used codes with all 2ᴺ codes.
+teaches: k flip-flops hold up to 2ᵏ states, so one more state can cost a whole flip-flop; binary uses the fewest flip-flops, one-hot uses more but simpler logic; and every encoding leaves unused codes that need a defined next state.
+```
+
+<details class="more"><summary>More detail: encodings, Gray, ring and Johnson counters</summary>
+
+**The common encodings** (as listed by Cummings): **binary**, ⌈log₂ N⌉ flip-flops for N states; **Gray**, codes chosen so states joined by an arrow differ in one bit; **one-hot**, one flip-flop per state, where checking "am I in state S?" is reading one bit; **Johnson**, below. Binary needs decoding logic on both sides of the register; one-hot needs more flip-flops but shallow logic. In an FPGA (field-programmable gate array, a chip whose logic you configure), every logic cell comes with a flip-flop, so one-hot is attractive: the Vivado synthesis guide (UG901 v2025.1) makes it the default for machines of up to 32 states and calls it "usually a good choice for optimizing speed or reducing power dissipation". In a custom chip a flip-flop is far larger than a NAND gate, so try both.
+
+**Unused codes.** 5 states leave 8 − 5 = 3 codes in binary and 32 − 5 = 27 in one-hot. A power-up glitch, a bad reset or a flipped bit can land the machine there. If the next-state logic treated those codes as "don't care", the machine can wander or lock up. Define the next state for every code, or ask the tool to: UG901's `FSM_SAFE_STATE` attribute adds logic that detects an illegal state and returns to a known one.
+
+**Gray counters.** Consecutive Gray codes differ in exactly one bit: 000, 001, 011, 010, 110, 111, 101, 100, and back to 000. Binary to Gray is g = b XOR (b >> 1); back again is a running XOR from the top bit down. A Gray counter is the standard pointer for passing a count between clock domains: sampled mid-change, a one-bit change reads as the old or the new value, never a stray code. The wrap is only one bit for 2ⁿ codes; for other even lengths, take a centred section, such as the Gray codes of 3 to 12 for N = 10 (0010 … 1010), which also closes with one bit (checked by script).
+
+**Ring and Johnson counters.** A **ring counter** is a shift register whose last output feeds the first: 1000, 0100, 0010, 0001. A **Johnson counter** feeds back the *inverted* last output: 0000, 1000, 1100, 1110, 1111, 0111, 0011, 0001, so 2n = 8 states from 4 flip-flops, as the class notes state, and any state is recognised from two neighbouring bits. Both leave codes unused. Following the 4-bit Johnson rule from all 16 codes finds two separate 8-state loops; the other one (0010, 1001, 0100, 1010, 1101, 0110, 1011, 0101) never joins the legal loop. Reset the register to a legal value, or add logic that forces it back.
+
+</details>
+
+## An LFSR counts with one XOR gate
+
+A **linear-feedback shift register (LFSR)** shifts its bits along one place each clock and feeds back the XOR of two of them. With the right pair, the **taps**, an n-bit LFSR visits all 2ⁿ − 1 non-zero patterns before repeating. All zeros is a trap: 0 XOR 0 = 0, so it never leaves.
+
+```figure
+id: lfsr-4bit-schematic
+kind: interactive
+what: Four D flip-flops Q1 to Q4 on one shared clock, each Q feeding the next D, with an XOR gate on Q4 and Q3 feeding back into D1; every wire is coloured by its value. A clock-edge button shifts once. On the right, the 15 states starting at 0001 (read Q4Q3Q2Q1) arranged in a ring with the current one lit, and below, the 0000 lock-up state with a loop to itself. Clicking a flip-flop flips its bit; a switch swaps the XOR for an XNOR, which moves the lock-up state to 1111.
+teaches: How little hardware a maximal-length LFSR needs, how the state sequence follows from the feedback, and what the lock-up state is.
+```
+
+<details class="more"><summary>More detail: the sequence, taps and uses</summary>
+
+With taps on Q4 and Q3, as listed for n = 4 in Table 3 of Xilinx note XAPP052, new Q1 = Q4 XOR Q3 and each other stage takes the value of the one before. From 0001 (read Q4Q3Q2Q1) the states are 0001, 0010, 0100, 1001, 0011, 0110, 1101, 1010, 0101, 1011, 0111, 1111, 1110, 1100, 1000, then 0001 again: 15 = 2<sup>4</sup> − 1 states (generated by script). XAPP052 notes that an XNOR moves the lock-up state to all ones, handy where flip-flops power up as zeros.
+
+The same table lists taps for maximal-length LFSRs up to 168 bits; for example n = 5 uses stages 5 and 3, and n = 8 uses 8, 6, 5 and 4 (a script confirmed the full period for n = 3 to 8). Take taps from a table: most choices do not give a maximal sequence. An LFSR has no carry chain, so it is small and fast, but its value is not a binary number you can compare or add.
+
+LFSRs make cheap pseudo-random bits (test patterns, noise, the random bits that stochastic rounding needs), and are the core of CRC checkers, scramblers and built-in self-test. The output is predictable, so an LFSR is not a source of secure randomness.
+
+</details>
 
 ## Common mistakes
 
-- **Treating the output as one cycle earlier or later than it is.** A Moore output appears one clock after the transition that caused it, a Mealy output appears in the same cycle as its input. Mixing them up produces off-by-one bugs between blocks.
-- **Incomplete transitions.** A state with no defined next state for some input leaves that input undefined, and simulation and synthesis can then disagree.
-- **No reset, or a reset only to the reachable codes.** Without it the machine starts in an unknown state. With one-hot or Johnson encodings, an illegal start state can be permanent.
-- **Using a counter output as a clock.** Build a tick and use it as an enable.
-- **Wrong counter width.** A modulo-N counter needs ⌈log₂ N⌉ bits, and the terminal count is N − 1, not N. A counter that counts to N has N + 1 states.
-- **Binary pointers across clock domains.** Use Gray code, and remember it is only one-bit-per-step if the sequence is a true Gray sequence, as the length-N note above warns.
-- **Seeding an LFSR with all zeros (XOR type) or all ones (XNOR type).** It sits in the lock-up state forever.
-- **Choosing taps at random.** Most do not give maximal length. Use a published table.
-- **Feeding Mealy outputs to asynchronous inputs.** A glitch on an input becomes a glitch on the output.
+- **Off by one clock.** A Moore output appears one clock after the input that caused it; a Mealy output appears in the same cycle.
+- **Forgetting the wrap.** An n-bit counter holds 0 to 2ⁿ − 1. One more needs another flip-flop.
+- **Counting flip-flops wrong.** 5 states need 3 flip-flops, not 2.
+- **No reset.** The state register can then start in any code, including an unused one.
+- **Leaving unused codes undefined.** A glitch can land there; send them back to reset.
+- **Starting an LFSR at all zeros.** It stays there for ever.
 
 ## Check yourself
 
-<details><summary>1. An FSM has 13 states. How many flip-flops does it need in binary encoding, and how many in one-hot? How many unused codes does each leave?</summary>
+<details><summary>1. A counter has 5 flip-flops. How many states does it have, what is its highest count, and what comes after it?</summary>
 
-Binary needs ⌈log₂ 13⌉ = 4 flip-flops (2<sup>3</sup> = 8 is too few, 2<sup>4</sup> = 16 is enough), leaving 16 − 13 = 3 unused codes. One-hot needs 13 flip-flops and leaves 2<sup>13</sup> − 13 = 8192 − 13 = 8179 unused codes, of which none is legal. The large number of illegal codes in one-hot is why checking for a single hot bit (or using a safe-state attribute) is a design decision, not an afterthought.
+2<sup>5</sup> = 32 states, so it counts 0 to 31. After 31 (11111) the adder gives 100000, which needs a sixth flip-flop. The carry is lost and the register loads 00000: the count wraps to 0.
 </details>
 
-<details><summary>2. A board has a 12 MHz clock and you want a 1 ms tick. How many bits does the counter need and what is its terminal count?</summary>
+<details><summary>2. In the three-part drawing of an FSM, the input changes halfway between two clock edges. Which parts change at once, and which waits?</summary>
 
-The period count is 12 000 000 Hz × 0.001 s = 12 000 clocks. 2<sup>13</sup> = 8192 is too small and 2<sup>14</sup> = 16 384 is enough, so 14 bits. The counter runs 0 to 11 999, so the terminal count is 11 999 and the tick is asserted in the cycle where the count equals 11 999.
+The next-state logic changes at once, because it is just gates. In a Mealy machine the output logic, and so the output, changes at once too; in a Moore machine the output does not, because it sees only the state. The state register waits for the next clock edge, then loads the next state.
 </details>
 
-<details><summary>3. You need an overlapping detector for the pattern 11 (two consecutive 1s). How many states does a Mealy machine need, and a Moore machine? Which asserts its output first?</summary>
+<details><summary>3. An FSM has 13 states. How many flip-flops does it need with binary codes, and how many codes are left unused? And with one-hot?</summary>
 
-Mealy: two states, S0 (last bit was 0 or nothing yet) and S1 (last bit was 1). The output is 1 on the transition S1 on x = 1, and S1 stays in S1 on a 1 (so 111 gives two matches). Moore: three states, S0, S1 and S11 (output 1). From S11 an input of 1 stays in S11 and an input of 0 goes to S0. The Mealy machine asserts its output in the same cycle as the second 1; the Moore machine one cycle later.
+2<sup>3</sup> = 8 is too few and 2<sup>4</sup> = 16 is enough, so binary needs 4 flip-flops, leaving 16 − 13 = 3 unused codes. One-hot needs 13 flip-flops, which hold 2<sup>13</sup> = 8192 codes, so 8192 − 13 = 8179 are unused. Every one of them needs a defined next state.
 </details>
 
-<details><summary>4. A 6-flip-flop Johnson counter powers up in a random state. What is the chance it starts in the legal sequence, and what should the design do?</summary>
+<details><summary>4. You need a detector for two 1s in a row (overlaps count, so 111 gives two matches). How many states does a Mealy machine need, and a Moore machine? Which says z = 1 first?</summary>
 
-It has 2<sup>6</sup> = 64 possible states, and the legal sequence has 2 × 6 = 12 of them. If every power-up state were equally likely, the chance would be 12/64 = 18.75 %. A script that follows the feedback rule from every state finds six separate loops: five of length 12 (one of them the legal one) and one of length 4, which is 5 × 12 + 4 = 64. The other 52 states sit in illegal loops that never join the legal one, so the design must reset the register to a legal value or add recovery logic.
+Mealy: two states, S0 (last bit 0, or nothing yet) and S1 (last bit 1). On x = 1 from S1 it outputs 1 and stays in S1. Moore: three states, S0, S1 and S11 (output 1 inside it); from S11 a 1 stays in S11 and a 0 goes to S0. The Mealy machine says z = 1 during the second 1; the Moore machine one clock later.
 </details>
 
-<details><summary>5. A 5-bit maximal LFSR uses XOR taps on Q5 and Q3 (new Q1 = Q5 XOR Q3, other stages shift Q1 to Q2 and so on). If the state is Q5Q4Q3Q2Q1 = 11000, what is the next state, and how long is the full sequence?</summary>
+<details><summary>5. A 5-bit maximal LFSR feeds back Q5 XOR Q3 into Q1, and the other bits shift up one place (Q1 to Q2, and so on). If Q5Q4Q3Q2Q1 = 11000, what is the next state, and how many states are in its full sequence?</summary>
 
-The new Q1 is Q5 XOR Q3 = 1 XOR 0 = 1. The other stages shift up one place: new Q5 = old Q4 = 1, new Q4 = old Q3 = 0, new Q3 = old Q2 = 0, new Q2 = old Q1 = 0. The next state is 10001. The maximal period is 2<sup>5</sup> − 1 = 31 states.
+New Q1 = Q5 XOR Q3 = 1 XOR 0 = 1. The others shift up: new Q5 = old Q4 = 1, new Q4 = old Q3 = 0, new Q3 = old Q2 = 0, new Q2 = old Q1 = 0. The next state is 10001. A maximal 5-bit LFSR has 2<sup>5</sup> − 1 = 31 states (all but 00000).
 </details>
 
-<details><summary>6. Convert binary 0110 to Gray code, and Gray 1101 back to binary. Why does a Gray pointer help when it crosses a clock domain?</summary>
+<details><summary>Challenge (uses More detail): 6. A board has a 12 MHz clock and you want a 1 ms tick. How many bits does the counter need, and what is its terminal count?</summary>
 
-Binary to Gray: 0110 XOR (0110 >> 1 = 0011) = 0101. Gray to binary, top bit down: b3 = 1, b2 = 1 XOR 1 = 0, b1 = 0 XOR 0 = 0, b0 = 0 XOR 1 = 1, which gives 1001. Because only one bit changes per step, a receiving clock domain that samples the pointer mid-change gets either the old value or the new value, and never a code that was not on the sequence.
+12 000 000 Hz × 0.001 s = 12 000 clocks. 2<sup>13</sup> = 8192 is too small and 2<sup>14</sup> = 16 384 is enough, so 14 bits. The counter runs 0 to 11 999, so the terminal count is 11 999, and the tick is 1 in the cycle where the count equals it.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. Convert binary 0110 to Gray code, and Gray 1101 back to binary. Why does a Gray pointer help when it crosses a clock domain?</summary>
+
+0110 XOR 0011 = 0101. Back again, top bit down: b3 = 1, b2 = 1 XOR 1 = 0, b1 = 0 XOR 0 = 0, b0 = 1 XOR 0 = 1, giving 1001. Only one bit changes per step, so a clock domain that samples the pointer mid-change reads either the old value or the new one, never a code from elsewhere in the sequence.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. A 6-flip-flop Johnson counter powers up in a random state. What is the chance it starts in the legal sequence, and what should the design do?</summary>
+
+There are 2<sup>6</sup> = 64 states and the legal loop has 2 × 6 = 12, so with every state equally likely the chance is 12/64 = 18.75 %. Following the feedback rule from every state gives six loops: five of 12 states and one of 4 (5 × 12 + 4 = 64), and the illegal ones never join the legal one. The design must reset the register to a legal value or add recovery logic.
 </details>
 
 ## Go deeper
 
-**Do it.** Write the sequence detector and the traffic-light controller as state tables on paper, then implement them after the Verilog and FPGA chapters and compare a simulated waveform with the trace above. Try both binary and one-hot encodings on the same machine and read the resource report to see the flip-flop and LUT difference.
+**Do it.** Write the 1011 detector and the traffic light as state tables on paper. After the Verilog and FPGA chapters, build them and compare the simulated waveforms with the trace in this chapter. Try binary and one-hot on the same machine and compare the resource reports.
 
-**Read.** Clifford Cummings, *State Machine Coding Styles for Synthesis* (SNUG 1998), is a short paper that covers the FSM model, Moore versus Mealy, the encoding styles above and how each is coded in Verilog, and it is the one to read before you write your first FSM in code. Peter Alfke's Xilinx application note XAPP052 has the LFSR tap table and the lock-up discussion. The synthesis attributes (`fsm_encoding`, `fsm_safe_state`) are defined in the Vivado Synthesis user guide (UG901). For more on the hazards in combinational output logic and FSM theory at textbook depth, a standard digital-design text such as Harris and Harris, *Digital Design and Computer Architecture*, covers FSM design, state encoding and counters in its sequential-logic chapter.
+**Read.** Clifford Cummings, *State Machine Coding Styles for Synthesis* (SNUG 1998): the FSM model, Moore and Mealy, encodings, and how to write each in Verilog. Peter Alfke's XAPP052 has the LFSR tap table. Harris and Harris, *Digital Design and Computer Architecture*, covers state machines and counters at textbook depth.
 
-**Where this goes next.** The Verilog chapter shows how each of these machines is written. After the CPU chapters, the control unit of a processor is the same idea: a state register and logic that decides the control signals for each step.
+**Next.** The Verilog chapter writes these machines as code, and a processor's control unit is the same idea again.

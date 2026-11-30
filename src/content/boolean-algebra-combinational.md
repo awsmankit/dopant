@@ -1,10 +1,16 @@
 ---
 title: Boolean algebra and combinational building blocks
-summary: The algebra of logic, a repeatable method to turn a truth table into minimal gates with Karnaugh maps, and the multiplexers, decoders and comparators that every datapath is made of.
+summary: The algebra of 0 and 1, how to turn a truth table into a formula and shrink it with a Karnaugh map, and the multiplexers and decoders that every chip is built from.
 level: foundation
-minutes: 45
+minutes: 25
+format: lessons
 prerequisites: [cmos-logic-gates]
-reviewed: 2026-11-27
+needs:
+  - a logic gate turns 0 and 1 inputs into a 0 or 1 output | cmos-logic-gates
+  - NAND and NOR gates, drawn with a small circle that means invert | cmos-logic-gates
+  - a gate takes a short time to switch | cmos-logic-gates
+  - binary numbers and bits | programming-from-zero
+reviewed: 2026-11-29
 sources:
   - Karnaugh map (construction, grouping rules, don't-cares) | https://en.wikipedia.org/wiki/Karnaugh_map
   - Hazard (logic) (static hazards, consensus terms) | https://en.wikipedia.org/wiki/Hazard_(logic)
@@ -15,28 +21,51 @@ sources:
 
 ## Why this matters
 
-**Combinational logic** is logic whose outputs depend only on its present inputs, with no memory. An adder, a multiplexer, a comparator and a decoder are all combinational. In every processor and accelerator, the datapath between registers is combinational logic: operand-select multiplexers in front of a multiplier array, the address decoder that picks one row of an SRAM, the comparators in an argmax or a max-pool unit, and the sign-bit test behind an integer ReLU.
-
-Algebra matters because gates cost area, delay and power, and the same function can be built many ways. A function written naively can use several times the gates of its minimal form. Chip designers rarely minimise by hand today, since synthesis tools do it, but they need the algebra to read the tools' output, to recognise a structure in a netlist, and to see why a design is slow. Combinational delay is also what sets a chip's clock rate, which the chapter "Clocks and timing" builds on.
-
-The chapter ends with the one thing hand-minimisation cannot show you: real gates have delay, so outputs can glitch. Knowing when a glitch matters and when it does not is a core skill in digital design.
+Most of a chip is logic that turns 0s and 1s into other 0s and 1s. **Boolean algebra** is the arithmetic of that logic: it turns a table of wanted outputs into gates, and makes the circuit smaller.
 
 ## What you will be able to do
 
-- Simplify Boolean expressions with the standard laws, including De Morgan's laws, and prove an identity by exhaustive testing.
-- Turn a truth table into sum-of-products and product-of-sums form, and minimise up to four variables with a Karnaugh map, using don't-cares.
-- Build multiplexers, decoders, priority encoders, comparators and parity trees, and say how many gates each needs.
-- Estimate the critical path of a combinational block and explain why a tree beats a chain.
-- Spot a static hazard in a two-level circuit and fix it with a consensus term.
-- Read logic diagrams in both the distinctive-shape and the IEC rectangular notation, including bus notation.
+- Check a logic rule, such as De Morgan's laws, by testing every input pattern.
+- Turn a truth table into a formula and shrink it with a Karnaugh map.
+- Say what multiplexers and decoders do, and why real gates can glitch.
 
-## Core ideas
+## AND, OR and NOT
 
-### Boolean algebra in one page
+A **truth table** lists a circuit's output for every input pattern. **AND** gives 1 only when all its inputs are 1, **OR** gives 1 when any input is 1, and **NOT** flips 0 and 1. Logic whose output depends only on its inputs right now is called **combinational**.
 
-Boolean algebra works on values in {0, 1} with three operations: **AND** (written A·B or AB), **OR** (A + B) and **NOT** (A′, or an overbar). Note that "+" means OR here, not addition. Precedence is NOT first, then AND, then OR, so AB + C means (A·B) + C.
+```figure
+id: and-or-not-table
+kind: interactive
+what: Two clickable input boxes, A and B, wired to an AND gate, an OR gate and a NOT gate (fed by A), each output shown as a coloured 0 or 1. Beside them a four-row truth table with columns A, B, AB, A + B and A′; the row matching the current inputs is highlighted, and clicking a row sets the inputs.
+teaches: What AND, OR and NOT do, and that a combinational output is fixed by the present inputs alone, one row per input pattern.
+```
 
-The laws below are what you use to simplify. Every one can be checked by listing all input combinations. I verified each with a short script over all eight combinations of A, B and C.
+<details class="more"><summary>More detail: notation, XOR and loops</summary>
+
+AND is written A·B or just AB, OR is written A + B, and NOT is written A′ or with a bar over the letter. The "+" means OR, not addition, so 1 + 1 = 1. NOT is applied first, then AND, then OR: AB + C means (A·B) + C.
+
+**XOR** (exclusive OR, written A ⊕ B) is 1 when its inputs differ: A ⊕ B = AB′ + A′B. It is one-bit addition without the carry, and the basis of parity and equality checks.
+
+The number of possible functions grows very fast: n inputs allow 2<sup>2<sup>n</sup></sup> different truth tables. That is 16 for two inputs, 256 for three, 65,536 for four and 4,294,967,296 for five, which is why you need a method rather than intuition.
+
+A combinational circuit has no loops: no output feeds back, through gates alone, to its own input. A loop of gates can settle, oscillate or hold a value depending on delays. A ring of three inverters is an oscillator, and two cross-coupled NAND gates are a memory cell (a latch, the subject of a later chapter). Design tools flag such loops, and you break them with a register. Feedback through a flip-flop is fine, and is what makes state machines possible.
+
+</details>
+
+## Laws you can check row by row
+
+Rules such as **De Morgan's laws** and the **distributive law** rewrite a formula into a cheaper one. A law says two expressions are equal, so you can test it on every row.
+
+```figure
+id: boolean-law-check
+kind: interactive
+what: A row of five rules to pick from - (AB)′ = A′ + B′, (A + B)′ = A′B′, A(B + C) = AB + AC, A + BC = (A + B)(A + C) and the false (AB)′ = A′B′. Below, the truth table of the chosen rule with columns for the inputs, the left side, the right side and a tick or cross per row. Rows that disagree are red. Clicking a row writes out both sides with the numbers put in.
+teaches: A law is two expressions that agree on every input pattern; checking all rows proves it, and one bad row disproves it.
+```
+
+<details class="more"><summary>More detail: all the laws</summary>
+
+Every law below can be checked by listing all input patterns; each was checked that way over all eight patterns of A, B and C.
 
 | Law | AND form | OR form |
 |---|---|---|
@@ -52,198 +81,198 @@ The laws below are what you use to simplify. Every one can be checked by listing
 | De Morgan | (AB)′ = A′ + B′ | (A + B)′ = A′B′ |
 | Consensus | (A + B)(A′ + C)(B + C) = (A + B)(A′ + C) | AB + A′C + BC = AB + A′C |
 
-Two points deserve emphasis. The OR-distributes-over-AND law (A + BC = (A + B)(A + C)) has no counterpart in ordinary arithmetic, so it is easy to forget. And every row has a mirror: swapping AND with OR and 0 with 1 in a true law gives another true law. This is the **duality principle**.
+The OR form of the distributive law, A + BC = (A + B)(A + C), has no counterpart in ordinary arithmetic, so it is easy to forget. Every row has a mirror: swapping AND with OR and 0 with 1 in a true law gives another true law. This is the **duality principle**.
 
-**De Morgan's laws** are the most useful. They say a NAND is an OR of inverted inputs, and a NOR is an AND of inverted inputs. On a diagram, you can push an inversion bubble through a gate and flip the gate's shape (AND ↔ OR). This is how you convert a circuit to all-NAND form, the technique from the previous chapter, and it is how you read a diagram that mixes bubbles on inputs and outputs.
+</details>
 
-**XOR** (exclusive OR, written A ⊕ B) is 1 when the inputs differ: A ⊕ B = AB′ + A′B. It is the "add without carry" of one bit and the basis of parity and equality checks.
+## De Morgan: push the bubble
 
-### From truth table to expression: minterms and maxterms
+On a logic drawing, a small circle (a **bubble**) means NOT. De Morgan's laws let you push a bubble back through a gate: it lands on every input, and AND turns into OR, or OR into AND.
 
-A **truth table** lists the output for every input combination, 2<sup>n</sup> rows for n inputs. It is a complete, unambiguous specification of a combinational function. Two canonical forms follow directly from it.
+```figure
+id: de-morgan-bubble-push
+kind: interactive
+what: One large gate with clickable inputs A and B. It starts as a NAND (an AND shape with a bubble on the output). The bubble is an orange handle that can be dragged back through the gate; past half-way it splits onto both inputs and the shape becomes OR. A heading shows the current formula, (AB)′ = A′ + B′, and a four-row table shows both drawings give the same output for every input. A switch starts from NOR instead, giving (A + B)′ = A′B′.
+teaches: De Morgan's laws as a drawing rule - a NAND is an OR with inverted inputs, and a NOR is an AND with inverted inputs.
+```
 
-- A **minterm** is an AND of every variable, each in true or complemented form, that is 1 for exactly one row. A function's **sum of products (SOP)** is the OR of the minterms of the rows where the output is 1.
-- A **maxterm** is an OR of every variable that is 0 for exactly one row. The **product of sums (POS)** is the AND of the maxterms of the rows where the output is 0.
+<details class="more"><summary>More detail: reading logic diagrams</summary>
 
-Take the 3-input **majority** function, which is 1 when at least two of A, B, C are 1. The rows with output 1 are ABC = 011, 101, 110, 111, so SOP = A′BC + AB′C + ABC′ + ABC. This is correct but not minimal. Minimal forms come from combining adjacent terms: the minterms 011 and 111 differ only in A, and A′BC + ABC = BC(A′ + A) = BC. Doing the same for the other pairs gives majority = AB + AC + BC, three 2-input ANDs and one 3-input OR. Its POS form is (A + B)(A + C)(B + C), which I confirmed equal by exhaustive check.
+Pushing bubbles is how a circuit is converted to all-NAND form, and how you read a diagram that has bubbles on both inputs and outputs. By De Morgan, an AND with bubbles on both inputs is a NOR.
 
-The number of functions grows very fast: n variables allow 2<sup>2<sup>n</sup></sup> different truth tables. That is 16 for two variables, 256 for three, 65,536 for four, and 4,294,967,296 for five. This is why you need a method, not intuition.
+There are two sets of gate symbols, both defined in ANSI/IEEE Std 91-1984 (with its supplement) and in IEC 60617-12. The **distinctive-shape** set is the one drawn in this chapter: AND has a flat back and a round front, OR a curved back and a pointed front, and a triangle is a buffer. The **rectangular** set draws every gate as a box with a label inside: **&** for AND, **≥1** for OR, **=1** for XOR and **1** for a buffer. Datasheets often use the rectangular style, so learn both.
 
-### Karnaugh maps
+1. **Bubbles mean inversion.** A bubble on an input usually marks an active-low input: one that does its job at 0.
+2. **Active-low names.** A signal with an overbar, a trailing "n" or "_b" (such as cs_n) is asserted when it is low.
+3. **Trace left to right.** Inputs are on the left and outputs on the right. Write the value on each wire as you go.
+4. **Junctions.** A dot marks a connection; two wires that cross without a dot are not connected.
+5. **Buses.** A thick line, or a line with a slash and a number, is a group of wires: a slash labelled 8 is an 8-bit bus. A[7:0] means bits 7 down to 0 of A. One block drawn on a bus stands for one copy per bit.
+6. **Blocks.** Larger parts (mux, decoder, adder) are drawn as labelled boxes.
 
-A **Karnaugh map (K-map)** is a truth table drawn as a grid in which neighbouring cells differ in exactly one variable. That adjacency is what makes minimisation visual, since two adjacent 1-cells can be merged and the differing variable disappears. The rows and columns are labelled in **Gray code** (00, 01, 11, 10), not binary order, so that adjacency holds, and the map wraps round: the left column is adjacent to the right column, and the top row to the bottom.
+</details>
 
-The rules for a minimal SOP:
+## From a truth table to a formula
 
-1. Cover every 1 with a rectangle ("group") of 1s whose size is a power of two (1, 2, 4, 8, 16).
-2. Make each group as large as possible. A group of 2<sup>k</sup> cells eliminates k variables.
-3. Use as few groups as possible, allowing groups to overlap.
-4. Each group becomes one product term, containing the variables that do not change across the group.
+For each row where the output is 1, write an AND term that is 1 on that row only, called a **minterm**. OR the minterms together and you have the **sum of products**. Terms that differ in one input then merge: A′BC + ABC = BC.
 
-**Don't-cares** (written X) are inputs that never occur, or whose output you do not care about. Treat each X as a 1 when it helps make a group bigger and as a 0 otherwise. Don't-cares are a real source of savings, as the worked example shows, but only if you are sure those inputs cannot occur, because the circuit's behaviour on them is whatever the minimisation happened to produce.
+```figure
+id: truth-table-to-sop
+kind: interactive
+what: A three-input truth table (A, B, C) whose output column f is clickable. Each row set to 1 shows its minterm beside it (A′BC for row 011). A panel writes f as the OR of those minterms, and below it the same function with the fewest terms, as clickable coloured chips that outline the rows each term covers. It starts with the majority vote, f = A′BC + AB′C + ABC′ + ABC, which shrinks to AB + AC + BC.
+teaches: A truth table converts directly into a sum of products, and merging terms that differ in one input gives the same function with fewer gates.
+```
 
-K-maps are practical to about four variables. For five or six variables the diagrams are error-prone, and tools use algorithms (the Quine-McCluskey method is the exact classic; heuristic minimisers such as Espresso handle larger functions). The principle is the same: merge terms that differ in one variable.
+<details class="more"><summary>More detail: minterms, maxterms, majority</summary>
+
+A **minterm** is an AND of every input, each plain or with a NOT, that is 1 on exactly one row. A **maxterm** is an OR of every input that is 0 on exactly one row. The **product of sums (POS)** is the AND of the maxterms of the rows where the output is 0.
+
+The 3-input **majority** function is 1 when at least two of A, B, C are 1: rows 011, 101, 110 and 111. Its sum of products is A′BC + AB′C + ABC′ + ABC. The minterms 011 and 111 differ only in A, and A′BC + ABC = BC(A′ + A) = BC. Doing the same for the other pairs gives AB + AC + BC: three 2-input ANDs and one 3-input OR. Its product of sums is (A + B)(A + C)(B + C), equal on every row.
+
+</details>
+
+## Karnaugh maps group neighbours
+
+A **Karnaugh map** (K-map) is a truth table folded into a grid. Its axes run in **Gray code** order, 00, 01, 11, 10, where each step changes one bit, so side-by-side cells differ in one input. The edges wrap round.
+
+```figure
+id: kmap-gray-neighbours
+kind: interactive
+what: A 3-input K-map with rows A = 0 and 1 and columns BC. Each cell shows its A B C bits. Clicking a cell shades its three neighbours (left, right with wrap-round, and above or below) green if they differ in one input or red if two, and underlines the changed bits. A coloured mark sits on every shared edge. Clicking the BC header switches the columns between Gray order (all 12 pairs green) and binary order 00, 01, 10, 11 (4 pairs red).
+teaches: Gray-code ordering is what makes neighbouring K-map cells differ in exactly one input, including across the wrapped edges.
+```
+
+Cover the 1s with groups of 1, 2, 4 or 8 neighbouring cells. Each group becomes one AND term, and a bigger group drops more inputs. Cells marked X are **don't-cares**: input patterns that never happen, usable as 1 or 0.
 
 ```figure
 id: kmap-bcd-ge5
-kind: table-visual
-what: A 4-variable Karnaugh map for "BCD digit is 5 or more" with variables A (the 8s bit), B, C, D. Columns CD labelled 00, 01, 11, 10 and rows AB labelled 00, 01, 11, 10, in Gray order. Row 00: 0 0 0 0. Row 01: 0 1 1 1. Row 11: X X X X. Row 10: 1 1 X X. Three coloured overlapping rectangles: the whole bottom two rows (8 cells, term A), the 2x2 block at columns 01 and 11 in rows 01 and 11 (term BD), and the 2x2 block at columns 11 and 10 in rows 01 and 11 (term BC). Minterm numbers are in a faint corner of each cell.
-teaches: How to place a truth table on a K-map, how groups of 2, 4 and 8 cells each eliminate variables, and how don't-cares let groups grow.
+kind: interactive
+what: A 4-variable Karnaugh map for "BCD digit is 5 or more" with A (the 8s bit), B, C, D; rows AB and columns CD in Gray order 00, 01, 11, 10, minterm numbers in each corner. Row 00 is 0 0 0 0, row 01 is 0 1 1 1, row 11 is X X X X and row 10 is 1 1 X X. Clicking a cell cycles it 0, 1, X. An exact minimiser draws the groups as coloured rectangles and writes the shortest sum of products, f = A + BD + BC; a second card shows the answer if X cells must be 0 (A′BD + A′BC + AB′C′).
+teaches: How groups of 2, 4 and 8 cells each drop variables, and how don't-cares let groups grow.
 ```
 
-### Hazards: gates have delay
+<details class="more"><summary>More detail: grouping rules and a worked example</summary>
 
-Everything so far treated gates as instantaneous. A real gate has a propagation delay (previous chapter), and different paths through a circuit have different delays. A **static hazard** is a momentary glitch on an output that should stay constant when one input changes. A **dynamic hazard** is several changes where one was expected.
+1. Cover every 1 with a rectangle of 1s whose size is a power of two (1, 2, 4, 8, 16).
+2. Make each group as large as possible. A group of 2<sup>k</sup> cells drops k inputs.
+3. Use as few groups as possible; groups may overlap and wrap round the edges.
+4. Each group becomes one AND term of the inputs that do not change across it.
 
-The textbook case is f = AB + A′C, implemented as two AND gates, an inverter and an OR gate. Set B = C = 1, so f = A + A′ = 1 either way. Now let A fall from 1 to 0. Assume each gate (the inverter, the ANDs and the OR) takes one time unit:
+**Worked example.** A 4-bit input ABCD holds one decimal digit in binary (BCD, binary-coded decimal), so 0000 to 1001 occur and 1010 to 1111 never do. The output is 1 when the digit is 5 or more. Rows 10 to 15 are don't-cares. The 8 cells of rows AB = 11 and 10 give **A**; the 2 × 2 block at CD = 01 and 11 in rows 01 and 11 gives **BD**; the block at CD = 11 and 10 in the same rows gives **BC**. So f = A + BD + BC = A + B(C + D): three 2-input gates. Without the don't-cares the best is A′BD + A′BC + AB′C′, 9 literals against 5. Check: 0110 (6) has B = C = 1, so f = 1; 0100 (4) makes every term 0. Inputs 10 to 15 give 1, which is fine only because they cannot occur.
 
-- At t = 0, A falls.
-- At t = 1, the AB gate output falls to 0 and the inverter output A′ rises to 1. The OR gate still shows its old output, 1.
-- At t = 2, the A′C gate output (one gate further from the input) rises to 1. Meanwhile the OR gate has seen AB = 0 and A′C = 0 at t = 1, so its output falls to 0 at t = 2.
-- At t = 3, the OR gate has seen A′C = 1, and its output rises back to 1.
+K-maps are practical to about four inputs. Tools use algorithms instead: the Quine-McCluskey method is the exact classic, and heuristic minimisers such as Espresso handle larger functions.
 
-The output reads 1, then 0 for one unit, then 1: a **static-1 hazard**. The glitch arises because the term that held the output high (AB) switched off before the term that takes over (A′C) switched on. The fix is a **consensus term**: adding BC, a redundant product that holds the output at 1 while B = C = 1 whatever A does. The extra gate is redundant in logic and essential in practice. A K-map shows the problem as two adjacent groups of 1s that are not covered by any common group, and the fix as an extra group covering the boundary. Per the Hazard article, a two-level AND-OR circuit built from an SOP has no static-0 hazards but may have static-1 hazards, and the dual holds for OR-AND circuits.
+Testing every input works while 2<sup>n</sup> is small. For a 32-bit adder with two 32-bit inputs, 2<sup>64</sup> ≈ 1.8 × 10<sup>19</sup> patterns take about 584 years at 10<sup>9</sup> tests per second, so large blocks are checked by formal methods and structured random testing.
 
-Do you need to fix hazards? In a fully **synchronous** design (the next chapters), logic outputs are only sampled by flip-flops at clock edges, long after the glitches die down, so hazards are harmless as long as the logic settles within the clock period. This is the usual design practice: register the output before using it elsewhere. Hazards do matter when a combinational output drives something that reacts to any edge: a clock, a clock-gating signal, an asynchronous reset or set, or a latch enable. There, a glitch can corrupt state. Synthesis tools and design rules for those signals deal with this, which later chapters cover.
+</details>
 
-### Building blocks
+## Muxes and decoders choose by number
 
-Most combinational hardware is made of a few standard blocks. Each is described by its truth table and built from the algebra above.
-
-**Multiplexer (mux).** A 2:1 mux selects one of two data inputs with a select line: Y = S′A + SB, so S = 0 gives A and S = 1 gives B. Built from NANDs it is Y = NAND(NAND(A, S′), NAND(B, S)): three NAND gates and one inverter. A 2<sup>n</sup>:1 mux can be built as a tree of 2<sup>n</sup> − 1 two-input muxes: a 4:1 mux is three 2:1 muxes in two levels, and an 8:1 mux is seven in three levels. I checked the 2:1 and 4:1 constructions exhaustively.
-
-A mux is also a **universal function generator**: connect the n − 1 chosen variables to the selects and feed each data input with 0, 1, the remaining variable or its complement. For the BCD ≥ 5 function below, an 8:1 mux with select inputs A, B, C needs data inputs 0, 0, D, 1, 1, 1, 1, 1 (computed by script). This is also the idea behind the lookup tables in an FPGA, a later chapter.
-
-**Decoder and demultiplexer.** An n-to-2<sup>n</sup> **decoder** takes an n-bit code and asserts exactly one of 2<sup>n</sup> output lines, one AND-gate per output (a minterm). It selects one memory row, one register or one device from an address. A **demultiplexer** is the same circuit with an enable, so that a data bit goes to the chosen output. A real example: the SN74HC138 is a 3-to-8 decoder with three enable inputs and active-low outputs. In its datasheet function table, with the enables G1 = H, G2A = L, G2B = L and select inputs CBA = 000, output Y0 is low and Y1 through Y7 are high; CBA = 111 pulls only Y7 low; if any enable is inactive, all outputs are high. Its datasheet lists a propagation delay from A, B or C to any Y of 18 ns typical and 36 ns maximum at V<sub>CC</sub> = 4.5 V, 25 °C and 50 pF load.
-
-**Encoder and priority encoder.** An **encoder** does the opposite of a decoder: it turns a one-hot input (exactly one line high) into a binary number. A plain encoder breaks if two inputs are high. A **priority encoder** resolves that by reporting the highest-numbered active input. For 4 inputs I<sub>3</sub> to I<sub>0</sub>, with outputs Y<sub>1</sub>Y<sub>0</sub> and a valid flag V:
-
-- V = I<sub>3</sub> + I<sub>2</sub> + I<sub>1</sub> + I<sub>0</sub>
-- Y<sub>1</sub> = I<sub>3</sub> + I<sub>2</sub>
-- Y<sub>0</sub> = I<sub>3</sub> + I<sub>2</sub>′I<sub>1</sub>
-
-I verified all 16 input patterns. The valid flag V is needed because Y = 00 is otherwise ambiguous between "I<sub>0</sub> active" and "nothing active". Priority encoders appear in interrupt controllers, arbiters and leading-zero counters.
-
-**Comparators.** An **equality** comparator for two n-bit values XNORs each bit pair (XNOR is 1 when bits match) and ANDs the results: 4 XNORs and an AND4 for 4 bits. A **magnitude** comparator decides A > B by looking from the most significant bit: for 2 bits, A > B = a<sub>1</sub>b<sub>1</sub>′ + (a<sub>1</sub> XNOR b<sub>1</sub>)·a<sub>0</sub>b<sub>0</sub>′. It means "A has a 1 where B has a 0 at the top bit, or the top bits match and the same holds for the next bit". Both are verified exhaustively (all 256 input pairs for the 4-bit equality).
-
-**Parity.** The XOR of n bits is 1 when an odd number of them are 1. It detects single-bit errors in memories and links. n bits need n − 1 two-input XOR gates in any arrangement, but the depth differs: a chain of 7 XORs for 8 bits has depth 7, while a balanced tree of the same 7 gates has depth 3 (⌈log<sub>2</sub> 8⌉).
+A **multiplexer** (mux) is a switch: n select lines choose which one of 2<sup>n</sup> inputs reaches the output. A **decoder** does the reverse job: it turns an n-bit number into one active line out of 2<sup>n</sup>.
 
 ```figure
 id: mux-decoder-blocks
 kind: schematic
-what: Four building blocks drawn at gate level in a row. (1) A 2:1 mux from three NAND2 gates and one inverter, inputs A, B, S, output Y. (2) A 4:1 mux built as a tree of three 2:1 mux symbols, with S0 driving the first level and S1 the second. (3) A 3-to-8 decoder: three inverters and eight AND3 gates, outputs Y0 to Y7, with one output highlighted for input 101. (4) A 4-input priority encoder with the three output equations.
-teaches: How each block is built from gates, how bigger blocks are built from smaller ones, and where the gate counts and depths come from.
+what: Four building blocks drawn at gate level, each with clickable inputs and wires coloured by value. (1) A 2:1 mux from three NAND gates and one inverter, inputs A, B, S, output Y. (2) A 4:1 mux built as a tree of three 2:1 muxes, with select lines S0 and S1 and the chosen path highlighted. (3) A 3-to-8 decoder from three inverters and eight 3-input AND gates, outputs Y0 to Y7, exactly one of them 1. (4) A 4-input priority encoder with its three output equations.
+teaches: How each block is built from gates, how bigger blocks are built from smaller ones, and that n select or input bits choose one of 2^n.
 ```
 
-### The critical path
+<details class="more"><summary>More detail: gate counts, encoders, comparators, parity</summary>
 
-A **combinational path** runs from an input (or a register output) through a series of gates to an output (or a register input). Its delay is the sum of the gate delays along it. The **critical path** is the longest such path, and it determines how fast the block can settle, because the output is only valid after the slowest input-to-output path has finished.
+**Mux.** A 2:1 mux is Y = S′A + SB: S = 0 passes A and S = 1 passes B. From NANDs it is Y = NAND(NAND(A, S′), NAND(B, S)): three NANDs and one inverter. A 2<sup>n</sup>:1 mux is a tree of 2<sup>n</sup> − 1 two-input muxes in n levels: a 4:1 is three in two levels, an 8:1 seven in three. A mux can make any function: wire n − 1 inputs to the selects and feed each data input with 0, 1, the last input or its NOT. For BCD ≥ 5 an 8:1 mux with selects A, B, C needs data inputs 0, 0, D, 1, 1, 1, 1, 1. FPGA (field-programmable gate array) lookup tables use the same idea.
 
-Two consequences. First, a deeper circuit is slower, so tree structures beat chains: the parity tree above, a mux tree, and the carry-lookahead adder in the next chapter all exist to cut depth. Second, the longest path in a diagram is not always the one with the most gates: a path through fewer but slower or more heavily loaded gates can dominate. Tools compute this exactly, and the later chapters on timing show how.
+**Decoder.** An n-to-2<sup>n</sup> decoder has one AND gate (one minterm) per output. It picks one memory row, register or device from an address. With an enable that carries data, it is a **demultiplexer**. The SN74HC138 is a 3-to-8 decoder with three enables and active-low outputs: with G1 high, G2A and G2B low and CBA = 000, only Y0 is low; CBA = 111 pulls only Y7 low; if any enable is inactive, all outputs are high. Its datasheet gives 18 ns typical and 36 ns maximum from A, B or C to any Y at V<sub>CC</sub> = 4.5 V, 25 °C and 50 pF load.
 
-### Combinational loops are bugs
+**Encoders.** An encoder turns one active line into its binary number. A **priority encoder** reports the highest active input. For four inputs: V = I<sub>3</sub> + I<sub>2</sub> + I<sub>1</sub> + I<sub>0</sub>, Y<sub>1</sub> = I<sub>3</sub> + I<sub>2</sub>, Y<sub>0</sub> = I<sub>3</sub> + I<sub>2</sub>′I<sub>1</sub>. The valid flag V separates "I<sub>0</sub> active" from "nothing active".
 
-A combinational circuit has no cycles: no output feeds back, through gates alone, to its own input. A loop of gates with no register in it can settle to a stable value, oscillate, or hold state depending on delays, and timing analysis cannot give it a clean answer. A ring of three inverters is an oscillator, and two cross-coupled NAND gates are a memory cell (a latch, the subject of the next chapters). When you write hardware by accident with such a loop, tools flag it, and you must break it with a register or by redesigning the logic. Sequential feedback through a flip-flop is fine and is what makes state machines possible.
+**Comparators.** Equality: XNOR each bit pair (1 when bits match) and AND the results. Magnitude, for 2 bits: A > B = a<sub>1</sub>b<sub>1</sub>′ + (a<sub>1</sub> XNOR b<sub>1</sub>)·a<sub>0</sub>b<sub>0</sub>′.
 
-## Worked examples
+**Parity and the critical path.** The XOR of n bits is 1 when an odd number are 1, which detects single-bit errors. n bits need n − 1 two-input XORs. A chain of 7 for 8 bits is 7 gates deep; a balanced tree of the same 7 gates is 3 deep. A block's slowest input-to-output path, the **critical path**, sets how fast it settles, which is why trees beat chains.
 
-### 1. From specification to gates
+</details>
 
-**Specification.** A 4-bit input ABCD is a binary-coded decimal (BCD) digit, so values 0000 to 1001 (0 to 9) occur and 1010 to 1111 (10 to 15) never do. The output is 1 when the digit is 5 or more.
+## Real gates glitch
 
-1. **Truth table.** The output is 1 for 5, 6, 7, 8 and 9 and 0 for 0 to 4. Rows 10 to 15 are don't-cares.
-2. **K-map.** Rows AB, columns CD, both in Gray order (see the figure above). The row 01 has 1s at CD = 01, 11, 10 (digits 5, 7, 6), and row 10 has 1s at CD = 00 and 01 (digits 8, 9), with don't-cares elsewhere in that row and across row 11.
-3. **Groups.** The 8 cells of rows 11 and 10 (all four don't-cares in row 11, two in row 10, and the two 1s) give **A**. The 2 × 2 block at CD = 01 and 11 in rows 01 and 11 gives **BD**. The 2 × 2 block at CD = 11 and 10 in rows 01 and 11 gives **BC**.
-4. **Result.** f = A + BD + BC = A + B(C + D), which is 3 two-input gates (OR, AND, OR), depth 3. A script that implements Quine-McCluskey reproduces exactly these three prime implicants.
-5. **Cost of ignoring don't-cares.** Without them, the best SOP is A′BD + A′BC + AB′C′ (three product terms of three literals: 9 literals against 5 for the other), and the circuit is larger.
-6. **Verify.** For every one of the ten valid inputs the formula gives the right output: for example 0110 (6): B = 1, C = 1, so BC = 1, f = 1; 0100 (4): A = 0, B = 1, C = D = 0, so every term is 0, f = 0. For the inputs 10 to 15 the circuit outputs 1 (all of them have A = 1), which is fine only because they cannot occur.
-
-**The method in general:** write the truth table, fill the K-map, group, write the terms, then check by simulating all 2<sup>n</sup> inputs. Exhaustive testing is the standard check for combinational blocks and works only while 2<sup>n</sup> is small: for a 32-bit adder with two 32-bit inputs, 2<sup>64</sup> ≈ 1.8 × 10<sup>19</sup> combinations is about 584 years at 10<sup>9</sup> tests per second. Large blocks are checked by formal methods and by structured random testing, which later chapters cover.
-
-### 2. A glitch you can see
-
-Take f = AB + A′C from the hazard section. With B = C = 1, the circuit's output is a constant 1, yet in a unit-delay model it dips to 0 for one unit when A falls. I ran a unit-delay simulation with and without the consensus gate BC. Without it the output goes 1, 0, 1 as described. With it the output stays at 1 throughout.
+Each gate takes a moment to switch. When one AND term hands the output to another, the output can drop to 0 for an instant, though the formula says 1. This glitch is a **static hazard**.
 
 ```figure
 id: static-hazard-timing
-kind: timing
-what: A timing diagram for f = AB + A'C with B = C = 1, unit gate delays. Traces from top to bottom: A (falls at t = 0), A' (rises at t = 1), AB (falls at t = 1), A'C (rises at t = 2), f without the consensus term (1 until t = 2, dips to 0 for one unit until t = 3, then 1), and f with the consensus term BC added (a flat 1). The glitch is shaded and labelled "static-1 hazard".
-teaches: Why a function that is constant 1 can still glitch, and how the redundant consensus term removes it.
+kind: interactive
+what: The circuit f = AB + A′C with clickable inputs A, B and C, one gate delay per gate, and a dashed extra gate BC that can be clicked in. Below, waveforms for A, A′, AB, A′C and f. With B = C = 1, dropping A from 1 to 0 makes AB fall at t = 1 and A′C rise at t = 2, so f dips to 0 from t = 2 to t = 3. With the BC gate added, f stays at 1.
+teaches: Why a function that should stay at 1 can still glitch, and how an extra, logically redundant term removes it.
 ```
 
-## How to read logic diagrams
+<details class="more"><summary>More detail: the glitch step by step</summary>
 
-There are two sets of gate symbols, both defined in ANSI/IEEE Std 91-1984 and its supplement and the IEC 60617-12 standard. The **distinctive-shape** set is the traditional one: an AND gate has a flat back and a round front, an OR gate has a curved back and a pointed front, and a triangle is a buffer. The **rectangular** set (IEC) draws every gate as a box with a label inside: **&** for AND, **≥1** for OR, **=1** for XOR and **1** for a buffer. Data sheets often use the rectangular style, so learn both.
+Set B = C = 1, so f = A + A′ = 1 either way, and let A fall at t = 0, with one time unit per gate. At t = 1 the AB gate falls and A′ rises. At t = 2, A′C rises, but the OR gate has already seen AB = 0 and A′C = 0, so f falls. At t = 3 the OR gate sees A′C = 1 and f returns to 1: a **static-1 hazard**.
 
-1. **Bubbles mean inversion.** A small circle on an input or output inverts the signal at that point. A NAND is an AND with a bubble on the output. By De Morgan, an AND with bubbles on both inputs is a NOR. A mixed-bubble diagram, in which bubbles appear on inputs, usually means "active-low".
-2. **Active-low names.** A signal named with an overbar, a trailing "n" or "_b" (such as CS̄ or cs_n) is asserted when it is low. The decoder in the SN74HC138 datasheet has active-low outputs: the chosen output goes low.
-3. **Trace left to right.** Inputs are on the left and outputs on the right by convention. Write the value or expression on each wire as you go.
-4. **Junctions.** A dot marks a connection; two wires that cross without a dot are not connected.
-5. **Buses.** A thick line or a line with a slash and a number is a group of wires: a slash labelled 8 is an 8-bit bus. A name like A[7:0] means bits 7 down to 0 of A. A single block drawn on a bus (for example a 2:1 mux with 8-bit inputs) represents eight copies of it.
-6. **Blocks.** Larger parts (mux, decoder, adder) are drawn as labelled boxes, with their function in the label.
+The fix is the **consensus term** BC, which holds f at 1 while B = C = 1 whatever A does. On a K-map, the hazard shows as two touching groups with no group covering the boundary. Per the Hazard article, a two-level AND-OR circuit can have static-1 hazards but no static-0 hazards; the dual holds for OR-AND circuits.
 
-```figure
-id: logic-diagram-reading
-kind: diagram
-what: A small gate-level diagram of the BCD >= 5 circuit (OR of C and D, AND with B, OR with A) drawn twice: once in distinctive shapes and once in IEC rectangular boxes (&, >=1), with every wire labelled by its expression, one active-low enable drawn with a bubble, and an 8-bit bus entering a 2:1 mux box with a slash and the number 8. Callouts mark a bubble, a junction dot, a crossing without a dot, and the bus label A[7:0].
-teaches: How the same circuit looks in both symbol sets and how to trace values, bubbles, junctions and buses.
-```
+In a **synchronous** design, outputs are only read by flip-flops at clock edges, long after glitches die down, so hazards are harmless as long as the logic settles within the clock period. They matter when a combinational output drives something that reacts to any edge: a clock, a clock gate, an asynchronous reset or a latch enable.
+
+</details>
 
 ## Common mistakes
 
-- **Reading "+" as arithmetic.** In Boolean algebra 1 + 1 = 1. A + A′ = 1, not 2.
-- **Forgetting that De Morgan flips the operator.** (AB)′ is A′ + B′, not A′B′.
-- **Grouping in non-powers of two.** A K-map group of 3 or 6 cells is not a valid group.
-- **Forgetting that the K-map wraps.** The left and right edges, and the top and bottom, are adjacent. Missing a wrapped group gives a non-minimal result.
-- **Using binary order on a K-map axis.** The order 00, 01, 10, 11 breaks adjacency. It must be 00, 01, 11, 10.
-- **Treating don't-cares as free for inputs that can occur.** The circuit's output on those inputs is arbitrary, so you must be sure they never arrive.
-- **Deleting a redundant term.** The consensus term BC looks redundant to a minimiser and to algebra, but it removes a hazard. Whether it matters depends on whether the output is sampled by a clock or reacts to edges.
-- **Using a chain where a tree would do.** The gate count is the same and the delay grows linearly.
-- **Trusting a diagram you only looked at.** Check combinational blocks by simulating every input combination when 2<sup>n</sup> is small enough.
-- **Mixing up active-low and active-high.** An enable named en_n is asserted at 0 V.
+- **Reading + as adding.** In this algebra 1 + 1 = 1.
+- **Moving a bubble without swapping the gate.** (AB)′ is A′ + B′, not A′B′.
+- **Binary order on a K-map axis.** Use 00, 01, 11, 10, or neighbours stop differing in one input.
+- **Groups of 3 or 6 cells.** A group holds 1, 2, 4 or 8 cells.
+- **Forgetting that the map wraps.** The left and right edges are neighbours.
+- **Using don't-cares for inputs that can happen.** The output on an X cell is whatever the grouping chose.
+- **Deleting an extra term because the formula does not need it.** It may be the one that stops a glitch.
 
 ## Check yourself
 
-<details><summary>1. Simplify Y = AB + AB′C + A′C using the laws, and say which laws you used.</summary>
+<details><summary>1. A mux has 32 data inputs. How many select lines does it need? How many outputs does a decoder with a 5-bit input have?</summary>
 
-AB + AB′C = A(B + B′C) = A(B + C), by the distributive law B + B′C = (B + B′)(B + C) = B + C. So the first two terms give AB + AC. Then Y = AB + AC + A′C = AB + C(A + A′) = AB + C. Check at A = 0, B = 1, C = 0: the original gives 0 + 0 + 0 = 0, and AB + C gives 0. At A = 1, B = 0, C = 1: the original gives 0 + 1 + 0 = 1, and AB + C gives 1. ✓
+5 select lines, because 2<sup>5</sup> = 32. The decoder has 2<sup>5</sup> = 32 outputs, and exactly one is active for each input number.
 </details>
 
-<details><summary>2. Use De Morgan's law to rewrite Y = A + B′C as a NAND-NAND (two-level) circuit.</summary>
+<details><summary>2. A 3-input truth table has f = 1 only on rows ABC = 001 and 110. Write its sum of products. Can the two terms merge?</summary>
 
-Double-complement the expression and apply De Morgan once: Y = ((A + B′C)′)′ = ((A′)(B′C)′)′ = NAND(A′, NAND(B′, C)). So you need an inverter for A, an inverter for B and two NAND2 gates: NAND(B′, C) first, then NAND with A′. Check A = 0, B = 0, C = 1: the inner NAND is NAND(1, 1) = 0, the outer is NAND(1, 0) = 1, matching Y = 0 + 1·1 = 1. ✓
+f = A′B′C + ABC′. They cannot merge: the rows differ in all three inputs, and terms merge only when they differ in exactly one.
 </details>
 
-<details><summary>3. Fill a 3-variable K-map for the function that is 1 for minterms m1, m3, m5, m6, m7 (index = 4A + 2B + C). Find the minimal SOP.</summary>
+<details><summary>3. Use De Morgan's law to rewrite (A + B)′. How does the gate drawing change?</summary>
 
-Rows A = 0, 1 and columns BC = 00, 01, 11, 10. A = 0: m0 = 0, m1 = 1, m3 = 1, m2 = 0. A = 1: m4 = 0, m5 = 1, m7 = 1, m6 = 1. Groups: the four cells with C = 1 (m1, m3, m5, m7) give **C**, and m6 with m7 gives **AB**. So f = C + AB. Check m6 = 110: AB = 1. ✓ m2 = 010: C = 0, AB = 0, f = 0. ✓
+(A + B)′ = A′B′. The NOR (an OR with a bubble on the output) becomes an AND with a bubble on each input. Check one row: A = 0, B = 1 gives (0 + 1)′ = 0, and 1·0 = 0.
 </details>
 
-<details><summary>4. A 16:1 mux is built as a tree of 2:1 muxes. How many muxes and levels does it need? If each 2:1 mux has a delay of 0.2 ns from either its data or its select input, what is the delay from a data input to the output, from the first-level select S0, and from the last-level select S3?</summary>
+<details><summary>4. Why are a K-map's axes labelled 00, 01, 11, 10 instead of 00, 01, 10, 11?</summary>
 
-2<sup>4</sup> − 1 = 15 two-input muxes in 4 levels (8 + 4 + 2 + 1). A signal from a data input or from S0 passes through all four levels: 4 × 0.2 = 0.8 ns. The last-level select S3 drives only the final mux, so its delay is 0.2 ns. Different inputs of the same block have different path delays, and the critical path is the longest one, 0.8 ns.
+In Gray order each step changes one bit, so side-by-side cells differ in one input and can be grouped. In binary order, 01 and 10 sit side by side but differ in two bits, as do 11 and 00 across the wrapped edge.
 </details>
 
-<details><summary>5. A 16-input parity check uses XOR2 gates. How many gates are needed, and what is the depth as a chain and as a tree? If an XOR2 has a delay of 100 ps, how much faster is the tree?</summary>
+<details><summary>5. A 3-input function is 1 on rows 1, 3, 5, 6 and 7 (row number = 4A + 2B + C). Put it on a K-map and find the shortest sum of products.</summary>
 
-It needs 15 XOR2 gates either way. A chain has depth 15, giving 15 × 100 ps = 1.5 ns. A balanced tree has depth log<sub>2</sub> 16 = 4, giving 400 ps. The tree is 1.5 ns / 0.4 ns = 3.75 times faster for the same gate count.
+Rows A = 0 and 1, columns BC = 00, 01, 11, 10. A = 0: 0, 1, 1, 0. A = 1: 0, 1, 1, 1. The four cells with C = 1 form a group of 4: **C**. Row 6 (110) pairs with row 7: **AB**. So f = C + AB. Check row 2 (010): C = 0 and AB = 0, so f = 0, as required.
 </details>
 
-<details><summary>6. In f = AB + A′C with B = 1 and C = 0, can a glitch occur when A changes? Explain.</summary>
+<details><summary>Challenge (uses More detail): 6. Simplify Y = AB + AB′C + A′C with the laws, and name the laws you used.</summary>
 
-No. With C = 0 the term A′C is 0 whatever A does, and with B = 1 the output is A. The output is supposed to change from 1 to 0 (or 0 to 1) once, and there is a single path that carries the change: AB. A static hazard requires the output to be constant while an input changes, and requires two terms handing over the output, which needs B = C = 1. With B = 1, C = 0, the output follows A and the change is an ordinary one-time transition.
+AB + AB′C = A(B + B′C) = A(B + C), because B + B′C = (B + B′)(B + C) = B + C (OR form of the distributive law, then complement and identity). So Y = AB + AC + A′C = AB + C(A + A′) = AB + C. Check A = 1, B = 0, C = 1: the original gives 0 + 1 + 0 = 1 and AB + C gives 1.
+</details>
+
+<details><summary>Challenge (uses More detail): 7. A 16:1 mux is a tree of 2:1 muxes, each with 0.2 ns delay. How many muxes and levels? What is the delay from a data input, and from the last-level select?</summary>
+
+2<sup>4</sup> − 1 = 15 muxes in 4 levels (8 + 4 + 2 + 1). A data input passes all four: 4 × 0.2 = 0.8 ns. The last-level select drives only the final mux: 0.2 ns. The critical path is the longest, 0.8 ns.
+</details>
+
+<details><summary>Challenge (uses More detail): 8. A 16-input parity check uses 2-input XORs of 100 ps each. How many gates, and how deep as a chain and as a tree?</summary>
+
+15 XORs either way. A chain is 15 deep, 1.5 ns; a balanced tree is log<sub>2</sub> 16 = 4 deep, 400 ps: 3.75 times faster for the same gates.
+</details>
+
+<details><summary>Challenge (uses More detail): 9. In f = AB + A′C with B = 1 and C = 0, can a glitch occur when A changes?</summary>
+
+No. With C = 0 the term A′C is always 0, so f = A: the output is meant to change once, through the single AB path. A static hazard needs a constant output handed between two terms, which needs B = C = 1.
 </details>
 
 ## Go deeper
 
-**Do it.**
-- Write a 20-line Python or JavaScript script that prints the truth table of any expression and checks two expressions for equality over all inputs. It is the quickest way to learn the laws and to catch your own algebra errors.
-- Reproduce the BCD ≥ 5 result with a tool: the free logic simulators Logisim Evolution and Digital can build the circuit and test it against the truth table. Then try the glitch with a delay model, for example by adding a delay to each gate in a simulator that supports it.
-- Buy a 74HC138 or 74HC151 and wire a decoder or a mux on a breadboard, with switches for inputs and LEDs for outputs.
+- Write a short script that prints the truth table of any expression and checks two expressions on every row. It catches your own algebra errors.
+- Build the BCD ≥ 5 circuit in a free logic simulator such as Logisim Evolution or Digital, and test it against its truth table.
+- Wire a 74HC138 decoder on a breadboard, with switches for inputs and LEDs for outputs.
+- Read *Digital Design: Principles and Practices* by John F. Wakerly, or *Digital Design and Computer Architecture* by Sarah Harris and David Harris.
 
-**Read.**
-- *Digital Design: Principles and Practices* by John F. Wakerly, for K-maps, hazards and the standard building blocks.
-- *Digital Design and Computer Architecture* by Sarah Harris and David Harris, which develops the same material toward a processor and uses a hardware description language alongside the diagrams.
-- The SN74HC138 datasheet in the sources, which is a good place to practise reading a function table, active-low signals and a timing table together.
-
-**Where this goes next.** The next chapter uses these blocks to build adders, shifters and multipliers, and develops binary, two's-complement and floating-point number formats. The chapter after that adds memory to logic.
+**Next chapter:** adders, shifters and number formats, built from these blocks.
