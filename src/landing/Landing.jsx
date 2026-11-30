@@ -1,15 +1,18 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ALL_CHAPTERS, chapterNumber } from '../course/curriculum.js';
+import { ALL_CHAPTERS, PARTS, chapterNumber } from '../course/curriculum.js';
+import { useAllProgress } from '../progress.js';
 import { LAYERS as PACKAGE_LAYERS } from '../three/packageLayers.js';
 import { hasWebGL, useReducedMotion } from '../figures/kit/hooks.js';
-import { STAGES, mid } from '../roadmap/roadmapData.js';
+import { currentPartIndex, nextChapter, partEntry } from '../roadmap/coursePlan.js';
+import { PART_BY_ID } from '../roadmap/roadmapData.js';
 import ZoomStory from './ZoomStory.jsx';
 import './landing.css';
+import './landing-map.css';
 
 const HeroChip = lazy(() => import('./HeroChip.jsx'));
 
 // The landing page: a dark hero with the chip package pulling apart as you scroll, a zoom from board
-// to transistor, the roadmap as a staircase down the stack, three principles and a last call to start.
+// to transistor, the course's eight parts as a staircase you climb, three principles and a last call.
 
 /** 0 at the top of the page, 1 once the hero has scrolled most of the way out. */
 function useHeroProgress(ref) {
@@ -57,13 +60,13 @@ function Hero({ startHref, startLabel, chapterCount }) {
       <div className="lp-hero__glow" aria-hidden="true" />
       <div className="lp-hero__inner">
         <div className="lp-hero__pitch">
-          <p className="lp-eyebrow lp-eyebrow--light">A hardware course for software people</p>
+          <p className="lp-eyebrow lp-eyebrow--light">A hardware course from zero</p>
           <h2 className="lp-hero__title">
             Learn hardware <em>by moving it.</em>
           </h2>
           <p className="lp-hero__lede">
-            Drag real circuits, chips and boards and watch what changes, from your first LED to designing an AI
-            accelerator.
+            Start from a battery, climb to an AI chip, then learn how chips are made. Drag real circuits, chips and
+            boards and watch what changes.
           </p>
           <div className="lp-hero__actions">
             <a className="lp-btn lp-btn--solid" href={startHref}>{startLabel}</a>
@@ -107,31 +110,38 @@ function Hero({ startHref, startLabel, chapterCount }) {
   );
 }
 
-function Staircase() {
+/** The eight parts as stairs that climb left to right, each linking to where the learner would open it. */
+function Staircase({ records, isAvailable }) {
+  const here = currentPartIndex(records, isAvailable);
   return (
-    <section className="lp-section lp-stairs" aria-labelledby="lp-stairs-title">
+    <section className="lp-section lp-map" aria-labelledby="lp-map-title">
       <div className="lp-section__head">
         <p className="lp-eyebrow">The roadmap</p>
-        <h2 id="lp-stairs-title" className="lp-h2">
-          Seven stages, <em>one direction: down the stack.</em>
+        <h2 id="lp-map-title" className="lp-h2">
+          {PARTS.length} parts, <em>one climb.</em>
         </h2>
-        <p className="lp-lede">You start where you are, with software and AI, and go down a layer at a time until you can design the chip underneath.</p>
+        <p className="lp-lede">Start from a battery, climb to an AI chip, then learn how chips are made.</p>
       </div>
-      <ol className="lp-stairs__list">
-        {STAGES.map((s, i) => (
-          <li key={s.id} style={{ '--c': s.color, '--i': i }}>
-            <a href="#/roadmap" className="lp-stair">
-              <span className="lp-stair__n">{String(s.n).padStart(2, '0')}</span>
-              <span className="lp-stair__block" />
-              <span className="lp-stair__name">{s.short}</span>
-              <span className="lp-stair__hours">~{Math.round(mid(s.hours))} h</span>
-            </a>
-          </li>
-        ))}
+      <ol className="lp-map__list" style={{ '--n': PARTS.length }}>
+        {PARTS.map((part, i) => {
+          const entry = partEntry(part, records, isAvailable);
+          const count = part.chapters.length;
+          return (
+            <li key={part.id} style={{ '--i': i, '--c': PART_BY_ID[part.id].color }}>
+              <a href={`#/chapter/${entry.id}`} className={`lp-map__step${i === here ? ' is-here' : ''}`}>
+                <span className="lp-map__n">{i + 1}</span>
+                <span className="lp-map__name">{part.title}</span>
+                <span className="lp-map__count">
+                  {count} {count === 1 ? 'chapter' : 'chapters'}
+                  {i === here && <strong className="lp-map__here">You are here</strong>}
+                </span>
+                <span className="lp-map__tread" aria-hidden="true" />
+              </a>
+            </li>
+          );
+        })}
       </ol>
-      <a className="lp-arrow-link" href="#/roadmap">
-        Plan your pace on the roadmap <span aria-hidden="true">→</span>
-      </a>
+      <a className="lp-arrow-link" href="#/roadmap">Plan your pace on the roadmap</a>
     </section>
   );
 }
@@ -159,9 +169,10 @@ function Principles() {
 }
 
 export default function Landing({ completion, isAvailable }) {
+  const records = useAllProgress();
   const open = ALL_CHAPTERS.filter((c) => !c.planned);
   const done = open.filter((c) => completion[c.id]).length;
-  const next = open.find((c) => isAvailable(c.id) && !completion[c.id]) ?? open[0];
+  const next = nextChapter(records, isAvailable) ?? open[0];
   const startHref = `#/chapter/${done ? next.id : open[0].id}`;
   const startLabel = done ? 'Continue learning' : 'Start with chapter 1';
 
@@ -169,7 +180,7 @@ export default function Landing({ completion, isAvailable }) {
     <div className="lp" id="lesson">
       <Hero startHref={startHref} startLabel={startLabel} chapterCount={open.length} />
       <ZoomStory isAvailable={isAvailable} />
-      <Staircase />
+      <Staircase records={records} isAvailable={isAvailable} />
       <Principles />
       <section className="lp-final">
         <h2 className="lp-final__title">

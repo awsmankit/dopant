@@ -1,0 +1,43 @@
+/* Home page course map: the eight parts as stairs that climb from left to right. Each item ends in a
+   coloured tread; items sit higher the later they come, so the treads form a rising staircase. */
+
+.lp-map__list {
+  list-style: none; margin: 0 0 40px; padding: 0; display: grid; gap: 10px; align-items: end;
+  grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+}
+
+.lp-map__step {
+  display: flex; flex-direction: column; gap: 6px; margin-bottom: calc(var(--i) * 24px);
+  padding: 6px 4px 0; border-radius: 8px; color: var(--ink); text-decoration: none;
+}
+.lp-map__step:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+.lp-map__n { font: 500 0.8rem var(--label); color: var(--c); }
+.lp-map__name { font-weight: 800; line-height: 1.25; hyphens: auto; overflow-wrap: break-word; }
+@media (min-width: 761px) { .lp-map__name { font-size: 0.92rem; } }
+.lp-map__count { display: flex; flex-direction: column; font: 400 0.78rem var(--label); color: var(--ink-2); }
+.lp-map__here { font-weight: 700; color: var(--link); }
+.lp-map__tread {
+  height: 14px; border-radius: 7px; background: var(--c);
+  box-shadow: 0 10px 20px -12px var(--c); transition: transform 200ms, height 200ms;
+}
+.lp-map__step:hover .lp-map__tread { transform: translateY(-3px); }
+.lp-map__step:hover .lp-map__name { text-decoration: underline; }
+.lp-map__step.is-here .lp-map__tread { box-shadow: 0 0 0 3px var(--paper), 0 0 0 5px var(--c); }
+
+/* Narrow screens: a plain list in course order, the tread as a swatch on the left. */
+@media (max-width: 760px) {
+  .lp-map__list { grid-template-columns: 1fr; gap: 0; }
+  .lp-map__step {
+    display: grid; grid-template-columns: 36px 22px minmax(0, 1fr); align-items: center; column-gap: 10px;
+    margin: 0; padding: 10px 0; border-bottom: 1px solid rgba(46, 31, 20, 0.1); border-radius: 0;
+  }
+  .lp-map__tread { grid-column: 1; grid-row: 1 / span 2; height: 10px; }
+  .lp-map__n { grid-column: 2; grid-row: 1 / span 2; }
+  .lp-map__name { grid-column: 3; }
+  .lp-map__count { grid-column: 3; flex-direction: row; flex-wrap: wrap; gap: 0 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-map__tread { transition: none; }
+  .lp-map__step:hover .lp-map__tread { transform: none; }
+}
